@@ -24,7 +24,7 @@
       // Never interpolate a corpse to a newly spawned life, or blend death poses.
       if(this.lifeId!==null&&(this.lifeId!==life||this.frames.at(-1).alive!==(p.alive!==false)))this.clear();
       this.lifeId=life;this.lastTick=tick;
-      this.frames.push({tick,t:arrival,x:p.x,y:p.y,z:p.z,yaw:p.yaw,alive:p.alive!==false,lifeId:life});
+      this.frames.push({tick,t:arrival,x:p.x,y:p.y,z:p.z,yaw:p.yaw,alive:p.alive!==false,crouch:p.crouch===true,lifeId:life});
       if(this.frames.length>this.maxFrames)this.frames.shift();
       return true;
     }
@@ -37,7 +37,7 @@
           const a=f[i-1],b=f[i];
           const t=clamp((target-a.t)/Math.max(1,b.t-a.t),0,1);
           return {x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:a.z+(b.z-a.z)*t,
-            yaw:nearestAngle(a.yaw,b.yaw,t),alive:b.alive,lifeId:b.lifeId,tick:b.tick};
+            yaw:nearestAngle(a.yaw,b.yaw,t),alive:b.alive,crouch:(t<.5?a:b).crouch,lifeId:b.lifeId,tick:b.tick};
         }
       }
       return {...f.at(-1)}; // bounded hold: do not extrapolate through walls

@@ -4,19 +4,21 @@
  * supplied by the client is never sufficient authorization.
  */
 const PROTOCOL=1, MAX_MESSAGE=16384;
-const INPUT_FIELDS=new Set(['seq','forward','strafe','yaw','pitch','sprint','crouch','jump','reload','weapon','jumpPress','reloadPress']);
+const INPUT_FIELDS=new Set(['seq','forward','strafe','yaw','pitch','sprint','crouch','jump','reload','weapon','jumpPress','reloadPress','ads']);
 const FROM_CLIENT=new Set(['hello','ready','input','shot','ping','pong']);
 const FROM_HOST=new Set(['ack','snapshot','hit-confirmed','match-end','ping','pong']);
 const ID=/^[a-zA-Z0-9_-]{1,48}$/;
 const goodNum=(v,lim=100000)=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=lim;
 const goodInt=v=>Number.isSafeInteger(v)&&v>=0;
 const isObj=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
-function validateInput(c){return isObj(c)&&Object.keys(c).length>=9&&Object.keys(c).length<=INPUT_FIELDS.size&&Object.keys(c).every(k=>INPUT_FIELDS.has(k))&&goodInt(c.seq)&&goodNum(c.forward,1)&&goodNum(c.strafe,1)&&goodNum(c.yaw,1e6)&&goodNum(c.pitch,Math.PI/2)&&['sprint','crouch','jump','reload'].every(k=>typeof c[k]==='boolean') && ['jumpPress','reloadPress'].every(k=>c[k]===undefined||(goodInt(c[k])&&c[k]<=c.seq+1)) && (c.weapon===undefined||(Number.isInteger(c.weapon)&&c.weapon>=0&&c.weapon<=3));}
+// A shot carries the direction the shooter fired in; the host still decides spread and hits.
+const goodAim=a=>isObj(a)&&Object.keys(a).length===3&&['x','y','z'].every(k=>goodNum(a[k],1.01))&&Math.abs(Math.hypot(a.x,a.y,a.z)-1)<.01;
+function validateInput(c){return isObj(c)&&Object.keys(c).length>=9&&Object.keys(c).length<=INPUT_FIELDS.size&&Object.keys(c).every(k=>INPUT_FIELDS.has(k))&&goodInt(c.seq)&&goodNum(c.forward,1)&&goodNum(c.strafe,1)&&goodNum(c.yaw,1e6)&&goodNum(c.pitch,Math.PI/2)&&['sprint','crouch','jump','reload'].every(k=>typeof c[k]==='boolean') && ['jumpPress','reloadPress'].every(k=>c[k]===undefined||(goodInt(c[k])&&c[k]<=c.seq+1)) && (c.ads===undefined||typeof c.ads==='boolean') && (c.weapon===undefined||(Number.isInteger(c.weapon)&&c.weapon>=0&&c.weapon<=3));}
 function validateMessage(m,source){
  if(!isObj(m)||!['host','client'].includes(source)||!ID.test(m.room||'')||!['pvp','coop'].includes(m.mode)||!ID.test(m.type||''))return false;
  if(m.role!==source || !(source==='client'?FROM_CLIENT:FROM_HOST).has(m.type))return false;
  if(m.type==='input'&&(!validateInput(m.input)||!ID.test(m.matchId||'')))return false;
- if(m.type==='shot'&&(!goodInt(m.seq)||!ID.test(m.matchId||'')||(m.weapon!==undefined&&!['rifle','shotgun','pistol','sniper'].includes(m.weapon))))return false;
+ if(m.type==='shot'&&(!goodInt(m.seq)||!ID.test(m.matchId||'')||(m.weapon!==undefined&&!['rifle','shotgun','pistol','sniper'].includes(m.weapon))||(m.aim!==undefined&&!goodAim(m.aim))))return false;
  if((m.type==='ping'||m.type==='pong')&&!goodInt(m.nonce))return false;
  if(m.type==='snapshot'){
    const s=m.snapshot;

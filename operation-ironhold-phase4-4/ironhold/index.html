@@ -457,6 +457,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <!-- Hit registration and opt-in local two-player proof (Phase 3). -->
 <script src="multiplayer/hit-authority.js"></script>
+<script src="multiplayer/weapon-accuracy.js"></script>
 <script src="multiplayer/duo-core.js"></script>
 <script src="multiplayer/stability.js"></script>
 <script src="multiplayer/net-snapshot.js"></script>
@@ -5143,7 +5144,7 @@ function fireWeapon(){
 
   // Both local-host and client firing are intents; only ShotAuthority may apply
   // multiplayer damage. The ordinary renderer ray below creates cover FX only.
-  if (localMP) localMP.onLocalFired();
+  if (localMP) localMP.onLocalFired(_fwd);
 
   for (let p=0;p<w.pellets;p++){
     const dir = _fwd.clone();
@@ -6655,7 +6656,7 @@ const localMP = (() => {
   if(!['host','client'].includes(role))return null;
   const transport=q.get('transport');
   const useMoQ=transport==='moq',useGateway=transport==='ws';
-  if(!(useMoQ?window.IronholdMoQ:useGateway?window.IronholdLAN:window.BroadcastChannel)||!window.IronholdDuo||!window.IronholdHits){
+  if(!(useMoQ?window.IronholdMoQ:useGateway?window.IronholdLAN:window.BroadcastChannel)||!window.IronholdDuo||!window.IronholdHits||!window.IronholdAccuracy){
     console.error('[Ironhold] Missing duo/shot modules or BroadcastChannel');return null;
   }
   const isHost=role==='host',isClient=!isHost;
@@ -6723,12 +6724,12 @@ const localMP = (() => {
   }
   function actor(id,p,team){const height=p.crouch?1.08:1.72;
     return {id,kind:'player',team,alive:p.alive,lifeId:p.lifeId,
-      eye:{x:p.x,y:p.y+height*.94,z:p.z},hitboxes:p.alive?[
+      eye:{x:p.x,y:p.y+height*.92,z:p.z},hitboxes:p.alive?[
         {part:'head',center:{x:p.x,y:p.y+height-.13,z:p.z},half:{x:.19,y:.17,z:.20}},
         {part:'body',center:{x:p.x,y:p.y+height*.63,z:p.z},half:{x:.30,y:.33,z:.23}},
         {part:'legs',center:{x:p.x,y:p.y+.42,z:p.z},half:{x:.24,y:.43,z:.22}}]:[]};
   }
-  let hist=null,shots=null,shotQueue=[],snap=null;
+  let hist=null,shots=null,accuracy=null,shotQueue=[],snap=null;
   let fireSeq=0,inputSeq=0,localSeq=0,connected=false,ready=false,localReady=false,reloadRequest=false;
   let lastReceived=0,lastPing=0,lastReadyRequest=0,pingSeq=0,rtt=0,lastSnapshotTick=-1;
   let ended=false,clientMatchReady=false,lastModeState='lobby',matchId=null,previousLifeId=-1,enteredMatch=false;
@@ -6804,12 +6805,23 @@ const localMP = (() => {
         headMult:w.headMult,pellets:w.pellets,magSize:w.magSize,spreadRadians:w.spreadBase,
         falloffStart:w.falloffStart,falloffRange:w.falloffRange,falloffMin:w.falloffMin})),
       worldRayDistance});
+    accuracy={p1:new window.IronholdAccuracy.AccuracyTracker(WEAPONS),p2:new window.IronholdAccuracy.AccuracyTracker(WEAPONS)};
     shots.admit('local-p1','p1','rifle');shots.admit('local-p2','p2','rifle');
   }
   if(isHost)initHitAuthority();
+  /* Crouching drops the hitboxes 0.70 at once, so the drawn body has to follow:
+     a deep squat that puts the model's head on the crouched head hitbox. */
+  const CROUCH_DROP=.70,CROUCH_BEND=2.2;let crouchPose=0,crouchPosedAt=0;
+  function poseCrouch(crouching){
+    const now=performance.now(),dt=Math.min(.1,(now-crouchPosedAt)/1000);crouchPosedAt=now;
+    crouchPose=damp(crouchPose,crouching?1:0,40,dt);
+    parts.body.position.y=-CROUCH_DROP*crouchPose;marker.position.y=1.96-CROUCH_DROP*crouchPose;
+    for(const leg of parts.legs){leg.hip.rotation.x=CROUCH_BEND*crouchPose;leg.knee.rotation.x=-CROUCH_BEND*crouchPose;}
+  }
   function showAvatar(p){
     if(!p||!p.alive){avatar.visible=false;return;}
     avatar.visible=true;avatar.position.set(p.x,p.y,p.z);avatar.rotation.y=p.yaw||0;
+    poseCrouch(p.crouch);
   }
   function makeInput(seq){
     const active=G.running&&!G.paused&&!player.dead;
@@ -6819,7 +6831,8 @@ const localMP = (() => {
       sprint:active&&!!(keys.ShiftLeft||keys.ShiftRight),
       crouch:active&&!!(keys.ControlLeft||keys.ControlRight||keys.KeyC),
       jump:active&&!!keys.Space,reload:active&&(reloadRequest||!!keys.KeyR),
-      jumpPress:jumpPressCounter,reloadPress:reloadPressCounter,weapon:wantedWeapon};
+      jumpPress:jumpPressCounter,reloadPress:reloadPressCounter,weapon:wantedWeapon,
+      ads:active&&!!player.ads&&player.switching<=0};
     if(active)reloadRequest=false;
     return input;
   }
@@ -6879,11 +6892,14 @@ const localMP = (() => {
       if(req.lifeId!==p.lifeId||hostCore.tick-req.receivedTick>9||p.reloadUntil||
         hostCore.tick<p.switchUntil||req.weapon!==WEAPONS[p.weapon].id)continue;
       const peer='local-'+id;
-      const aim={x:-Math.sin(p.yaw)*Math.cos(p.pitch),
+      // Aim as fired, including recoil and scope sway. Older senders fall back to look angles.
+      const aim=req.aim||{x:-Math.sin(p.yaw)*Math.cos(p.pitch),
         y:Math.sin(p.pitch),z:-Math.cos(p.yaw)*Math.cos(p.pitch)};
       const shot=shots.receive(peer,{seq:req.seq,aim},
-        {nowTick:hostCore.tick,smoothedRttMs:id==='p1'?0:rtt,interpolationMs:id==='p1'?0:LAG.interpolationMs});
+        {nowTick:hostCore.tick,smoothedRttMs:id==='p1'?0:rtt,interpolationMs:id==='p1'?0:LAG.interpolationMs,
+          spreadRadians:accuracy[id].spread(p)});
       if(shot.status!=='fired')continue;
+      accuracy[id].fired(p);
       p.mag=shot.remainingMag;p.inventory[p.weapon].mag=p.mag;
       for(const pellet of shot.pellets){
         if(pellet.status!=='hit')continue;
@@ -6932,6 +6948,7 @@ const localMP = (() => {
         const weapon=WEAPONS[p.weapon].id;
         if(peer.weaponId!==weapon || (!p.reloadUntil&&p.mag>peer.mag))
           shots.hostEquip('local-'+id,weapon,p.mag);
+        accuracy[id].step(p,hostCore.lastCommand[id]?.ads,hostCore.tick,coreAPI.DT);
       }
       resolveQueued();
       for(const id of ['p1','p2']){
@@ -7048,7 +7065,7 @@ const localMP = (() => {
         lastReceived=now;hostCore.accept(m.input,'p2');
       }else if(m.type==='shot'&&m.matchId===matchId&&hostCore.state==='playing'&&Number.isSafeInteger(m.seq)&&m.seq>=0){
         lastReceived=now;
-        if(shotQueue.length<64&&WEAPONS.some(w=>w.id===m.weapon))shotQueue.push({id:'p2',seq:m.seq,weapon:m.weapon,
+        if(shotQueue.length<64&&WEAPONS.some(w=>w.id===m.weapon))shotQueue.push({id:'p2',seq:m.seq,weapon:m.weapon,aim:m.aim,
           receivedTick:hostCore.tick,lifeId:hostCore.players.p2.lifeId});
       }else if(m.type==='ping'&&Number.isSafeInteger(m.nonce)){
         lastReceived=now;send('pong',{nonce:m.nonce});
@@ -7156,14 +7173,14 @@ const localMP = (() => {
   function showLobby(){updateLobby('lobby',0);}
   function requestReload(){reloadRequest=true;reloadPressCounter++;}
   function requestJump(){if(G.running&&!G.paused)jumpPressCounter++;}
-  function fire(){
+  function fire(dir){
     if(!ready||!G.running||!isPlaying()||player.dead)return;
-    const seq=++fireSeq;
-    if(isHost){if(shotQueue.length<64)shotQueue.push({id:'p1',seq,
+    const seq=++fireSeq,aim=vec(dir);
+    if(isHost){if(shotQueue.length<64)shotQueue.push({id:'p1',seq,aim,
       receivedTick:hostCore.tick,lifeId:hostCore.players.p1.lifeId,weapon:WEAPONS[player.weapon].id});}
     else if(connected&&matchId){
       prediction.players.p2.mag=Math.max(0,prediction.players.p2.mag-1);
-      send('shot',{seq,matchId,weapon:WEAPONS[player.weapon].id});
+      send('shot',{seq,matchId,weapon:WEAPONS[player.weapon].id,aim});
     }
   }
   function targetForEnemy(e){

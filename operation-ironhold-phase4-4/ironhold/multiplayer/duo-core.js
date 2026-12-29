@@ -21,14 +21,14 @@
     Object.freeze({id:'pistol',magSize:15,reserve:90,reloadTicks:93,drawTicks:32}),
     Object.freeze({id:'sniper',magSize:5,reserve:25,reloadTicks:186,drawTicks:65})
   ]);
-  const allowed=['seq','forward','strafe','yaw','pitch','sprint','crouch','jump','reload','weapon','jumpPress','reloadPress'];
+  const allowed=['seq','forward','strafe','yaw','pitch','sprint','crouch','jump','reload','weapon','jumpPress','reloadPress','ads'];
   function validateInput(c){
     if(!c||typeof c!=='object'||Array.isArray(c)||Object.keys(c).some(k=>!allowed.includes(k)))return false;
     if(!Number.isSafeInteger(c.seq)||c.seq<0 || !finite(c.forward)||Math.abs(c.forward)>1 ||
        !finite(c.strafe)||Math.abs(c.strafe)>1 || !finite(c.yaw)||Math.abs(c.yaw)>1e6 ||
        !finite(c.pitch)||Math.abs(c.pitch)>PI/2)return false;
     return ['sprint','crouch','jump','reload'].every(k=>typeof c[k]==='boolean') &&
-      ['jumpPress','reloadPress'].every(k=>c[k]===undefined||(Number.isSafeInteger(c[k])&&c[k]>=0&&c[k]<=c.seq+1)) && (c.weapon===undefined || (Number.isInteger(c.weapon)&&c.weapon>=0&&c.weapon<WEAPON_LOADOUT.length));
+      ['jumpPress','reloadPress'].every(k=>c[k]===undefined||(Number.isSafeInteger(c[k])&&c[k]>=0&&c[k]<=c.seq+1)) && (c.ads===undefined||typeof c.ads==='boolean') && (c.weapon===undefined || (Number.isInteger(c.weapon)&&c.weapon>=0&&c.weapon<WEAPON_LOADOUT.length));
   }
   const zero=Object.freeze({seq:0,forward:0,strafe:0,yaw:0,pitch:0,sprint:false,crouch:false,jump:false,reload:false});
   function createPlayer(x,z){return {x,y:0,z,yaw:0,pitch:0,vx:0,vy:0,vz:0,grounded:true,
