@@ -44,6 +44,31 @@
     }
     get length(){return this.frames.length;}
   }
+  /* Draws the local player between its last two fixed ticks, so movement is even
+     at any frame rate. Presentation only: at most one tick (17 ms) behind. */
+  class LocalView{
+    constructor({snapDistance=1.5}={}){this.snapDistance=snapDistance;this.clear();}
+    clear(){this.prev=this.cur=null;}
+    /** A new simulation tick. Respawns and teleports are never blended. */
+    tick(p){
+      const next={x:p.x,y:p.y,z:p.z,lifeId:p.lifeId},c=this.cur;
+      const jump=!c||c.lifeId!==next.lifeId||
+        Math.hypot(next.x-c.x,next.y-c.y,next.z-c.z)>this.snapDistance;
+      this.prev=jump?next:c;this.cur=next;
+    }
+    /** A host correction to the current tick: move both ends, keep the motion. */
+    correct(p){
+      const c=this.cur,a=this.prev;
+      if(!c||c.lifeId!==p.lifeId){this.prev=this.cur=null;this.tick(p);return;}
+      const x=p.x-c.x,y=p.y-c.y,z=p.z-c.z;
+      this.prev={...a,x:a.x+x,y:a.y+y,z:a.z+z};this.cur={x:p.x,y:p.y,z:p.z,lifeId:p.lifeId};
+    }
+    sample(alpha){
+      const a=this.prev,b=this.cur;if(!b)return null;
+      const t=clamp(alpha,0,1);
+      return {x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:a.z+(b.z-a.z)*t};
+    }
+  }
   function notice({mode='coop',state='playing',alive=true,respawnAt=0,tick=0,
       reason='',connected=true,hadSnapshot=false,snapshotAgeMs=0}={}){
     if(state==='finished')return {code:'finished',title:reason==='squad-eliminated'?'SQUAD ELIMINATED':'MATCH ENDED',
@@ -79,5 +104,5 @@
     for(const c of remaining)move(p,c,env);
     return {player:p,remaining,applied:remaining.length};
   }
-  return Object.freeze({RemoteTimeline,SampleWindow,notice,correction,replayUnacknowledged});
+  return Object.freeze({RemoteTimeline,LocalView,SampleWindow,notice,correction,replayUnacknowledged});
 });
