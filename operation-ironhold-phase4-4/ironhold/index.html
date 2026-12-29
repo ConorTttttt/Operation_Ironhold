@@ -6693,8 +6693,9 @@ const localMP = (() => {
   let prediction=isClient?buildCore():null;
   const fixedClock=new coreAPI.FixedClock({rate:60,maxSteps:5});
   const parts=buildEnemyModel(),avatar=new THREE.Group();avatar.add(parts.model);scene.add(avatar);
-  const remoteTimeline=new stability.RemoteTimeline({delayMs:100});
-  const aiTimelines=Array.from({length:10},()=>new stability.RemoteTimeline({delayMs:100}));
+  const LAG=window.IronholdHits.LAG_COMPENSATION;
+  const remoteTimeline=new stability.RemoteTimeline({delayMs:LAG.interpolationMs});
+  const aiTimelines=Array.from({length:10},()=>new stability.RemoteTimeline({delayMs:LAG.interpolationMs}));
   const frameMs=new stability.SampleWindow(),tickMs=new stability.SampleWindow(),snapshotIntervals=new stability.SampleWindow();
   const corrections=new stability.SampleWindow();
   let lastPerfPaint=0,perfEnabled=q.get('perf')==='1',lastSnapshotArrival=0,correctionCount=0;
@@ -6797,8 +6798,8 @@ const localMP = (() => {
     return hits.length?hits[0].distance:Infinity;
   }
   function initHitAuthority(){
-    hist=new window.IronholdHits.HitHistory({maxHistoryTicks:18});
-    shots=new window.IronholdHits.ShotAuthority({history:hist,mode,tickRate:60,maxRewindTicks:9,
+    hist=new window.IronholdHits.HitHistory({maxHistoryTicks:LAG.maxHistoryTicks});
+    shots=new window.IronholdHits.ShotAuthority({history:hist,mode,tickRate:60,maxRewindTicks:LAG.maxRewindTicks,
       weapons:WEAPONS.map(w=>({id:w.id,rpm:w.rpm,range:w.range,damage:w.damage,
         headMult:w.headMult,pellets:w.pellets,magSize:w.magSize,spreadRadians:w.spreadBase,
         falloffStart:w.falloffStart,falloffRange:w.falloffRange,falloffMin:w.falloffMin})),
@@ -6881,7 +6882,7 @@ const localMP = (() => {
       const aim={x:-Math.sin(p.yaw)*Math.cos(p.pitch),
         y:Math.sin(p.pitch),z:-Math.cos(p.yaw)*Math.cos(p.pitch)};
       const shot=shots.receive(peer,{seq:req.seq,aim},
-        {nowTick:hostCore.tick,smoothedRttMs:id==='p1'?0:rtt});
+        {nowTick:hostCore.tick,smoothedRttMs:id==='p1'?0:rtt,interpolationMs:id==='p1'?0:LAG.interpolationMs});
       if(shot.status!=='fired')continue;
       p.mag=shot.remainingMag;p.inventory[p.weapon].mag=p.mag;
       for(const pellet of shot.pellets){
