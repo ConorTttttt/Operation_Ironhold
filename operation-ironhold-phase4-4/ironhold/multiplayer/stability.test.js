@@ -3,7 +3,7 @@ const {RemoteTimeline,SampleWindow,notice,correction,replayUnacknowledged}=requi
 test('interpolates positions between snapshots at buffered render time',()=>{
  const b=new RemoteTimeline({delayMs:100});
  assert.equal(b.push({x:0,y:0,z:0,yaw:0,alive:true,lifeId:1},1000,100),true);
- b.push({x:10,y:4,z:0,yaw:0,alive:true,lifeId:1},1100,103);
+ b.push({x:10,y:4,z:0,yaw:0,alive:true,lifeId:1},1100,106);
  assert.equal(b.sample(1150).x,5);assert.equal(b.sample(2000).x,10);
 });
 test('never interpolates separate lives or alive-to-dead transitions',()=>{

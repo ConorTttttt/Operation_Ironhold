@@ -7,14 +7,38 @@
 })(typeof globalThis!=='undefined'?globalThis:this,function(){
   'use strict';
   const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-  const finite=Number.isFinite;
+  const finite=Number.isFinite,TICK_MS=1000/60;
   function nearestAngle(a,b,t){return a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*t;}
+  /* Places each snapshot in time by the host's tick count rather than by when its
+     packet happened to land, so uneven delivery does not change how fast others
+     appear to move. The offset and the host's real tick length are tracked slowly,
+     because a struggling host runs its ticks late. */
+  class HostClock{
+    constructor(){this.clear();}
+    clear(){this.tick=-1;this.t=0;this.tickMs=TICK_MS;this.seen=0;this.off=0;this.last=0;this.pace=[];}
+    at(tick,arrival){
+      if(!this.seen){this.seen=1;this.tick=tick;return this.t=this.last=arrival;}
+      const n=tick-this.tick,expected=this.t+n*this.tickMs,err=arrival-expected;
+      this.tick=tick;this.seen++;
+      this.pace.push((arrival-this.last)/n);this.last=arrival;if(this.pace.length>5)this.pace.shift();
+      // Three far-off arrivals in a row are a real shift, not jitter: the host stalled
+      // or changed pace. The median pace tells those apart, as a stall is one gap.
+      const side=Math.abs(err)>60?Math.sign(err):0;
+      this.off=side&&Math.sign(this.off)===side?this.off+side:side;
+      if(Math.abs(this.off)>=3){this.off=0;
+        this.tickMs=clamp([...this.pace].sort((a,b)=>a-b)[this.pace.length>>1],TICK_MS*.9,TICK_MS*4);
+        return this.t=Math.max(this.t+1,arrival);}
+      const e=clamp(err,-40,40);
+      this.tickMs=clamp(this.tickMs+.005*e/n,TICK_MS*.9,TICK_MS*4);
+      return this.t=Math.max(this.t+1,expected+Math.max(.1,1/this.seen)*e);
+    }
+  }
   class RemoteTimeline{
     constructor({delayMs=100,maxFrames=12}={}){
       if(!finite(delayMs)||delayMs<0||delayMs>500||!Number.isInteger(maxFrames)||maxFrames<2||maxFrames>128)throw Error('bad timeline');
-      this.delayMs=delayMs;this.maxFrames=maxFrames;this.frames=[];this.lifeId=null;this.lastTick=-1;
+      this.delayMs=delayMs;this.maxFrames=maxFrames;this.clock=new HostClock();this.clear();
     }
-    clear(){this.frames=[];this.lifeId=null;this.lastTick=-1;}
+    clear(){this.frames=[];this.lifeId=null;this.lastTick=-1;this.clock.clear();}
     push(p,arrival,tick){
       if(!p||!finite(arrival)||!Number.isSafeInteger(tick)||tick<0||
          !['x','y','z','yaw'].every(k=>finite(p[k]))||
@@ -22,9 +46,9 @@
       if(tick<=this.lastTick)return false;
       const life=p.lifeId??0;
       // Never interpolate a corpse to a newly spawned life, or blend death poses.
-      if(this.lifeId!==null&&(this.lifeId!==life||this.frames.at(-1).alive!==(p.alive!==false)))this.clear();
+      if(this.lifeId!==null&&(this.lifeId!==life||this.frames.at(-1).alive!==(p.alive!==false)))this.frames=[];
       this.lifeId=life;this.lastTick=tick;
-      this.frames.push({tick,t:arrival,x:p.x,y:p.y,z:p.z,yaw:p.yaw,alive:p.alive!==false,crouch:p.crouch===true,lifeId:life});
+      this.frames.push({tick,t:this.clock.at(tick,arrival),x:p.x,y:p.y,z:p.z,yaw:p.yaw,alive:p.alive!==false,crouch:p.crouch===true,lifeId:life});
       if(this.frames.length>this.maxFrames)this.frames.shift();
       return true;
     }
@@ -46,27 +70,37 @@
   }
   /* Draws the local player between its last two fixed ticks, so movement is even
      at any frame rate. Presentation only: at most one tick (17 ms) behind. */
+  const EASE=Math.exp(-TICK_MS/80); // corrections fade over about a tenth of a second
+  const NO_OFFSET=Object.freeze({x:0,y:0,z:0});
   class LocalView{
-    constructor({snapDistance=1.5}={}){this.snapDistance=snapDistance;this.clear();}
-    clear(){this.prev=this.cur=null;}
+    constructor({snapDistance=1.5,easeDistance=.3}={}){
+      this.snapDistance=snapDistance;this.easeDistance=easeDistance;this.clear();}
+    clear(){this.prev=this.cur=null;this.prevOff=this.off=NO_OFFSET;}
     /** A new simulation tick. Respawns and teleports are never blended. */
     tick(p){
       const next={x:p.x,y:p.y,z:p.z,lifeId:p.lifeId},c=this.cur;
       const jump=!c||c.lifeId!==next.lifeId||
         Math.hypot(next.x-c.x,next.y-c.y,next.z-c.z)>this.snapDistance;
       this.prev=jump?next:c;this.cur=next;
+      this.prevOff=jump?NO_OFFSET:this.off;
+      this.off=jump?NO_OFFSET:{x:this.off.x*EASE,y:this.off.y*EASE,z:this.off.z*EASE};
     }
-    /** A host correction to the current tick: move both ends, keep the motion. */
+    /** A host correction to the current tick: move both ends, keep the motion.
+     * Small ones (packet timing) are eased in. Larger ones mean the prediction was
+     * really wrong, so they stay visible. */
     correct(p){
       const c=this.cur,a=this.prev;
-      if(!c||c.lifeId!==p.lifeId){this.prev=this.cur=null;this.tick(p);return;}
+      if(!c||c.lifeId!==p.lifeId){this.clear();this.tick(p);return;}
       const x=p.x-c.x,y=p.y-c.y,z=p.z-c.z;
       this.prev={...a,x:a.x+x,y:a.y+y,z:a.z+z};this.cur={x:p.x,y:p.y,z:p.z,lifeId:p.lifeId};
+      const o=this.off,q=this.prevOff,off={x:o.x-x,y:o.y-y,z:o.z-z};
+      if(Math.hypot(off.x,off.y,off.z)>this.easeDistance){this.prevOff=this.off=NO_OFFSET;return;}
+      this.off=off;this.prevOff={x:q.x-x,y:q.y-y,z:q.z-z};
     }
     sample(alpha){
       const a=this.prev,b=this.cur;if(!b)return null;
-      const t=clamp(alpha,0,1);
-      return {x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:a.z+(b.z-a.z)*t};
+      const t=clamp(alpha,0,1),o=this.prevOff,q=this.off,at=k=>a[k]+o[k]+(b[k]+q[k]-a[k]-o[k])*t;
+      return {x:at('x'),y:at('y'),z:at('z')};
     }
   }
   function notice({mode='coop',state='playing',alive=true,respawnAt=0,tick=0,
@@ -104,5 +138,5 @@
     for(const c of remaining)move(p,c,env);
     return {player:p,remaining,applied:remaining.length};
   }
-  return Object.freeze({RemoteTimeline,LocalView,SampleWindow,notice,correction,replayUnacknowledged});
+  return Object.freeze({HostClock,RemoteTimeline,LocalView,SampleWindow,notice,correction,replayUnacknowledged});
 });

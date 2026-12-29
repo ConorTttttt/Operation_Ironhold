@@ -28,7 +28,7 @@ test('respawns and teleports are not blended',()=>{
   v.tick({x:9,y:0,z:0,lifeId:1});assert.equal(v.sample(0).x,9);
 });
 test('a host correction shifts the view without stopping its motion',()=>{
-  const v=new LocalView();v.tick({x:0,y:0,z:0,lifeId:0});v.tick({x:.1,y:0,z:0,lifeId:0});
+  const v=new LocalView({easeDistance:0});v.tick({x:0,y:0,z:0,lifeId:0});v.tick({x:.1,y:0,z:0,lifeId:0});
   v.correct({x:.3,y:0,z:0,lifeId:0});
   assert.ok(Math.abs(v.sample(0).x-.2)<1e-9);assert.equal(v.sample(1).x,.3);
   v.correct({x:5,y:0,z:0,lifeId:1});assert.equal(v.sample(0).x,5);
