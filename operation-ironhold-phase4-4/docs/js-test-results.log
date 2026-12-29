@@ -1,0 +1,664 @@
+TAP version 13
+# Subtest: two authorized human peers use the identical resolver in both directions
+ok 1 - two authorized human peers use the identical resolver in both directions
+  ---
+  duration_ms: 3.393505
+  type: 'test'
+  ...
+# Subtest: co-op friendly human is never damaged, regardless of which peer fires
+ok 2 - co-op friendly human is never damaged, regardless of which peer fires
+  ---
+  duration_ms: 1.158509
+  type: 'test'
+  ...
+# Subtest: host-side wall prevents both parties shooting through cover
+ok 3 - host-side wall prevents both parties shooting through cover
+  ---
+  duration_ms: 0.527899
+  type: 'test'
+  ...
+# Subtest: shooter cannot claim arbitrary health, positions, damage or score
+ok 4 - shooter cannot claim arbitrary health, positions, damage or score
+  ---
+  duration_ms: 0.406399
+  type: 'test'
+  ...
+# Subtest: server snapshots and positions match across 30/60/120 Hz render input streams
+ok 5 - server snapshots and positions match across 30/60/120 Hz render input streams
+  ---
+  duration_ms: 4.815833
+  type: 'test'
+  ...
+# Subtest: rewind cannot damage a different life after PvP respawn
+ok 6 - rewind cannot damage a different life after PvP respawn
+  ---
+  duration_ms: 0.766401
+  type: 'test'
+  ...
+# Subtest: rejects client-authoritative position, score, health and invalid input
+ok 7 - rejects client-authoritative position, score, health and invalid input
+  ---
+  duration_ms: 1.451521
+  type: 'test'
+  ...
+# Subtest: unique input sequence numbers per player, replay discarded
+ok 8 - unique input sequence numbers per player, replay discarded
+  ---
+  duration_ms: 1.909015
+  type: 'test'
+  ...
+# Subtest: two player IDs use identical physics for identical command streams
+ok 9 - two player IDs use identical physics for identical command streams
+  ---
+  duration_ms: 4.022643
+  type: 'test'
+  ...
+# Subtest: collider applies equally to both players, rejects nonfinite map responses
+ok 10 - collider applies equally to both players, rejects nonfinite map responses
+  ---
+  duration_ms: 0.707633
+  type: 'test'
+  ...
+# Subtest: sprint faster than walking, crouch slower
+ok 11 - sprint faster than walking, crouch slower
+  ---
+  duration_ms: 4.067349
+  type: 'test'
+  ...
+# Subtest: jump and double jump, no infinite airborne jumps
+ok 12 - jump and double jump, no infinite airborne jumps
+  ---
+  duration_ms: 0.326842
+  type: 'test'
+  ...
+# Subtest: mantling requires host callback and bounded ledge height
+ok 13 - mantling requires host callback and bounded ledge height
+  ---
+  duration_ms: 0.632193
+  type: 'test'
+  ...
+# Subtest: crouch cannot stand through low ceiling
+ok 14 - crouch cannot stand through low ceiling
+  ---
+  duration_ms: 0.303708
+  type: 'test'
+  ...
+# Subtest: input timeout removes movement command and decays velocity
+ok 15 - input timeout removes movement command and decays velocity
+  ---
+  duration_ms: 1.12573
+  type: 'test'
+  ...
+# Subtest: PVP scoring and respawns are per player; life IDs increment
+ok 16 - PVP scoring and respawns are per player; life IDs increment
+  ---
+  duration_ms: 1.215552
+  type: 'test'
+  ...
+# Subtest: co-op friendly fire rejected both directions, AI damage allowed
+ok 17 - co-op friendly fire rejected both directions, AI damage allowed
+  ---
+  duration_ms: 0.21037
+  type: 'test'
+  ...
+# Subtest: rifle reload is host timed and magazine state is per player
+ok 18 - rifle reload is host timed and magazine state is per player
+  ---
+  duration_ms: 0.949771
+  type: 'test'
+  ...
+# Subtest: match lifecycle: lobby, both ready, countdown, playing, finish
+ok 19 - match lifecycle: lobby, both ready, countdown, playing, finish
+  ---
+  duration_ms: 0.241727
+  type: 'test'
+  ...
+# Subtest: match timer and score limit are host controlled
+ok 20 - match timer and score limit are host controlled
+  ---
+  duration_ms: 0.193255
+  type: 'test'
+  ...
+# Subtest: clock performs equal number of ticks at 30, 60 and 120 FPS
+ok 21 - clock performs equal number of ticks at 30, 60 and 120 FPS
+  ---
+  duration_ms: 1.536135
+  type: 'test'
+  ...
+# Subtest: clock bounds catch-up after tab suspension
+ok 22 - clock bounds catch-up after tab suspension
+  ---
+  duration_ms: 0.159245
+  type: 'test'
+  ...
+# Subtest: deterministic sequence of inputs and resulting state snapshots
+ok 23 - deterministic sequence of inputs and resulting state snapshots
+  ---
+  duration_ms: 3.642352
+  type: 'test'
+  ...
+# Subtest: nonfinite ceiling/ground and malformed command cannot poison host
+ok 24 - nonfinite ceiling/ground and malformed command cannot poison host
+  ---
+  duration_ms: 0.31833
+  type: 'test'
+  ...
+# Subtest: co-op squad eliminated ends as failure, not PvP score limit
+ok 25 - co-op squad eliminated ends as failure, not PvP score limit
+  ---
+  duration_ms: 0.182179
+  type: 'test'
+  ...
+# Subtest: 3D body shot vs miss above head
+ok 26 - 3D body shot vs miss above head
+  ---
+  duration_ms: 4.573705
+  type: 'test'
+  ...
+# Subtest: headshot part and multiplier
+ok 27 - headshot part and multiplier
+  ---
+  duration_ms: 0.530532
+  type: 'test'
+  ...
+# Subtest: wall blocks enemy
+ok 28 - wall blocks enemy
+  ---
+  duration_ms: 0.567457
+  type: 'test'
+  ...
+# Subtest: wall behind target cannot block
+ok 29 - wall behind target cannot block
+  ---
+  duration_ms: 0.466508
+  type: 'test'
+  ...
+# Subtest: world solids adapter blocks and disallows forged ranges
+ok 30 - world solids adapter blocks and disallows forged ranges
+  ---
+  duration_ms: 1.041536
+  type: 'test'
+  ...
+# Subtest: rewind hits moving target at trusted historical location
+ok 31 - rewind hits moving target at trusted historical location
+  ---
+  duration_ms: 0.522881
+  type: 'test'
+  ...
+# Subtest: cap 200ms for 30hz despite extreme RTT
+ok 32 - cap 200ms for 30hz despite extreme RTT
+  ---
+  duration_ms: 0.217561
+  type: 'test'
+  ...
+# Subtest: client supplied rewind tick, damage or targetID rejected
+ok 33 - client supplied rewind tick, damage or targetID rejected
+  ---
+  duration_ms: 0.303107
+  type: 'test'
+  ...
+# Subtest: not admitted and replay blocked
+ok 34 - not admitted and replay blocked
+  ---
+  duration_ms: 1.346566
+  type: 'test'
+  ...
+# Subtest: cooldown and ammo are owned by host
+ok 35 - cooldown and ammo are owned by host
+  ---
+  duration_ms: 0.634105
+  type: 'test'
+  ...
+# Subtest: coop friendly body blocks without friendly damage
+ok 36 - coop friendly body blocks without friendly damage
+  ---
+  duration_ms: 0.365369
+  type: 'test'
+  ...
+# Subtest: coop shots hit AI behind clear view
+ok 37 - coop shots hit AI behind clear view
+  ---
+  duration_ms: 0.225282
+  type: 'test'
+  ...
+# Subtest: pvp ignores AI and hits player
+ok 38 - pvp ignores AI and hits player
+  ---
+  duration_ms: 0.235528
+  type: 'test'
+  ...
+# Subtest: dead / respawned targets cannot be hit from old history
+ok 39 - dead / respawned targets cannot be hit from old history
+  ---
+  duration_ms: 0.20354
+  type: 'test'
+  ...
+# Subtest: dynamic cover from current OR rewind frame blocks
+ok 40 - dynamic cover from current OR rewind frame blocks
+  ---
+  duration_ms: 0.301334
+  type: 'test'
+  ...
+# Subtest: full 3D rotated box quaternion hit
+ok 41 - full 3D rotated box quaternion hit
+  ---
+  duration_ms: 0.29823
+  type: 'test'
+  ...
+# Subtest: snapshot is deep cloned and immutable
+ok 42 - snapshot is deep cloned and immutable
+  ---
+  duration_ms: 0.14922
+  type: 'test'
+  ...
+# Subtest: rejects duplicate ids / malformed geometry / nonmonotonic ticks
+ok 43 - rejects duplicate ids / malformed geometry / nonmonotonic ticks
+  ---
+  duration_ms: 0.297529
+  type: 'test'
+  ...
+# Subtest: invalid player aim gets rejected
+ok 44 - invalid player aim gets rejected
+  ---
+  duration_ms: 0.215738
+  type: 'test'
+  ...
+# Subtest: shotgun emits nine independently processed pellets
+ok 45 - shotgun emits nine independently processed pellets
+  ---
+  duration_ms: 0.69147
+  type: 'test'
+  ...
+# Subtest: current shooter eye is never client supplied
+ok 46 - current shooter eye is never client supplied
+  ---
+  duration_ms: 0.173186
+  type: 'test'
+  ...
+# Subtest: new life cannot be hit through rewind from a previous respawn
+ok 47 - new life cannot be hit through rewind from a previous respawn
+  ---
+  duration_ms: 0.190511
+  type: 'test'
+  ...
+# Subtest: bad host latency does not crash the input receiver or consume ammo
+ok 48 - bad host latency does not crash the input receiver or consume ammo
+  ---
+  duration_ms: 0.271781
+  type: 'test'
+  ...
+# Subtest: distance falloff matches canonical weapon parameters
+ok 49 - distance falloff matches canonical weapon parameters
+  ---
+  duration_ms: 0.229899
+  type: 'test'
+  ...
+# Subtest: distinct peers cannot claim same admitted player
+ok 50 - distinct peers cannot claim same admitted player
+  ---
+  duration_ms: 0.69886
+  type: 'test'
+  ...
+# Subtest: 760 RPM scheduling uses fractional ticks rather than permanent 720 RPM rounding
+ok 51 - 760 RPM scheduling uses fractional ticks rather than permanent 720 RPM rounding
+  ---
+  duration_ms: 16.524302
+  type: 'test'
+  ...
+# Subtest: accepts strict input schema
+ok 52 - accepts strict input schema
+  ---
+  duration_ms: 0.890804
+  type: 'test'
+  ...
+# Subtest: rejects self-reported damage/position
+ok 53 - rejects self-reported damage/position
+  ---
+  duration_ms: 0.192043
+  type: 'test'
+  ...
+# Subtest: rejects NaN and invalid pitch
+ok 54 - rejects NaN and invalid pitch
+  ---
+  duration_ms: 0.12876
+  type: 'test'
+  ...
+# Subtest: client input travels with scoped match id
+ok 55 - client input travels with scoped match id
+  ---
+  duration_ms: 0.365479
+  type: 'test'
+  ...
+# Subtest: client cannot publish damage or snapshots
+ok 56 - client cannot publish damage or snapshots
+  ---
+  duration_ms: 0.540056
+  type: 'test'
+  ...
+# Subtest: cross-mode/room traffic is rejected
+ok 57 - cross-mode/room traffic is rejected
+  ---
+  duration_ms: 0.122651
+  type: 'test'
+  ...
+# Subtest: bounded message size
+ok 58 - bounded message size
+  ---
+  duration_ms: 0.933096
+  type: 'test'
+  ...
+# Subtest: duplicate unknown JSON types rejected
+ok 59 - duplicate unknown JSON types rejected
+  ---
+  duration_ms: 0.127248
+  type: 'test'
+  ...
+# Subtest: host snapshots require shaped state and tick
+ok 60 - host snapshots require shaped state and tick
+  ---
+  duration_ms: 0.347813
+  type: 'test'
+  ...
+# Subtest: two independent sockets exchange gameplay in both directions; roles enforced
+ok 61 - two independent sockets exchange gameplay in both directions; roles enforced
+  ---
+  duration_ms: 84.696392
+  type: 'test'
+  ...
+# Subtest: invalid ticket and second occupant do not enter match
+ok 62 - invalid ticket and second occupant do not enter match
+  ---
+  duration_ms: 9.163304
+  type: 'test'
+  ...
+# Subtest: listener will not expose plaintext websocket to LAN
+ok 63 - listener will not expose plaintext websocket to LAN
+  ---
+  duration_ms: 0.423965
+  type: 'test'
+  ...
+# Subtest: browser route accepts only localhost native sidecars
+ok 64 - browser route accepts only localhost native sidecars
+  ---
+  duration_ms: 2.887339
+  type: 'test'
+  ...
+# Subtest: game packets not sent before sidecar confirms authenticated MoQ session
+ok 65 - game packets not sent before sidecar confirms authenticated MoQ session
+  ---
+  duration_ms: 1.130707
+  type: 'test'
+  ...
+# Subtest: client ignores forged host sender and local post roles
+ok 66 - client ignores forged host sender and local post roles
+  ---
+  duration_ms: 0.947898
+  type: 'test'
+  ...
+# Subtest: browser closes fail-closed with no fallback
+ok 67 - browser closes fail-closed with no fallback
+  ---
+  duration_ms: 2.749806
+  type: 'test'
+  ...
+# Subtest: MoQ track namespaces uniquely scope game, room, mode, role and class
+ok 68 - MoQ track namespaces uniquely scope game, room, mode, role and class
+  ---
+  duration_ms: 1.126251
+  type: 'test'
+  ...
+# Subtest: client inputs are routed onto their own input track
+ok 69 - client inputs are routed onto their own input track
+  ---
+  duration_ms: 1.148915
+  type: 'test'
+  ...
+# Subtest: forged client snapshots rejected
+ok 70 - forged client snapshots rejected
+  ---
+  duration_ms: 0.40734
+  type: 'test'
+  ...
+# Subtest: mismatched track, game or mode are rejected
+ok 71 - mismatched track, game or mode are rejected
+  ---
+  duration_ms: 0.175339
+  type: 'test'
+  ...
+# Subtest: out of order and repeated inputs are discarded
+ok 72 - out of order and repeated inputs are discarded
+  ---
+  duration_ms: 0.568509
+  type: 'test'
+  ...
+# Subtest: snapshots drop old ticks, allow a different match
+ok 73 - snapshots drop old ticks, allow a different match
+  ---
+  duration_ms: 0.143342
+  type: 'test'
+  ...
+# Subtest: events are never removed by latest-state deduplication
+ok 74 - events are never removed by latest-state deduplication
+  ---
+  duration_ms: 0.186805
+  type: 'test'
+  ...
+# Subtest: event envelopes bind id and session, keep original game payload intact
+ok 75 - event envelopes bind id and session, keep original game payload intact
+  ---
+  duration_ms: 1.554052
+  type: 'test'
+  ...
+# Subtest: receipts are scoped to the authenticated session and opposing role
+ok 76 - receipts are scoped to the authenticated session and opposing role
+  ---
+  duration_ms: 0.362314
+  type: 'test'
+  ...
+# Subtest: receiver receives each event once but reissues receipt on retry
+ok 77 - receiver receives each event once but reissues receipt on retry
+  ---
+  duration_ms: 0.817946
+  type: 'test'
+  ...
+# Subtest: sender resends unacknowledged critical events and stops when receipt arrives
+ok 78 - sender resends unacknowledged critical events and stops when receipt arrives
+  ---
+  duration_ms: 0.299562
+  type: 'test'
+  ...
+# Subtest: timeout causes explicit failure, no unbounded accumulation or retries
+ok 79 - timeout causes explicit failure, no unbounded accumulation or retries
+  ---
+  duration_ms: 0.278982
+  type: 'test'
+  ...
+# Subtest: peer cannot spoof receipts from other match or session
+ok 80 - peer cannot spoof receipts from other match or session
+  ---
+  duration_ms: 0.268396
+  type: 'test'
+  ...
+# Subtest: latest-state messages are never placed in event queue
+ok 81 - latest-state messages are never placed in event queue
+  ---
+  duration_ms: 0.56922
+  type: 'test'
+  ...
+# Subtest: bounded pending queue cannot grow without ACKs
+ok 82 - bounded pending queue cannot grow without ACKs
+  ---
+  duration_ms: 0.890954
+  type: 'test'
+  ...
+# Subtest: event deduplication rejects wrong sessions and malformed event IDs
+ok 83 - event deduplication rejects wrong sessions and malformed event IDs
+  ---
+  duration_ms: 0.371478
+  type: 'test'
+  ...
+# Subtest: unsupported wire versions rejected
+ok 84 - unsupported wire versions rejected
+  ---
+  duration_ms: 1.446223
+  type: 'test'
+  ...
+# Subtest: manual pinned LAN cannot be silently enabled
+ok 85 - manual pinned LAN cannot be silently enabled
+  ---
+  duration_ms: 0.588869
+  type: 'test'
+  ...
+# Subtest: explicit manual LAN configuration is accepted by sidecar construction
+ok 86 - explicit manual LAN configuration is accepted by sidecar construction
+  ---
+  duration_ms: 2.253003
+  type: 'test'
+  ...
+# Subtest: explicit LAN mode only accepts a draft16 driver with matching manual permit evidence
+ok 87 - explicit LAN mode only accepts a draft16 driver with matching manual permit evidence
+  ---
+  duration_ms: 46.407495
+  type: 'test'
+  ...
+# Subtest: an old draft14 fixture cannot claim verified draft16 readiness
+ok 88 - an old draft14 fixture cannot claim verified draft16 readiness
+  ---
+  duration_ms: 93.447925
+  type: 'test'
+  ...
+# Subtest: sidecar rejects missing/incorrect native MoQ driver SHA-256
+ok 89 - sidecar rejects missing/incorrect native MoQ driver SHA-256
+  ---
+  duration_ms: 1.398742
+  type: 'test'
+  ...
+# Subtest: test fixture is rejected in ordinary production configuration
+ok 90 - test fixture is rejected in ordinary production configuration
+  ---
+  duration_ms: 0.170432
+  type: 'test'
+  ...
+# Subtest: native driver gateway enforces loopback and browser origin/token
+ok 91 - native driver gateway enforces loopback and browser origin/token
+  ---
+  duration_ms: 22.022611
+  type: 'test'
+  ...
+# Subtest: never accepts a remote listening socket
+ok 92 - never accepts a remote listening socket
+  ---
+  duration_ms: 0.290509
+  type: 'test'
+  ...
+# Subtest: real sidecar child IPC wires event to receipt and clears outstanding delivery
+ok 93 - real sidecar child IPC wires event to receipt and clears outstanding delivery
+  ---
+  duration_ms: 567.537195
+  type: 'test'
+  ...
+# Subtest: snapshot compact is a copy and preserves authoritative tick, HP and match id
+ok 94 - snapshot compact is a copy and preserves authoritative tick, HP and match id
+  ---
+  duration_ms: 1.461996
+  type: 'test'
+  ...
+# Subtest: ten active enemies fit into 1024-byte compressed Latest MoQ object in representative fixture
+ok 95 - ten active enemies fit into 1024-byte compressed Latest MoQ object in representative fixture
+  ---
+  duration_ms: 1.37651
+  type: 'test'
+  ...
+# Subtest: non-finite hitbox or AI data fails closed; does not serialize NaN as null
+ok 96 - non-finite hitbox or AI data fails closed; does not serialize NaN as null
+  ---
+  duration_ms: 0.399549
+  type: 'test'
+  ...
+# Subtest: oversized larger sessions still require interest management (do not assume quantization solves scaling)
+ok 97 - oversized larger sessions still require interest management (do not assume quantization solves scaling)
+  ---
+  duration_ms: 0.561348
+  type: 'test'
+  ...
+# Subtest: preflight fails closed on over-budget object without native driver crash
+ok 98 - preflight fails closed on over-budget object without native driver crash
+  ---
+  duration_ms: 1.340877
+  type: 'test'
+  ...
+# Subtest: multiplayer bootstraps shared simulation and host shot authority
+ok 99 - multiplayer bootstraps shared simulation and host shot authority
+  ---
+  duration_ms: 0.785638
+  type: 'test'
+  ...
+# Subtest: multiplayer does not apply renderer-ray player or AI damage
+ok 100 - multiplayer does not apply renderer-ray player or AI damage
+  ---
+  duration_ms: 0.288766
+  type: 'test'
+  ...
+# Subtest: multiplayer physics, AI, damage and time have a shared host tick
+ok 101 - multiplayer physics, AI, damage and time have a shared host tick
+  ---
+  duration_ms: 0.974497
+  type: 'test'
+  ...
+# Subtest: host detects stale peer and reject shot carried over a respawn
+ok 102 - host detects stale peer and reject shot carried over a respawn
+  ---
+  duration_ms: 0.184523
+  type: 'test'
+  ...
+# Subtest: standalone original single-player remains the unmodified default opt-in
+ok 103 - standalone original single-player remains the unmodified default opt-in
+  ---
+  duration_ms: 0.349746
+  type: 'test'
+  ...
+# Subtest: all presets appear in both menu and pause controls
+ok 104 - all presets appear in both menu and pause controls
+  ---
+  duration_ms: 0.896212
+  type: 'test'
+  ...
+# Subtest: default hybrid enables modest atmosphere and microrelief
+ok 105 - default hybrid enables modest atmosphere and microrelief
+  ---
+  duration_ms: 2.127989
+  type: 'test'
+  ...
+# Subtest: competitive reduces post effects and atlas costs without touching simulation
+ok 106 - competitive reduces post effects and atlas costs without touching simulation
+  ---
+  duration_ms: 0.742225
+  type: 'test'
+  ...
+# Subtest: cinematic can restore relief, shafts, dust and high shadow resolution
+ok 107 - cinematic can restore relief, shafts, dust and high shadow resolution
+  ---
+  duration_ms: 0.673934
+  type: 'test'
+  ...
+# Subtest: unrecognized stored mode fails back to hybrid
+ok 108 - unrecognized stored mode fails back to hybrid
+  ---
+  duration_ms: 0.54199
+  type: 'test'
+  ...
+# Subtest: all profiles preserve game-critical fog, collision and source functions
+ok 109 - all profiles preserve game-critical fog, collision and source functions
+  ---
+  duration_ms: 0.757247
+  type: 'test'
+  ...
+1..109
+# tests 109
+# suites 0
+# pass 109
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 873.492373

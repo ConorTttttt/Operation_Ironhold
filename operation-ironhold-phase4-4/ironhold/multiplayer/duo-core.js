@@ -1,0 +1,222 @@
+/* Operation Ironhold 3.5: shared fixed-tick player physics and match rules.
+ * Pure JS: a PORTABLE REFERENCE MODEL, not a secure authority while run in a tab.
+ * Both p1 and p2 must use this same code path. No renderer-owned hit decisions.
+ */
+(function (root, factory) {
+  const api=factory();
+  if(typeof module==='object' && module.exports)module.exports=api;
+  if(typeof window!=='undefined')window.IronholdDuo=api;
+})(typeof globalThis!=='undefined'?globalThis:this,function(){
+  'use strict';
+  const DT=1/60, RATE=60;
+  const finite=Number.isFinite, clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+  const PI=Math.PI;
+  const cfg=Object.freeze({walk:4.9,sprint:7.9,crouch:2.35,accel:64,airAccel:11,
+    friction:11.5,gravity:-19.5,jump:6.95,doubleJump:6.05,
+    radius:.36,standHeight:1.72,crouchHeight:1.08,maxX:29.2,maxZ:29.2,
+    inputTimeout:15,respawnTicks:180,matchTicks:10800});
+  const WEAPON_LOADOUT=Object.freeze([
+    Object.freeze({id:'rifle',magSize:30,reserve:210,reloadTicks:129,drawTicks:47}),
+    Object.freeze({id:'shotgun',magSize:8,reserve:48,reloadTicks:165,drawTicks:57}),
+    Object.freeze({id:'pistol',magSize:15,reserve:90,reloadTicks:93,drawTicks:32}),
+    Object.freeze({id:'sniper',magSize:5,reserve:25,reloadTicks:186,drawTicks:65})
+  ]);
+  const allowed=['seq','forward','strafe','yaw','pitch','sprint','crouch','jump','reload','weapon','jumpPress','reloadPress'];
+  function validateInput(c){
+    if(!c||typeof c!=='object'||Array.isArray(c)||Object.keys(c).some(k=>!allowed.includes(k)))return false;
+    if(!Number.isSafeInteger(c.seq)||c.seq<0 || !finite(c.forward)||Math.abs(c.forward)>1 ||
+       !finite(c.strafe)||Math.abs(c.strafe)>1 || !finite(c.yaw)||Math.abs(c.yaw)>1e6 ||
+       !finite(c.pitch)||Math.abs(c.pitch)>PI/2)return false;
+    return ['sprint','crouch','jump','reload'].every(k=>typeof c[k]==='boolean') &&
+      ['jumpPress','reloadPress'].every(k=>c[k]===undefined||(Number.isSafeInteger(c[k])&&c[k]>=0&&c[k]<=c.seq+1)) && (c.weapon===undefined || (Number.isInteger(c.weapon)&&c.weapon>=0&&c.weapon<WEAPON_LOADOUT.length));
+  }
+  const zero=Object.freeze({seq:0,forward:0,strafe:0,yaw:0,pitch:0,sprint:false,crouch:false,jump:false,reload:false});
+  function createPlayer(x,z){return {x,y:0,z,yaw:0,pitch:0,vx:0,vy:0,vz:0,grounded:true,
+    crouch:false,sprint:false,height:cfg.standHeight,jumpsLeft:1,prevJump:false,
+    mantleT:0,mantleDur:0,mantleFrom:null,mantleTo:null,
+    hp:100,armor:50,alive:true,lifeId:0,kills:0,deaths:0,weapon:0,
+    inventory:WEAPON_LOADOUT.map(w=>({mag:w.magSize,reserve:w.reserve})),
+    mag:30,reserve:210,reloadUntil:0,reloadWeapon:-1,switchUntil:0,respawnAt:0};}
+  function saveAmmo(p){const slot=p.inventory[p.weapon];slot.mag=p.mag;slot.reserve=p.reserve;}
+  function equip(p,weapon,tick){if(weapon===p.weapon)return false;
+    // Mid-reload weapon switching cancels the unfinished reload without refilling.
+    saveAmmo(p);p.reloadUntil=0;p.reloadWeapon=-1;p.weapon=weapon;
+    const slot=p.inventory[weapon];p.mag=slot.mag;p.reserve=slot.reserve;
+    p.switchUntil=tick+WEAPON_LOADOUT[weapon].drawTicks;return true;
+  }
+  function angleDelta(a,b){return Math.atan2(Math.sin(a-b),Math.cos(a-b));}
+  function movePlayer(p,c,env,dt=DT){
+    if(!p.alive)return;
+    const wanted=angleDelta(c.yaw,p.yaw);
+    p.yaw+=clamp(wanted,-0.24,0.24); // bounded turn, same rule for both players
+    p.pitch=clamp(c.pitch,-PI/2+.02,PI/2-.02);
+    const wantsCrouch=c.crouch;
+    const ceiling=env.ceiling?env.ceiling(p.x,p.z,p.y+cfg.crouchHeight):Infinity;
+    p.crouch=wantsCrouch || (p.crouch && ceiling-p.y <=cfg.standHeight+.1);
+    p.height=p.crouch?cfg.crouchHeight:cfg.standHeight;
+    p.sprint=!!(c.sprint&&!p.crouch&&c.forward>0);
+    const f=c.forward,s=c.strafe,sy=Math.sin(p.yaw),cy=Math.cos(p.yaw);
+    let wx=-sy*f+cy*s,wz=-cy*f-sy*s;
+    const len=Math.hypot(wx,wz);if(len){wx/=len;wz/=len;}
+    const speed=p.crouch?cfg.crouch:(p.sprint?cfg.sprint:cfg.walk);
+    const accel=p.grounded?cfg.accel:cfg.airAccel;
+    if(len){p.vx+=wx*accel*dt;p.vz+=wz*accel*dt;}
+    if(p.grounded){const v=Math.hypot(p.vx,p.vz);if(v){
+      const drop=v*cfg.friction*dt*(len?.55:1);
+      p.vx*=Math.max(0,v-drop)/v;p.vz*=Math.max(0,v-drop)/v;
+    }}
+    const v=Math.hypot(p.vx,p.vz);if(v>speed){p.vx*=speed/v;p.vz*=speed/v;}
+    const pressed=!!c.jump&&!p.prevJump;
+    p.prevJump=!!c.jump;
+    if(p.grounded){p.jumpsLeft=1;
+      if(pressed&&!p.crouch){p.vy=cfg.jump;p.grounded=false;}
+    }else if(p.mantleT===0){
+      let ledge=null;
+      if(c.jump&&p.vy<2.6&&env.mantle)ledge=env.mantle(p);
+      if(ledge&&[ledge.x,ledge.y,ledge.z].every(finite)){
+        const rise=ledge.y-p.y;
+        if(rise>=.45&&rise<=1.95){p.mantleFrom={x:p.x,y:p.y,z:p.z};
+          p.mantleTo={x:ledge.x,y:ledge.y,z:ledge.z};
+          p.mantleDur=clamp(.26+rise*.13,.28,.55);p.mantleT=Number.EPSILON;
+          p.vx=p.vz=p.vy=0;p.jumpsLeft=0;
+        }
+      }else if(pressed&&p.jumpsLeft>0){p.jumpsLeft--;p.vy=cfg.doubleJump;}
+    }
+    if(p.mantleT){p.mantleT+=dt;
+      const t=clamp(p.mantleT/p.mantleDur,0,1);
+      const up=1-Math.pow(1-clamp(t*1.42,0,1),3);
+      const slide=clamp((t-.30)/.70,0,1);const smooth=slide*slide*(3-2*slide);
+      p.x=p.mantleFrom.x+(p.mantleTo.x-p.mantleFrom.x)*smooth;
+      p.z=p.mantleFrom.z+(p.mantleTo.z-p.mantleFrom.z)*smooth;
+      p.y=p.mantleFrom.y+(p.mantleTo.y-p.mantleFrom.y)*up;
+      if(t>=1){p.mantleT=0;p.grounded=true;p.jumpsLeft=1;}
+      return;
+    }
+    p.vy=Math.max(-46,p.vy+cfg.gravity*dt);
+    const m=env.move({x:p.x,y:p.y,z:p.z},p.vx*dt,p.vz*dt,p.height);
+    if(!m||!finite(m.x)||!finite(m.z))throw Error('invalid map collision');
+    p.x=clamp(m.x,-cfg.maxX,cfg.maxX);p.z=clamp(m.z,-cfg.maxZ,cfg.maxZ);
+    const oldY=p.y;
+    p.y+=p.vy*dt;
+    const roof=env.ceiling?env.ceiling(p.x,p.z,p.y+p.height):Infinity;
+    if(roof!==Infinity&&(!finite(roof)))throw Error('invalid ceiling');
+    if(p.vy>0&&p.y+p.height>roof){p.y=roof-p.height-.01;p.vy=0;}
+    const ground=env.ground(p.x,p.z,Math.max(oldY,p.y)+(p.grounded?.62:0));
+    if(ground!==null&&ground!==undefined&&!finite(ground))throw Error('invalid ground');
+    const floor=ground==null?0:ground;
+    if(p.y<=floor+.02){p.y=floor;p.vy=0;p.grounded=true;p.jumpsLeft=Math.max(p.jumpsLeft,1);}
+    else p.grounded=false;
+  }
+  class FixedClock{
+    constructor({rate=RATE,maxSteps=5}={}){if(!Number.isInteger(rate)||rate<1||rate>120||
+      !Number.isInteger(maxSteps)||maxSteps<1||maxSteps>20)throw Error('invalid clock');
+      this.dt=1/rate;this.maxSteps=maxSteps;this.accumulator=0;this.totalSteps=0;this.dropped=0;}
+    advance(elapsed,step){if(!finite(elapsed)||elapsed<0||typeof step!=='function')throw Error('bad frame');
+      // Backlogged time is discarded instead of allowing unlimited catch-up/fire events.
+      const added=Math.min(elapsed,this.maxSteps*this.dt);
+      this.dropped+=Math.max(0,elapsed-added);
+      this.accumulator+=added;
+      if(this.accumulator>this.maxSteps*this.dt){this.dropped+=this.accumulator-this.maxSteps*this.dt;
+        this.accumulator=this.maxSteps*this.dt;}
+      let n=0;
+      while(this.accumulator+1e-10>=this.dt&&n<this.maxSteps){this.accumulator-=this.dt;
+        this.totalSteps++;n++;step(this.dt);}
+      return n;
+    }
+  }
+  class DuoHost{
+    constructor({mode='coop',move,ground,ceiling=null,mantle=null,
+      spawns={p1:{x:0,y:0,z:24},p2:{x:3,y:0,z:24}}}={}){
+      if(!['coop','pvp'].includes(mode)||typeof move!=='function'||typeof ground!=='function'||
+          (ceiling!==null&&typeof ceiling!=='function')||
+          (mantle!==null&&typeof mantle!=='function'))throw Error('invalid host options');
+      this.mode=mode;this.env={move,ground,ceiling,mantle};this.spawns=spawns;
+      this.players={p1:createPlayer(spawns.p1.x,spawns.p1.z),p2:createPlayer(spawns.p2.x,spawns.p2.z)};
+      this.players.p1.y=spawns.p1.y||0;this.players.p2.y=spawns.p2.y||0;
+      this.remote=this.players.p2; // compatibility with Phase 3 adapter
+      this.lastSeq={p1:-1,p2:-1};this.lastConsumedSeq={p1:-1,p2:-1};
+      this.actionCounters={p1:{jumpPress:0,reloadPress:0},p2:{jumpPress:0,reloadPress:0}};
+      this.pendingActions={p1:{jump:false,reload:false},p2:{jump:false,reload:false}};
+      this.lastCommand={p1:null,p2:null};this.commandAge={p1:Infinity,p2:Infinity};
+      this.tick=0;this.score={p1:0,p2:0};this.state='lobby';
+      this.ready={p1:false,p2:false};this.countdownTicks=0;this.matchTicks=cfg.matchTicks;
+    }
+    accept(c,id='p2'){
+      if(!this.players[id]||!validateInput(c)||c.seq<=this.lastSeq[id])return false;
+      // Input may be superseded on the Latest lane before the next host tick.
+      // Sticky action revisions preserve brief presses until one simulation step.
+      for(const [field,action] of [['jumpPress','jump'],['reloadPress','reload']]){
+        if(c[field]!==undefined&&c[field]>this.actionCounters[id][field]){
+          this.actionCounters[id][field]=c[field];this.pendingActions[id][action]=true;
+        }
+      }
+      this.lastSeq[id]=c.seq;this.lastCommand[id]={...c};this.commandAge[id]=0;return true;
+    }
+    setReady(id,yes=true){if(!this.players[id]||this.state==='finished')return false;
+      this.ready[id]=!!yes;
+      if(this.ready.p1&&this.ready.p2&&this.state==='lobby'){this.state='countdown';this.countdownTicks=120;}
+      return true;
+    }
+    startImmediately(){if(this.state!=='lobby'&&this.state!=='countdown')return false;
+      this.state='playing';this.ready.p1=true;this.ready.p2=true;this.countdownTicks=0;return true;}
+    finish(reason='complete'){if(this.state==='finished')return false;this.state='finished';this.reason=reason;return true;}
+    step(){
+      this.tick++;
+      if(this.state==='countdown'){if(--this.countdownTicks<=0)this.state='playing';return;}
+      if(this.state!=='playing')return;
+      this.matchTicks=Math.max(0,this.matchTicks-1);
+      for(const id of ['p1','p2']){
+        const p=this.players[id];
+        if(!p.alive){if(this.mode==='pvp'&&p.respawnAt&&this.tick>=p.respawnAt){
+          const next=createPlayer(this.spawns[id].x,this.spawns[id].z);
+          Object.assign(p,next,{y:this.spawns[id].y||0,lifeId:p.lifeId+1,kills:p.kills,deaths:p.deaths});
+        }continue;}
+        if(p.reloadUntil&&this.tick>=p.reloadUntil){
+          if(p.reloadWeapon===p.weapon){
+            const n=Math.min(WEAPON_LOADOUT[p.weapon].magSize-p.mag,p.reserve);
+            p.mag+=n;p.reserve-=n;saveAmmo(p);
+          }
+          p.reloadUntil=0;p.reloadWeapon=-1;
+        }
+        this.commandAge[id]++;
+        const c=this.commandAge[id]<=cfg.inputTimeout?this.lastCommand[id]:null;
+        if(!c){p.prevJump=false;
+          // On timeout, release movement but keep gravity/floor integration active.
+          const idle={...zero,yaw:p.yaw,pitch:p.pitch};movePlayer(p,idle,this.env);
+        }else{
+          const pending=this.pendingActions[id];
+          const command={...c,jump:c.jump||pending.jump,reload:c.reload||pending.reload};
+          // An edge received and then released before this tick must still count.
+          // A fresh press overrides the previous held-state edge detector once.
+          if(pending.jump)p.prevJump=false;
+          this.pendingActions[id]={jump:false,reload:false};
+          this.lastConsumedSeq[id]=c.seq;
+          movePlayer(p,command,this.env);
+          if(command.weapon!==undefined&&c.weapon!==p.weapon)equip(p,c.weapon,this.tick);
+          const w=WEAPON_LOADOUT[p.weapon];
+          if(command.reload&&!p.reloadUntil&&this.tick>=p.switchUntil&&p.mag<w.magSize&&p.reserve>0){
+            p.reloadUntil=this.tick+w.reloadTicks;p.reloadWeapon=p.weapon;
+          }
+        }
+      }
+      if(this.mode==='coop'&&!this.players.p1.alive&&!this.players.p2.alive)this.finish('squad-eliminated');
+      else if(this.mode==='pvp'&&(this.score.p1>=10||this.score.p2>=10))this.finish('score-limit');
+      else if(this.matchTicks===0)this.finish('timeout');
+    }
+    damage(id,damage,attacker='ai'){
+      const p=this.players[id];if(!p||!finite(damage)||damage<0||damage>500||!p.alive||
+        (this.mode==='coop'&&this.players[attacker]))return false;
+      const absorbed=Math.min(p.armor,damage*.5);p.armor-=absorbed;p.hp=Math.max(0,p.hp-(damage-absorbed));
+      if(p.hp===0){p.alive=false;p.deaths++;if(attacker!==id&&this.players[attacker]){
+        this.score[attacker]++;this.players[attacker].kills++;}
+        p.respawnAt=this.mode==='pvp'?this.tick+cfg.respawnTicks:0;}
+      return true;
+    }
+    damageRemote(dmg,attacker='p1'){return this.damage('p2',dmg,attacker);}
+    snapshot(){return {tick:this.tick,mode:this.mode,state:this.state,remainingTicks:this.matchTicks,
+      countdownTicks:this.countdownTicks,players:{p1:{...this.players.p1},p2:{...this.players.p2}},
+      remote:{...this.players.p2},score:{...this.score},
+      ...(this.state==='finished'?{reason:this.reason||'complete'}:{})};}
+  }
+  return Object.freeze({DuoHost,FixedClock,movePlayer,createPlayer,validateInput,WEAPON_LOADOUT,DT,RATE,config:cfg});
+});

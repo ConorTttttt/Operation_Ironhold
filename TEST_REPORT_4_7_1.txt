@@ -1,0 +1,6 @@
+Operation Ironhold 4.7.1
+Node v22.16.0
+Full regression: 139 JS passed, 0 failed; 5 Python passed, 0 failed.
+HTML inline JS node --check: passed.
+Native Rust build/full MoQ: NOT RUN here (no cargo or built driver).
+Browser WebGL / physical LAN / WAN: NOT RUN.

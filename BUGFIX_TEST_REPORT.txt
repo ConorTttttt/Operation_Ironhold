@@ -1,0 +1,7 @@
+Operation Ironhold 4.4.1 local verification
+115 JavaScript tests passed, 0 failed
+4 Python tests passed, 0 failed
+Inline HTML JS syntax: node --check passed
+Native Rust driver compilation: NOT tested
+Two-tab WebGL gameplay: NOT tested
+Two-computer MoQ gameplay: NOT tested

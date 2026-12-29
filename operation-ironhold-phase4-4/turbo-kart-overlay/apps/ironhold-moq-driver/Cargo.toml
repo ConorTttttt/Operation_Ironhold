@@ -1,0 +1,17 @@
+[package]
+name = "ironhold-moq-driver"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+anyhow = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+futures = { workspace = true }
+holochain-moq-mesh = { workspace = true }
+holochain-moq-mesh-iroh = { workspace = true }
+flate2 = "1"
+tokio-util = { version = "0.7", features = ["codec"] }

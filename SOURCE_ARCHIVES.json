@@ -1,0 +1,15 @@
+{
+  "turbo_kart_original_zip_sha256": "1a8e8957ad2d2ce39a8f9cca08f8053bba0f7e165fbfa9dab8d0f378ddeb9e9c",
+  "ironhold_phase44_zip_sha256": "a930bd232ac6adf58dc8201e26ed67ff62f9a11f4f249219eb08a2e4005428b6",
+  "source_archive_filenames": [
+    "turbo-kart-main.zip",
+    "operation-ironhold-phase4-4-moq-loopback-and-snapshot.zip"
+  ],
+  "files_are_unmodified": "All paths under turbo-kart-main/ and operation-ironhold-phase4-4/ are byte-preserved from the source ZIP entries.",
+  "original_sources": {
+    "turbo": "turbo-kart-main.zip",
+    "ironhold": "operation-ironhold-phase4-4-moq-loopback-and-snapshot.zip"
+  },
+  "native_compilation_verified": false,
+  "native_moq_quic_verified": false
+}

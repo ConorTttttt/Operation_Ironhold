@@ -1,0 +1,43 @@
+'use strict';
+/** Ironhold gameplay wire v1: application framing independent of MoQ/WebSocket.
+ * The host MUST map authenticated transport identities to roles. A role field
+ * supplied by the client is never sufficient authorization.
+ */
+const PROTOCOL=1, MAX_MESSAGE=16384;
+const INPUT_FIELDS=new Set(['seq','forward','strafe','yaw','pitch','sprint','crouch','jump','reload','weapon','jumpPress','reloadPress']);
+const FROM_CLIENT=new Set(['hello','ready','input','shot','ping','pong']);
+const FROM_HOST=new Set(['ack','snapshot','hit-confirmed','match-end','ping','pong']);
+const ID=/^[a-zA-Z0-9_-]{1,48}$/;
+const goodNum=(v,lim=100000)=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=lim;
+const goodInt=v=>Number.isSafeInteger(v)&&v>=0;
+const isObj=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+function validateInput(c){return isObj(c)&&Object.keys(c).length>=9&&Object.keys(c).length<=INPUT_FIELDS.size&&Object.keys(c).every(k=>INPUT_FIELDS.has(k))&&goodInt(c.seq)&&goodNum(c.forward,1)&&goodNum(c.strafe,1)&&goodNum(c.yaw,1e6)&&goodNum(c.pitch,Math.PI/2)&&['sprint','crouch','jump','reload'].every(k=>typeof c[k]==='boolean') && ['jumpPress','reloadPress'].every(k=>c[k]===undefined||(goodInt(c[k])&&c[k]<=c.seq+1)) && (c.weapon===undefined||(Number.isInteger(c.weapon)&&c.weapon>=0&&c.weapon<=3));}
+function validateMessage(m,source){
+ if(!isObj(m)||!['host','client'].includes(source)||!ID.test(m.room||'')||!['pvp','coop'].includes(m.mode)||!ID.test(m.type||''))return false;
+ if(m.role!==source || !(source==='client'?FROM_CLIENT:FROM_HOST).has(m.type))return false;
+ if(m.type==='input'&&(!validateInput(m.input)||!ID.test(m.matchId||'')))return false;
+ if(m.type==='shot'&&(!goodInt(m.seq)||!ID.test(m.matchId||'')||(m.weapon!==undefined&&!['rifle','shotgun','pistol','sniper'].includes(m.weapon))))return false;
+ if((m.type==='ping'||m.type==='pong')&&!goodInt(m.nonce))return false;
+ if(m.type==='snapshot'){
+   const s=m.snapshot;
+   if(!isObj(s)||!goodInt(s.tick)||!ID.test(s.matchId||'')||!['lobby','countdown','playing','finished'].includes(s.state)||!isObj(s.players)||!isObj(s.players.p1)||!isObj(s.players.p2)||!Array.isArray(s.ai)||s.ai.length>64)return false;
+ }
+ if(m.type==='ready'&&(!ID.test(m.matchId||'')||!goodInt(m.revision)))return false;
+ if(m.type==='ack'&&(!ID.test(m.matchId||'')||!goodInt(m.matchRevision)||
+    (m.readyRevision!==undefined&&!goodInt(m.readyRevision))))return false;
+ if(m.type==='snapshot'&&(!goodInt(m.snapshot.matchRevision)))return false;
+ if(m.type==='match-end'&&!ID.test(m.matchId||''))return false;
+ if(m.type==='hit-confirmed'&&(!goodInt(m.seq)||!['p1','p2'].includes(m.shooter)||!ID.test(m.target||'')))return false;
+ return true;
+}
+function parse(text,source,room,mode){
+ if(typeof text!=='string'||Buffer.byteLength(text,'utf8')>MAX_MESSAGE)return null;
+ let msg;try{msg=JSON.parse(text);}catch{return null;}
+ return msg.room===room&&msg.mode===mode&&validateMessage(msg,source)?msg:null;
+}
+function encode(msg,role){
+ if(!validateMessage(msg,role))throw Error('invalid '+role+' gameplay message');
+ const str=JSON.stringify(msg);if(Buffer.byteLength(str,'utf8')>MAX_MESSAGE)throw Error('oversized gameplay message');
+ return str;
+}
+module.exports={PROTOCOL,MAX_MESSAGE,FROM_CLIENT,FROM_HOST,validateInput,validateMessage,parse,encode};

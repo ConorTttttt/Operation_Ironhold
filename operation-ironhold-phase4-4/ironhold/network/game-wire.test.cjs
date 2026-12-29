@@ -1,0 +1,14 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const {parse,encode,validateInput,MAX_MESSAGE}=require('./game-wire.cjs');
+const c={seq:1,forward:0,strafe:1,yaw:0,pitch:0,sprint:false,crouch:false,jump:false,reload:false};
+const base={room:'arena1',mode:'pvp',role:'client'};
+test('accepts strict input schema',()=>assert.equal(validateInput(c),true));
+test('rejects self-reported damage/position',()=>{assert.equal(validateInput({...c,hp:1}),false);assert.equal(validateInput({...c,x:99}),false)});
+test('rejects NaN and invalid pitch',()=>{assert.equal(validateInput({...c,yaw:NaN}),false);assert.equal(validateInput({...c,pitch:3}),false)});
+test('client input travels with scoped match id',()=>{const str=encode({...base,type:'input',input:c,matchId:'match1'},'client');assert.equal(parse(str,'client','arena1','pvp').input.seq,1)});
+test('client cannot publish damage or snapshots',()=>{assert.throws(()=>encode({...base,type:'snapshot',snapshot:{}},'client'));assert.equal(parse(JSON.stringify({...base,type:'hit-confirmed',target:'p1'}),'client','arena1','pvp'),null)});
+test('cross-mode/room traffic is rejected',()=>{const msg=encode({...base,type:'ready',matchId:'match1',revision:1},'client');assert.equal(parse(msg,'client','arena2','pvp'),null);assert.equal(parse(msg,'client','arena1','coop'),null)});
+test('bounded message size',()=>assert.equal(parse('x'.repeat(MAX_MESSAGE+1),'client','arena1','pvp'),null));
+test('duplicate unknown JSON types rejected',()=>assert.equal(parse(JSON.stringify({...base,type:'system-root'}),'client','arena1','pvp'),null));
+test('host snapshots require shaped state and tick',()=>{const msg={...base,role:'host',type:'snapshot',snapshot:{tick:5,matchId:'match1',matchRevision:1,state:'playing',players:{p1:{},p2:{}},ai:[]}};assert.ok(encode(msg,'host'));assert.throws(()=>encode({...msg,snapshot:{...msg.snapshot,tick:-1}},'host'))});

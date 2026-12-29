@@ -1,0 +1,43 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
+const script=fs.readFileSync(path.join(__dirname,'../../multiplayer/moq-bridge.js'),'utf8');
+function mockBrowser(){let socket;class WS{
+ static OPEN=1;
+ static CONNECTING=0;
+ constructor(url){socket=this;this.url=url;this.readyState=0;this.sent=[];}
+ send(s){this.sent.push(JSON.parse(s));}
+ close(){this.readyState=3;this.onclose?.();}
+ }const ctx={window:{},WebSocket:WS,URL,console};vm.runInNewContext(script,ctx);return {api:ctx.window.IronholdMoQ,getSocket:()=>socket};}
+const opts={role:'client',room:'demo',mode:'coop',token:'a'.repeat(32)};
+test('browser route accepts only localhost native sidecars',()=>{
+ const {api}=mockBrowser();
+ assert.throws(()=>api.connect({...opts,url:'ws://example.org/game'}),/loopback/);
+ assert.throws(()=>api.connect({...opts,url:'wss://127.0.0.1:9443/game'}),/loopback/);
+ assert.throws(()=>api.connect({...opts,token:'notsecure'}),/parameters/);
+});
+test('game packets not sent before sidecar confirms authenticated MoQ session',()=>{
+ const {api,getSocket}=mockBrowser();const session=api.connect(opts),socket=getSocket();
+ assert.equal(socket.sent.length,0);
+ session.postMessage({type:'input',room:'demo',mode:'coop',role:'client'});
+ session.postMessage({type:'ready',room:'demo',mode:'coop',role:'client'});
+ assert.equal(socket.sent.length,0);
+ socket.readyState=1;socket.onmessage({data:JSON.stringify({kind:'moq-status',transport:'websocket',room:'demo',mode:'coop',role:'client',state:'ready'})});
+ assert.equal(session.ready,false);assert.equal(socket.sent.length,0);
+ socket.onmessage({data:JSON.stringify({kind:'moq-status',transport:'moq-ietf-draft14',room:'demo',mode:'coop',role:'client',state:'ready'})});
+ assert.equal(session.ready,true);assert.equal(socket.sent.length,1);assert.equal(socket.sent[0].type,'ready');
+});
+test('client ignores forged host sender and local post roles',()=>{
+ const {api,getSocket}=mockBrowser();const session=api.connect(opts),socket=getSocket();let received=0;
+ session.onmessage=()=>received++;
+ socket.readyState=1;socket.onmessage({data:JSON.stringify({kind:'moq-status',transport:'moq-ietf-draft14',room:'demo',mode:'coop',role:'client',state:'ready'})});
+ session.postMessage({type:'ready',role:'host',room:'demo',mode:'coop'});
+ assert.equal(socket.sent.length,0);
+ socket.onmessage({data:JSON.stringify({type:'ping',role:'client',room:'demo',mode:'coop',nonce:1})});
+ socket.onmessage({data:JSON.stringify({type:'ping',role:'host',room:'demo',mode:'coop',nonce:1})});
+ assert.equal(received,1);
+});
+test('browser closes fail-closed with no fallback',()=>{
+ const {api,getSocket}=mockBrowser();const session=api.connect(opts),socket=getSocket();
+ socket.readyState=1;socket.onmessage({data:JSON.stringify({kind:'moq-status',transport:'moq-ietf-draft14',room:'demo',mode:'coop',role:'client',state:'ready'})});
+ assert.equal(session.ready,true);socket.close();assert.equal(session.ready,false);
+});

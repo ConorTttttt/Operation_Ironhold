@@ -1,0 +1,14 @@
+{
+  "role": "host",
+  "room": "r1",
+  "mode": "coop",
+  "session_id": "CHANGE_TO_SAME_RANDOM_SESSION_BOTH",
+  "local_agent": "uhCAk-ironhold-host",
+  "peer_agent": "uhCAk-ironhold-client",
+  "peer_endpoint_id": "REPLACE_WITH_CLIENT_PUBLIC_ENDPOINT_ID",
+  "peer_ip": "192.168.1.101:47771",
+  "bind_ip": "0.0.0.0:47770",
+  "key_file": "/absolute/path/to/ironhold-iroh.key",
+  "content_sha256": "REPLACE_WITH_SHARED_64_CHAR_CONTENT_SHA256",
+  "expires_unix": 0
+}

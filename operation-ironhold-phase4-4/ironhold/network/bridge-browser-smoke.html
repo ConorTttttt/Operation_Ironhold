@@ -1,0 +1,10 @@
+<!doctype html><html><head><title>Ironhold Browser Transport Smoke</title></head><body>
+<main><h1>Ironhold gateway adapter smoke test</h1><p id="result">PENDING</p></main>
+<script src="../multiplayer/ws-bridge.js"></script><script>
+const host=IronholdLAN.connect({url:'ws://127.0.0.1:9459/game',role:'host',room:'browser-smoke',mode:'pvp',ticket:'local-test-secret-987654321'});
+const client=IronholdLAN.connect({url:'ws://127.0.0.1:9459/game',role:'client',room:'browser-smoke',mode:'pvp',ticket:'local-test-secret-987654321'});
+host.onmessage=ev=>{if(ev.data.type==='hello')host.postMessage({type:'ack',role:'host',room:'browser-smoke',mode:'pvp',matchId:'smoke'});};
+client.onmessage=ev=>{if(ev.data.type==='ack'&&ev.data.matchId==='smoke')document.getElementById('result').textContent='PASS: browser-to-browser via native gateway';};
+client.postMessage({type:'hello',role:'client',room:'browser-smoke',mode:'pvp'});
+setTimeout(()=>{if(document.getElementById('result').textContent==='PENDING')client.postMessage({type:'hello',role:'client',room:'browser-smoke',mode:'pvp'});},400);
+</script></body></html>

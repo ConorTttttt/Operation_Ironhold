@@ -1,0 +1,8 @@
+Operation Ironhold Phase 3.5 automated validation — 2026-10-15
+- Baseline: supplied operation-ironhold-phase3-local-duo.zip
+- Modified: multiplayer/duo-core.js, multiplayer/hit-authority.js, index.html, README.md
+- Added: multiplayer/authority.integration.test.js, tools/phase35-integration.test.mjs, PHASE_3_5.md
+- node --test multiplayer/*.test.js tools/*.test.mjs: 62 passed, 0 failed
+- Node JS parse check (inline index JS, duo-core.js, hit-authority.js): passed
+- Browser end-to-end WebGL, physical dual-human LAN, native-host trust boundary: NOT VERIFIED
+- No MoQ/Holochain transport in this release. BroadcastChannel still same-origin only.

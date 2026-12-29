@@ -1,0 +1,10 @@
+Operation Ironhold Phase 3 verification — 2026-10-14
+- Game inline JS: node --check PASSED
+- New duo-core.js: node --check PASSED
+- Existing hit-authority.js: node --check PASSED
+- Automated tests: 47 passed; zero failed (duo-core + hit-authority + visual preset)
+- Static integrity: source files and default single-player path retained from prior archive
+- Chromium/WebGL scene playthrough: NOT EXECUTED; original Three.js r128 CDN inaccessible from this environment
+- Two simultaneous humans / separate devices: NOT TESTED
+- MoQ / Holochain / secure admission / hardened authoritative native process: NOT IMPLEMENTED
+- This is an experimental local same-origin, same-profile two-tab proof, not a production multiplayer build.

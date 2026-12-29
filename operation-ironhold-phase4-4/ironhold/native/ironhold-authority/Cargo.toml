@@ -1,0 +1,9 @@
+[package]
+name = "ironhold-authority"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Headless, experimental native referee kernel for Ironhold; not a shipping Sector 7 authority"
+
+[lib]
+path = "src/lib.rs"
