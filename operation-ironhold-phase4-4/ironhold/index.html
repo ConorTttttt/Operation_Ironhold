@@ -6263,10 +6263,12 @@ function updatePlayer(dt){
   /* ADS pins the camera down: bob, lean and shake all shrink toward zero */
   const steady = 1 - 0.82*player.adsEase;
 
+  /* multiplayer moves in fixed 60 Hz ticks; draw between them */
+  const viewPos = (localMP && localMP.viewPos()) || player.pos;
   camera.position.set(
-    player.pos.x + (bobX*0.4 + sX)*steady,
-    player.pos.y + player.eye + (bobY + sY)*steady - player.landShake*0.16,
-    player.pos.z + sX*0.5*steady
+    viewPos.x + (bobX*0.4 + sX)*steady,
+    viewPos.y + player.eye + (bobY + sY)*steady - player.landShake*0.16,
+    viewPos.z + sX*0.5*steady
   );
   camera.rotation.set(
     player.pitch + player.recoilPitch - player.landShake*0.10 - (player.mantleTilt||0)
@@ -6694,6 +6696,7 @@ const localMP = (() => {
   const fixedClock=new coreAPI.FixedClock({rate:60,maxSteps:5});
   const parts=buildEnemyModel(),avatar=new THREE.Group();avatar.add(parts.model);scene.add(avatar);
   const LAG=window.IronholdHits.LAG_COMPENSATION;
+  const localView=new stability.LocalView();
   const remoteTimeline=new stability.RemoteTimeline({delayMs:LAG.interpolationMs});
   const aiTimelines=Array.from({length:10},()=>new stability.RemoteTimeline({delayMs:LAG.interpolationMs}));
   const frameMs=new stability.SampleWindow(),tickMs=new stability.SampleWindow(),snapshotIntervals=new stability.SampleWindow();
@@ -6939,6 +6942,7 @@ const localMP = (() => {
         p.inventory[p.weapon].mag=p.mag;
       }
     }
+    localView.tick(hostCore.players.p1);
     syncLocal(hostCore.players.p1);updateVitalsUI();updateAmmoUI();
     G.time=hostCore.matchTicks/60;G.elapsed=180-G.time;
     if(hostCore.tick%3===0||hostCore.state!==lastModeState){send('snapshot',{snapshot:snapshot()});}
@@ -6955,6 +6959,7 @@ const localMP = (() => {
     prediction.accept(input,'p2');
     if(!clientMatchReady)return;
     prediction.step();
+    localView.tick(prediction.players.p2);
     syncLocal(prediction.players.p2);
     if(connected&&matchId){
       unackedInputs.push(input);
@@ -7018,6 +7023,7 @@ const localMP = (() => {
       Object.assign(p,replay.player);
       // Avoid snapping mouse look backwards every time a late ACK arrives.
       p.yaw=player.yaw;p.pitch=player.pitch;
+      localView.correct(p);
       syncLocal(p);updateVitalsUI();updateAmmoUI();}
     G.time=s.remainingTicks/60;G.elapsed=180-G.time;G.kills=s.kills;
     UI.killCount.textContent=String(G.kills);
@@ -7103,7 +7109,7 @@ const localMP = (() => {
     ready=true;localReady=false;reloadRequest=false;ended=false;enteredMatch=false;fireSeq=0;shotQueue=[];lastSnapshotTick=-1;previousLifeId=-1;
     snap=null;lastSnapshotArrival=0;lastLifeNotice='';lastInputAck=-1;unackedInputs=[];
     readyAcked=false;readyRevision=0;hostTickOffset=0;jumpPressCounter=0;reloadPressCounter=0;
-    remoteTimeline.clear();aiTimelines.forEach(t=>t.clear());
+    localView.clear();remoteTimeline.clear();aiTimelines.forEach(t=>t.clear());
     correctionCount=0;document.getElementById('mpLife').classList.remove('on');
     if(isHost){connected=false;hostCore=buildCore();initHitAuthority();localSeq=0;
       matchId=(typeof crypto!=='undefined'&&crypto.randomUUID)?crypto.randomUUID():String(performance.now());
@@ -7174,7 +7180,7 @@ const localMP = (() => {
   }
   return {role,mode,isHost,isClient,avatar,step,reset,showLobby,requestReload,onClientFired:fire,
     onLocalFired:fire,requestJump,targetForEnemy,presentation,recordFrame:ms=>frameMs.add(ms),
-    isPlaying,
+    isPlaying,viewPos:()=>localView.sample(fixedClock.alpha),
     remoteState:()=>isHost?hostCore.players.p2:snap?.players.p1,
     damageRemoteFromAI:dmg=>isHost?hostCore.damage('p2',dmg,'ai'):false,
     damageHostFromAI:dmg=>isHost?hostCore.damage('p1',dmg,'ai'):false,
