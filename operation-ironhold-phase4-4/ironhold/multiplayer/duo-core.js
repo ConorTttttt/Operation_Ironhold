@@ -47,8 +47,9 @@
   function angleDelta(a,b){return Math.atan2(Math.sin(a-b),Math.cos(a-b));}
   function movePlayer(p,c,env,dt=DT){
     if(!p.alive)return;
-    const wanted=angleDelta(c.yaw,p.yaw);
-    p.yaw+=clamp(wanted,-0.24,0.24); // bounded turn, same rule for both players
+    // Follow the mouse exactly. The camera copies this yaw back, so limiting the
+    // turn here would throw away mouse movement on every fast flick.
+    p.yaw+=angleDelta(c.yaw,p.yaw);
     p.pitch=clamp(c.pitch,-PI/2+.02,PI/2-.02);
     const wantsCrouch=c.crouch;
     const ceiling=env.ceiling?env.ceiling(p.x,p.z,p.y+cfg.crouchHeight):Infinity;
@@ -111,6 +112,8 @@
     constructor({rate=RATE,maxSteps=5}={}){if(!Number.isInteger(rate)||rate<1||rate>120||
       !Number.isInteger(maxSteps)||maxSteps<1||maxSteps>20)throw Error('invalid clock');
       this.dt=1/rate;this.maxSteps=maxSteps;this.accumulator=0;this.totalSteps=0;this.dropped=0;}
+    /** How far render time has moved from the latest tick towards the next, 0..1. */
+    get alpha(){return clamp(this.accumulator/this.dt,0,1);}
     advance(elapsed,step){if(!finite(elapsed)||elapsed<0||typeof step!=='function')throw Error('bad frame');
       // Backlogged time is discarded instead of allowing unlimited catch-up/fire events.
       const added=Math.min(elapsed,this.maxSteps*this.dt);
