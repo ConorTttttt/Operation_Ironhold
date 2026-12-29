@@ -193,7 +193,9 @@
       if (!p || !w || !Number.isInteger(mag) || mag<0 || mag>w.magSize) throw Error('invalid equip');
       p.weaponId=weaponId;p.mag=mag;p.nextFireTick=0;
     }
-    receive(peerId,intent,{nowTick,smoothedRttMs=0,interpolationMs=0}={}) {
+    receive(peerId,intent,{nowTick,smoothedRttMs=0,interpolationMs=0,spreadRadians=null}={}) {
+      // spreadRadians is host-computed (scope, stance, bloom), never a client claim.
+      if (spreadRadians!==null && (!finite(spreadRadians) || spreadRadians<0 || spreadRadians>0.5)) throw Error('invalid host spread');
       const p=this.peers.get(peerId);
       if (!p) return {status:'not-admitted'};
       const keys=['seq','aim'];
@@ -231,7 +233,8 @@
         let s=(this.seed ^ Math.imul(intent.seq+1,0x9e3779b9) ^ Math.imul(i+1,0x85ebca6b) ^
           [...p.playerId].reduce((a,c)=>(Math.imul(a,31)+c.charCodeAt(0))>>>0,0))>>>0;
         const rnd=()=>{s^=s<<13;s^=s>>>17;s^=s<<5;return (s>>>0)/4294967296;};
-        const spread=w.spreadRadians*Math.sqrt(rnd()),ang=2*Math.PI*rnd();
+        // Same distribution as the local renderer: single bullets favour the centre.
+        const spread=(spreadRadians??w.spreadRadians)*(w.pellets>1?Math.sqrt(rnd()):rnd()),ang=2*Math.PI*rnd();
         let up=Math.abs(aim.y)<0.95?{x:0,y:1,z:0}:{x:1,y:0,z:0};
         const right=normalizeComputed({x:up.y*aim.z-up.z*aim.y,y:up.z*aim.x-up.x*aim.z,z:up.x*aim.y-up.y*aim.x});
         up={x:aim.y*right.z-aim.z*right.y,y:aim.z*right.x-aim.x*right.z,z:aim.x*right.y-aim.y*right.x};
