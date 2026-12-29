@@ -96,12 +96,17 @@
     }
     get(tick){return this.frames.get(tick)||null;}
   }
+  /* Shared by the client's presentation buffer and the host's hit checks, so the
+   * two cannot drift apart. The rewind cap covers the 100 ms buffer plus 150 ms RTT. */
+  const LAG_COMPENSATION=Object.freeze({interpolationMs:100,maxRewindTicks:15,maxHistoryTicks:18});
+  /* A remote shooter sees the world one downstream trip plus the interpolation
+   * delay late, and the shot takes one upstream trip back: a full RTT in all. */
   function rewindTick(nowTick,smoothedRttMs=0,interpolationMs=0,{tickRate=30,maxRewindTicks=6}={}){
     if (!safeTick(nowTick) || !finite(smoothedRttMs) || smoothedRttMs<0 || smoothedRttMs>5000 ||
       !finite(interpolationMs) || interpolationMs<0 || interpolationMs>500 ||
       !safeTick(tickRate) || tickRate<1 || tickRate>240 ||
       !safeTick(maxRewindTicks) || maxRewindTicks>30) throw Error('invalid timing');
-    const totalMs=smoothedRttMs/2+interpolationMs;
+    const totalMs=smoothedRttMs+interpolationMs;
     return Math.max(0,nowTick-Math.min(maxRewindTicks,Math.round(totalMs*tickRate/1000)));
   }
   function rayObstacles(origin,dir,boxes,range){
@@ -247,5 +252,5 @@
         seq:intent.seq,nowTick,rewindTick:tick,remainingMag:p.mag,pellets:shots};
     }
   }
-  return Object.freeze({HitHistory,ShotAuthority,resolveRay,rayBox,rewindTick});
+  return Object.freeze({HitHistory,ShotAuthority,resolveRay,rayBox,rewindTick,LAG_COMPENSATION});
 });
