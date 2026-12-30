@@ -1,0 +1,471 @@
+/* Operation Ironhold: how a soldier is drawn and moves.
+ *
+ * Drawing only. Hit areas, movement and damage are decided elsewhere and never
+ * read anything from here. The body is built to stay on them: every frame the
+ * head is put where the head's hit area is, and the rest hangs from it.
+ *
+ * Nothing is played back. Feet are planted in the world and stay there until the
+ * next step, so a body can't slide at any speed or in any direction. Hands are
+ * placed on the weapon, so they hold it in every pose.
+ *
+ * Model space: metres, feet at y 0, facing -Z, the soldier's right is +X.
+ */
+(function(){'use strict';
+const V=THREE.Vector3,Q=THREE.Quaternion,M=THREE.Matrix4,PI=Math.PI,DEG=PI/180;
+const clamp=(v,a,b)=>v<a?a:v>b?b:v,lerp=(a,b,t)=>a+(b-a)*t;
+const damp=(a,b,k,dt)=>lerp(a,b,1-Math.exp(-k*dt));
+const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t);};
+const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
+/** Piecewise straight line through [x,y] points. */
+const curve=(pts,x)=>{for(let i=1;i<pts.length;i++)if(x<=pts[i][0]){const [a,b]=pts[i-1],[c,d]=pts[i];return lerp(b,d,clamp((x-a)/(c-a),0,1));}return pts[pts.length-1][1];};
+const X=new V(1,0,0),Y=new V(0,1,0),Z=new V(0,0,1);
+const euler=new THREE.Euler();
+const turn=(x,y,z,out=new Q())=>out.setFromEuler(euler.set(x,y,z,'YXZ'));
+
+/* Where the drawn head belongs: the middle of the head's hit area. */
+const HEAD_Y=1.66,CROUCH_DROP=.70;
+/* Steps by speed in m/s: seconds for both feet to step, the share of that a foot
+   spends on the ground, how high it lifts. From running and walking studies. */
+const CYCLE=[[0,1.25],[1,1.12],[1.75,.98],[2.6,.82],[3.5,.74],[4.9,.68],[7.9,.50]];
+const GROUND=[[0,.66],[1.75,.60],[2.6,.47],[3.5,.36],[4.9,.285],[7.9,.225]];
+const LIFT=[[0,.05],[1.75,.075],[3.5,.17],[4.9,.24],[7.9,.36]];
+
+const CHAIN=['pelvis','spine_01','spine_02','spine_03','neck_01','head'];
+const LIMBS=['clavicle','upperarm','lowerarm','lowerarm_twist','hand','thigh','calf','foot','ball'];
+const FINGERS=['index','middle','ring','pinky'];
+
+/* ---- the skeleton ------------------------------------------------------ */
+/** Rest positions and directions, worked out once per model and shared. */
+function measure(scene){
+  scene.updateMatrixWorld(true);
+  const bones={},inv=new M().copy(scene.matrixWorld).invert(),m=new M(),s=new V();
+  scene.traverse(o=>{if(!o.isBone)return;
+    const b=bones[o.name]={name:o.name,parent:o.parent.isBone?o.parent.name:null,pos:new V(),q:new Q(),local:o.position.clone(),localQ:o.quaternion.clone()};
+    m.multiplyMatrices(inv,o.matrixWorld).decompose(b.pos,b.q,s);b.qi=b.q.clone().invert();});
+  const at=n=>bones[n].pos,dir=(a,b)=>at(b).clone().sub(at(a)).normalize();
+  const rest={bones,at,dir,len:(a,b)=>at(a).distanceTo(at(b)),hand:{},grip:{}};
+  for(const sd of 'lr'){
+    const f=dir('hand_'+sd,'middle_01_'+sd),k=at('index_01_'+sd).clone().sub(at('pinky_01_'+sd));
+    rest.hand[sd]=new Q().setFromRotationMatrix(frame(f,k)).invert();
+    // Which way fingers close: rest hands already sag a little towards the palm.
+    const tip=dir('middle_01_'+sd,'middle_03_'+sd),axis=k.addScaledVector(f,-k.dot(f)).normalize();
+    const sign=new V().crossVectors(axis,f).dot(tip)>0?1:-1;
+    rest.grip[sd]={axis:axis.multiplyScalar(sign)};
+  }
+  return rest;
+}
+/** Axes from a main direction and a rough second one. */
+const fa=new V(),fb=new V(),fc=new V();
+function frame(a,b,out=new M()){
+  fa.copy(a).normalize();fb.copy(b).addScaledVector(fa,-fa.dot(b)).normalize();fc.crossVectors(fa,fb);
+  return out.makeBasis(fa,fb,fc);
+}
+/** Finger joints for a closed hand, as turns relative to the bone above. */
+function closeHand(rest,sd,amount,index,thumb){
+  const out={},{axis}=rest.grip[sd],q=new Q();
+  const run=(names,turns,ax)=>{let total=0,above='hand_'+sd,was=new Q();
+    names.forEach((n,i)=>{total+=turns[i];
+      const now=q.setFromAxisAngle(ax,total).clone().multiply(rest.bones[n].q);
+      const up=was.clone().multiply(rest.bones[above].q).invert();
+      out[n]=up.multiply(now);was=new Q().setFromAxisAngle(ax,total);above=n;});};
+  for(const g of FINGERS){const a=(g==='index'?index:amount)*DEG;run(['_01_','_02_','_03_'].map(j=>g+j+sd),[a*.8,a*1.15,a*.7],axis);}
+  const palm=new V().crossVectors(axis,rest.dir('hand_'+sd,'middle_01_'+sd)).normalize();
+  const across=rest.dir('index_01_'+sd,'pinky_01_'+sd),tx=new V().crossVectors(rest.dir('thumb_01_'+sd,'thumb_03_'+sd),across.addScaledVector(palm,.8)).normalize();
+  run(['_01_','_02_','_03_'].map(j=>'thumb'+j+sd),[thumb*DEG*.4,thumb*DEG*.5,thumb*DEG*.6],tx);
+  return out;
+}
+
+/* ---- weapons ----------------------------------------------------------- */
+/* Where the hands go, in the weapon's own space (muzzle -Z, up +Y), and where the
+   weapon sits when it is up: relative to the middle of the shoulders. */
+const HOLDS={
+  long:{right:[0,-.095,.088],left:[0,-.026,-.30],up:[.085,.075,-.315]},
+  shotgun:{right:[0,-.11,.095],left:[0,-.05,-.34],up:[.085,.075,-.315]},
+  sniper:{right:[0,-.135,.12],left:[0,-.05,-.36],up:[.085,.075,-.36]},
+  pistol:{right:[0,-.045,.03],left:[-.012,-.055,.025],up:[.03,.10,-.50]}
+};
+
+/* ---- one soldier ------------------------------------------------------- */
+const tmp=Array.from({length:12},()=>new V()),tq=Array.from({length:8},()=>new Q()),tm=new M(),tm2=new M();
+class Soldier{
+  /** model: from Soldiers.add. weapon: {object, hold, muzzle} */
+  constructor(model,{scene,ground=null,blocked=null}={}){
+    this.model=model;this.rest=model.rest;this.scene=scene;this.ground=ground;this.blocked=blocked;
+    this.root=new THREE.Group();this.root.name='soldier';this.bones={};this.lods=[];
+    this.body=cloneBody(model.scene,this);this.root.add(this.body);scene.add(this.root);
+    this.wq={};this.wp={};for(const n in this.rest.bones){this.wq[n]=new Q();this.wp[n]=new V();}
+    this.weapon=null;this.gunAt=new V();this.gunQ=new Q();
+    this.feet={l:foot('l'),r:foot('r')};
+    this.pos=new V();this.vel=new V();this.acc=new V();this.setLod(0);this.reset();
+  }
+  reset(){
+    Object.assign(this,{fresh:true,dead:false,rag:null,phase:0,moving:false,speed:0,crouchK:0,aimK:1,sprintK:0,airK:0,airT:0,land:0,landV:0,
+      hipYaw:0,yaw:0,pitch:0,kick:0,kickV:0,leanF:0,leanS:0,reloadT:-1,time:Math.random()*20,drawnY:0,vy:0,swapT:0});
+    this.vel.set(0,0,0);this.acc.set(0,0,0);
+    if(this.weapon&&this.weapon.object.parent!==this.root)this.root.add(this.weapon.object);
+  }
+  setWeapon(w){
+    if(this.weapon===w)return;
+    if(this.weapon)this.weapon.object.visible=false;
+    this.weapon=w;this.swapT=.35;w.object.visible=true;this.root.add(w.object);
+    const c=w.close||(w.close={});
+    for(const sd of 'lr')c[sd]=c[sd]||closeHand(this.rest,sd,sd==='r'?62:w.hold==='pistol'?58:48,sd==='r'?28:w.hold==='pistol'?58:42,sd==='r'?35:25);
+    for(const sd of 'lr')for(const n in c[sd])this.bones[n].quaternion.copy(c[sd][n]);
+  }
+  /** A shot: the weapon jumps back into the shoulder. */
+  fire(strength=1){this.kickV+=9*strength;}
+  setLod(i){i=Math.min(i,this.lods.length-1);if(i===this.lod)return;this.lod=i;this.lods.forEach((l,j)=>l.forEach(m=>{m.visible=j===i;}));}
+  dispose(){this.scene.remove(this.root);if(this.weapon)this.scene.remove(this.weapon.object);this.skeleton.dispose();}
+
+  /** s: {x,y,z,yaw,pitch,crouch,grounded,aim,reloading}. Call once per drawn frame. */
+  update(s,dt){
+    if(dt<=0)return;
+    if(this.dead){this.updateRagdoll(dt);return;}
+    this.time+=dt;
+    /* Motion comes from where the body is drawn, so the steps match it exactly. */
+    const jump=this.fresh||Math.hypot(s.x-this.pos.x,s.z-this.pos.z)>1.6||Math.abs(s.y-this.pos.y)>2.5;
+    if(!jump){
+      const vx=(s.x-this.pos.x)/dt,vz=(s.z-this.pos.z)/dt,k=1-Math.exp(-22*dt),ox=this.vel.x,oz=this.vel.z;
+      this.vel.x+=(vx-ox)*k;this.vel.z+=(vz-oz)*k;
+      this.acc.x=damp(this.acc.x,(this.vel.x-ox)/dt,9,dt);this.acc.z=damp(this.acc.z,(this.vel.z-oz)/dt,9,dt);
+      this.vy=damp(this.vy,(s.y-this.pos.y)/dt,25,dt);
+    }
+    this.pos.set(s.x,s.y,s.z);
+    if(jump){this.vel.set(0,0,0);this.acc.set(0,0,0);this.vy=0;this.yaw=s.yaw;this.crouchK=s.crouch?1:0;}
+    this.yaw=s.yaw;this.root.position.copy(this.pos);this.root.rotation.y=s.yaw;
+    this.pitch=damp(this.pitch,clamp(s.pitch||0,-1.3,1.3),20,dt);
+    const speed=this.speed=Math.hypot(this.vel.x,this.vel.z);
+    this.crouchK=damp(this.crouchK,s.crouch?1:0,26,dt);
+    this.sprintK=damp(this.sprintK,s.aim!==false&&speed<6.3||s.crouch||s.grounded===false?0:s.aim===false?1:clamp((speed-6.1)/.8,0,1),9,dt);
+    this.aimK=damp(this.aimK,s.aim===false?0:1,8,dt);
+    if(s.reloading){if(this.reloadT<0)this.reloadT=0;this.reloadT+=dt/(s.reloadSeconds||2.15);}else this.reloadT=-1;
+    this.swapT=Math.max(0,this.swapT-dt);
+    /* in the air, and the give in the knees on landing */
+    const air=s.grounded===false;
+    if(air){this.airT+=dt;this.landV=Math.min(this.landV,this.vy);}
+    else{if(this.airT>.12){this.land=clamp(-this.landV*.022,.03,.15);this.plantAll();}this.airT=0;this.landV=0;}
+    this.airK=damp(this.airK,air&&this.airT>.05?1:0,air?16:22,dt);
+    this.land=damp(this.land,0,7,dt);
+    /* recoil: a stiff spring */
+    this.kickV+=(-420*this.kick-30*this.kickV)*dt;this.kick+=this.kickV*dt;
+
+    /* which way he is going, seen from his own body */
+    const c=Math.cos(s.yaw),sn=Math.sin(s.yaw),lx=c*this.vel.x-sn*this.vel.z,lz=sn*this.vel.x+c*this.vel.z;
+    this.lx=lx;this.lz=lz;
+    /* Hips turn part of the way into a sidestep, forwards or backwards. */
+    let hip=0;
+    if(speed>.5){const a=Math.atan2(-lx,-lz);hip=Math.abs(a)<1.85?a*.55:wrap(a-PI)*.5;hip*=clamp((speed-.5)/1.2,0,1);}
+    else if(!this.fresh)hip=clamp((wrap(this.feet.l.yaw-s.yaw)+wrap(this.feet.r.yaw-s.yaw))*.25,-.5,.5);
+    this.hipYaw=damp(this.hipYaw,hip,9,dt);
+    this.stepFeet(dt,speed,air);
+    this.pose(speed);
+    this.fresh=false;
+  }
+
+  /* ---- feet: where the balls of the feet are, in the world ---- */
+  /** Where a foot rests, in model space, for the way he is standing. */
+  neutral(f,speed,out){
+    const side=f.sd==='l'?-1:1,go=clamp(speed/1.6,0,1),k=this.crouchK,w=lerp(lerp(.15,.17,k),lerp(.095,.13,k),go);
+    const x=side*w,z=lerp(side*lerp(.13,.29,k),0,go)-.09+(this.hipZ||0)*lerp(.6,.9,go);
+    const c=Math.cos(this.hipYaw),s=Math.sin(this.hipYaw);
+    return out.set(c*x+s*z,0,-s*x+c*z);
+  }
+  toWorld(v){const c=Math.cos(this.yaw),s=Math.sin(this.yaw),x=c*v.x+s*v.z,z=-s*v.x+c*v.z;v.x=x+this.pos.x;v.z=z+this.pos.z;return v;}
+  toModel(v){const c=Math.cos(this.yaw),s=Math.sin(this.yaw),x=v.x-this.pos.x,z=v.z-this.pos.z;v.x=c*x-s*z;v.z=s*x+c*z;return v;}
+  plantAll(){for(const f of [this.feet.l,this.feet.r]){this.neutral(f,this.speed,f.at);this.toWorld(f.at);f.yaw=this.yaw+this.hipYaw;f.planted=true;f.lift=0;f.heel=0;f.u=0;}}
+  stepFeet(dt,speed,air){
+    const {l,r}=this.feet;
+    if(this.fresh){this.plantAll();this.phase=0;}
+    if(air){ // hanging legs; see pose
+      this.moving=false;for(const f of [l,r]){this.neutral(f,2,f.at);this.toWorld(f.at);f.yaw=this.yaw+this.hipYaw*.5;f.planted=false;f.lift=0;f.heel=damp(f.heel,.6,14,dt);f.u=0;}return;}
+    const k=this.crouchK,go=speed>(this.moving?.22:.38);
+    if(go){
+      const T=lerp(curve(CYCLE,speed),.52,k*clamp(speed/1.5,0,1))*lerp(.82,1,clamp(-this.lz/speed,0,1)),duty=lerp(curve(GROUND,speed),.52,k),was=this.moving;
+      this.T=T;this.duty=duty;
+      if(!was){ // set off with the foot that is furthest behind
+        const back=f=>(f.at.x-this.pos.x)*this.vel.x+(f.at.z-this.pos.z)*this.vel.z;
+        this.phase=(back(l)<back(r)?0:.5)+duty;
+      }
+      this.moving=true;this.phase=(this.phase+dt/T)%1;
+      for(const f of [l,r]){
+        const p=(this.phase+(f===l?0:.5))%1,forward=-(Math.sin(this.hipYaw)*this.lx+Math.cos(this.hipYaw)*this.lz)/Math.max(speed,.1);
+        const run=clamp((speed-2)/1.8,0,1);
+        if(p<duty){
+          if(!f.planted){f.planted=true;f.lift=0;}
+          const q=p/duty,heel=smooth((q-.45)/.55)*lerp(.65,.95,run)*clamp(forward,0,1),toe=(1-smooth(q/.22))*(forward>0?-.20*(1-run*.6):.35);
+          f.heel=damp(f.heel,heel+toe,45,dt);f.p=q;
+        }else{
+          const u=(p-duty)/(1-duty);
+          if(f.planted){f.planted=false;f.from.copy(f.at);f.fromYaw=f.yaw;f.u0=u;}
+          const w=clamp((u-f.u0)/Math.max(.05,1-f.u0),0,1),left=(1-u)*(1-duty)*T,ahead=left+duty*T*lerp(.46,.36,run);
+          const t=this.neutral(f,speed,tmp[0]);this.toWorld(t);t.x+=this.vel.x*ahead;t.z+=this.vel.z*ahead;
+          const e=smooth(Math.pow(w,lerp(1.05,1.15,run)));
+          f.at.x=lerp(f.from.x,t.x,e);f.at.z=lerp(f.from.z,t.z,e);
+          /* a lifted foot is pulled along by the leg, not left at full stretch */
+          const hip=tmp[1].set(0,0,this.hipZ||0);this.toWorld(hip);const ox=f.at.x-hip.x,oz=f.at.z-hip.z,o=Math.hypot(ox,oz),most=lerp(.62,forward>0?.60:.45,smooth(w*3));
+          if(o>most){f.at.x=hip.x+ox*most/o;f.at.z=hip.z+oz*most/o;}
+          f.lift=Math.sin(PI*Math.pow(w,lerp(.8,.7,run)))*lerp(curve(LIFT,speed),.10,k)*lerp(.5,1,clamp(forward,0,1));
+          f.yaw=f.fromYaw+wrap(this.yaw+this.hipYaw-f.fromYaw)*smooth(w*1.3);
+          const heel=forward>0?lerp(lerp(.65,1.15,run)*(1-smooth((w-.25)/.6)),-.20*(1-run*.6),smooth((w-.6)/.4)):.35;
+          f.heel=damp(f.heel,heel,26,dt);
+        }
+      }
+      return;
+    }
+    /* standing: shuffle a foot only once it has been left behind */
+    this.moving=false;
+    for(const f of [l,r]){
+      const other=f===l?r:l,t=this.neutral(f,0,tmp[0]);this.toWorld(t);
+      if(f.planted){
+        f.heel=damp(f.heel,0,14,dt);f.lift=0;
+        const off=Math.hypot(t.x-f.at.x,t.z-f.at.z),turned=Math.abs(wrap(this.yaw-f.yaw));
+        if(other.planted&&(off>.13||turned>.60)){f.planted=false;f.from.copy(f.at);f.fromYaw=f.yaw;f.u=0;f.u0=0;}
+      }else{
+        f.u=Math.min(1,f.u+dt/.24);const e=smooth(f.u);
+        if(f.u===0||f.u0){f.from.copy(f.at);f.u0=0;}
+        f.at.x=lerp(f.from.x,t.x,e);f.at.z=lerp(f.from.z,t.z,e);f.yaw=f.fromYaw+wrap(this.yaw-f.fromYaw)*e;
+        f.lift=Math.max(damp(f.lift,0,12,dt),Math.sin(PI*f.u)*.05);f.heel=damp(f.heel,.25*(1-f.u),14,dt);
+        if(f.u>=1){f.planted=true;f.lift=0;f.u=0;}
+      }
+    }
+  }
+
+  /* ---- the whole body from the feet, the head and the weapon ---- */
+  set(n,d){this.wq[n].multiplyQuaternions(d,this.rest.bones[n].q);}
+  follow(n){const b=this.rest.bones[n],p=b.parent;this.wp[n].copy(b.local).applyQuaternion(this.wq[p]).add(this.wp[p]);}
+  /** Two bones from a to a target; the middle joint points along pole. */
+  reach(a,b,c,target,pole,restPole){
+    const R=this.rest,A=this.wp[a],l1=R.len(a,b),l2=R.len(b,c),u=tmp[6].copy(target).sub(A),far=u.length();
+    const D=clamp(far,Math.abs(l1-l2)+.02,(l1+l2)*.9985);u.multiplyScalar(1/Math.max(far,1e-5));
+    const p=tmp[7].copy(pole).addScaledVector(u,-u.dot(pole)).normalize(),ca=(l1*l1+D*D-l2*l2)/(2*l1*D);
+    const knee=tmp[8].copy(A).addScaledVector(u,l1*ca).addScaledVector(p,l1*Math.sqrt(Math.max(0,1-ca*ca))),end=tmp[9].copy(A).addScaledVector(u,D);
+    const n=tmp[10].crossVectors(p,u);
+    this.aimBone(a,b,tmp[11].subVectors(knee,A),n,restPole);this.wp[b].copy(knee);
+    this.aimBone(b,c,tmp[11].subVectors(end,knee),n,restPole);this.wp[c].copy(end);
+  }
+  aimBone(a,b,dir,n,restPole){
+    const key=a+'>'+b,cache=this.rest.aims||(this.rest.aims={});
+    let q=cache[key];
+    if(!q){const d=this.rest.dir(a,b);q=cache[key]=new Q().setFromRotationMatrix(frame(d,new V().crossVectors(restPole,d))).invert();}
+    const d=tq[7].setFromRotationMatrix(frame(dir,n,tm2)).multiply(q);this.set(a,d);
+  }
+  pose(speed){
+    const R=this.rest,k=this.crouchK,air=this.airK,wq=this.wq,wp=this.wp,ph=this.phase,duty=this.duty||.6,go=this.go=damp(this.go||0,this.moving?1:0,.2,1);
+    const mid=2*PI*(ph-duty/2),run=clamp((speed-2)/1.8,0,1)*go,breath=Math.sin(this.time*1.7);
+    const fwd=clamp(-this.lz/4.9,-1,1.6),side=clamp(this.lx/4.9,-1.2,1.2);
+    /* accelerating bodies lean into it */
+    const c=Math.cos(this.yaw),s=Math.sin(this.yaw),ax=c*this.acc.x-s*this.acc.z,az=s*this.acc.x+c*this.acc.z;
+    this.leanF=lerp(this.leanF,clamp(-az*.006,-.16,.20),.25);this.leanS=lerp(this.leanS,clamp(ax*.006,-.16,.16),.25);
+    const leanF=(fwd>0?.08+.17*fwd:.02+.05*fwd)*clamp(speed/3,0,1)*(1-k*.5)+this.leanF+lerp(.055,0,go),leanS=side*.07+this.leanS;
+    const swing=Math.cos(mid)*go; // +1 left foot under the body, -1 right
+    const stride=Math.sin(mid)*go*clamp(speed/3.5,.3,1); // left foot going back
+    /* Weapon up: shoulders bladed a little; the hips keep going where the legs go. */
+    const hipYaw=this.hipYaw+lerp(-.20,0,go)*(1-air),pelvis=turn(-(leanF*.45+k*lerp(.34,.62,go)+air*.05),hipYaw-stride*.12*fwd,-leanS*.5+swing*.045*(1-k*.5),new Q());
+    const up=this.pitch*this.aimK*(1-this.sprintK);
+    const chest=turn(-(leanF+k*lerp(.58,.86,go)+air*.12+this.land*1.1)+up*.42-this.kick*.35,-.16*this.aimK*(1-this.sprintK)+stride*(.07+.11*this.sprintK)+this.sprintK*.05,-leanS-swing*.02+.02*this.kick,new Q());
+    const look=turn(clamp(this.pitch*lerp(.9,.55,0),-.8,.8)-.03*this.aimK-leanF*.15,stride*-.01,-.07*this.aimK*(1-this.sprintK),new Q());
+    const at=(n,q)=>{if(n!=='pelvis')this.follow(n);this.set(n,q);};
+    wp.pelvis.set(0,0,0);at('pelvis',pelvis);
+    at('spine_01',tq[0].copy(pelvis).slerp(chest,.35));at('spine_02',tq[0].copy(pelvis).slerp(chest,.72));at('spine_03',chest);
+    at('neck_01',tq[0].copy(chest).slerp(look,.45));at('head',look);
+    /* hang it all from the head */
+    const bob=(lerp(.015,-.026,run)*Math.cos(2*mid))*go*(1-k*.6),hang=tmp[0].copy(this.model.headCentre).applyQuaternion(look).add(wp.head);
+    const headY=HEAD_Y-CROUCH_DROP*k-.012*this.aimK-.032*run*(1-k)-.015*go*(1-k)-this.land*(1-k)+bob+breath*.0025;
+    const root=tmp[1].set(side*.01-hang.x-swing*.012,headY-hang.y,-hang.z);
+    for(const n of CHAIN)wp[n].add(root);
+    this.hipZ=damp(this.hipZ||0,wp.pelvis.z,.15,1);
+
+    /* legs */
+    for(const sd of 'lr'){
+      const f=this.feet[sd],sgn=sd==='l'?-1:1;at('thigh_'+sd,pelvis);
+      const yaw=wrap(f.yaw-this.yaw),kneel=k*(1-go)*(sd==='r'?1:0),heel=f.heel+kneel*.95;
+      const fq=turn(-heel,yaw,0,tq[1]),ball=tmp[2].copy(f.at);this.toModel(ball);ball.y=R.at('ball_'+sd).y+f.lift;
+      if(air>.01){const rise=clamp(this.vy/7,-1,1);
+        const hang=tmp[3].set(sgn*.13,wp['thigh_'+sd].y-lerp(.81,.68,clamp(rise*.5+.5,0,1))+(sd==='l'?.16:0),(sd==='l'?-.22:.20)*lerp(.6,1,clamp(rise*.5+.5,0,1)));ball.lerp(hang,air);}
+      const ankle=tmp[4].copy(R.at('foot_'+sd)).sub(R.at('ball_'+sd)).applyQuaternion(fq).add(ball);
+      /* a knee goes the way its foot points, and outwards when low */
+      const out=lerp(.10,lerp(.32,.55,go),k)*sgn,pole=tmp[5].set(-Math.sin(yaw)*.8-Math.sin(hipYaw)*.2+out,kneel*-.9+k*go*.7,-1);
+      this.reach('thigh_'+sd,'calf_'+sd,'foot_'+sd,ankle,pole,tmp[3].set(0,0,-1));
+      this.set('foot_'+sd,fq);this.follow('ball_'+sd);this.set('ball_'+sd,turn(-Math.min(heel,0)-(air>.5?.2:0),yaw,0,tq[2]));
+    }
+
+    /* the weapon: up in the shoulder, carried low, or across the chest at a sprint */
+    const w=this.weapon,h=w&&HOLDS[w.hold]||HOLDS.long,cs=tmp[2].copy(wp.spine_03).add(tmp[3].copy(this.model.shoulders).applyQuaternion(chest));
+    const reload=this.reloadT>=0?Math.sin(PI*clamp(this.reloadT,0,1))**.5:0;
+    const g=this.gunAt,gq=this.gunQ,low=(1-this.aimK)*(1-this.sprintK),sp=this.sprintK;
+    turn(up,0,-.06,gq);g.set(...h.up).applyQuaternion(gq);
+    if(sp+low>.001){
+      turn(-.62+stride*.10,.95+stride*.12,.35,tq[2]);gq.slerp(tq[2],sp);g.lerp(tmp[4].set(.055+stride*.035,-.20+Math.cos(2*mid)*.018*go,-.27),sp);
+      turn(-.62,.32,.12,tq[2]);gq.slerp(tq[2],low/(sp+low||1)*(1-sp)*low+0);g.lerp(tmp[4].set(.09,-.15,-.30),low);
+    }
+    if(this.swapT>0){const q=smooth(this.swapT/.35);gq.multiply(turn(-.7*q,0,0,tq[2]));g.y-=.16*q;}
+    if(reload){gq.multiply(turn(.16*reload,.10*reload,-.30*reload,tq[2]));g.y-=.035*reload;}
+    gq.multiply(turn(this.kick*.32,0,0,tq[2]));tmp[4].set(0,0,this.kick*.16).applyQuaternion(gq);g.add(tmp[4]);
+    /* It rides on the chest, but stays level in the hands. */
+    g.applyQuaternion(tq[3].copy(chest).slerp(tq[4].identity(),.72));g.add(cs);
+    g.y+=go*Math.sin(2*mid)*.006;g.x+=go*Math.sin(mid)*.008;
+
+    /* arms: shoulders, then hands on the weapon */
+    for(const sd of 'rl'){
+      const sgn=sd==='l'?-1:1,cl=tmp[2].set(sgn,sd==='l'?-.12:-.14,sd==='l'?-.42+.2*sp:-.16);this.follow('clavicle_'+sd);
+      const d=tq[2].setFromUnitVectors(tmp[3].copy(R.dir('clavicle_'+sd,'upperarm_'+sd)),cl.normalize());this.set('clavicle_'+sd,d.premultiply(chest));
+      this.follow('upperarm_'+sd);
+      const hand=sd==='r'?h.right:h.left,grip=tmp[4].set(...hand),fd=tmp[2],kd=tmp[3];
+      if(sd==='r'){grip.x+=.030;grip.y-=.008;grip.z+=.072;fd.set(-.12,-.20,-1);kd.set(0,1,-.20);}
+      else if(w&&w.hold==='pistol'){grip.x-=.035;grip.y-=.03;grip.z+=.065;fd.set(.35,-.05,-1);kd.set(-.35,1,-.1);}
+      else{grip.x-=.052;grip.y-=.050;grip.z+=.085;fd.set(.34,.16,-1);kd.set(-.34,1,.25);}
+      grip.applyQuaternion(gq).add(g);
+      if(sd==='l'&&reload){ // to the magazine, down to the pouches, and back
+        const t=clamp(this.reloadT,0,1),mag=tmp[5].set(-.03,-.17,.01).applyQuaternion(gq).add(g),pouch=tmp[8].set(-.13,-.32,-.20).applyQuaternion(chest).add(wp.spine_03);
+        const a=smooth(t/.16)*(1-smooth((t-.80)/.16)),b=smooth((t-.24)/.16)*(1-smooth((t-.50)/.18));grip.lerp(mag.lerp(pouch,b),a);
+        fd.lerp(tmp[9].set(.45,.55,-.6),a);kd.lerp(tmp[9].set(-.5,.1,-1),a*.8);
+      }
+      fd.applyQuaternion(gq);kd.applyQuaternion(gq);
+      const pole=tmp[5].set(sd==='r'?lerp(.75,.95,k)-.1*sp:-.60,-1,sd==='r'?.35:.05);pole.applyQuaternion(tq[3].copy(chest).slerp(tq[4].identity(),.5));
+      const hq=tq[5].setFromRotationMatrix(frame(fd,kd,tm)).multiply(R.hand[sd]);
+      const restPole=R.pole||(R.pole={}),rp=restPole[sd]||(restPole[sd]=(()=>{const a=R.at('upperarm_'+sd),u=R.dir('upperarm_'+sd,'hand_'+sd),e=R.at('lowerarm_'+sd).clone().sub(a);return e.addScaledVector(u,-u.dot(e)).normalize();})());
+      this.reach('upperarm_'+sd,'lowerarm_'+sd,'hand_'+sd,grip,pole,rp);
+      this.set('hand_'+sd,hq);this.twist(sd);
+    }
+    this.write(true);
+  }
+  /** Spread the wrist's turn along the forearm, as the two bones there do. */
+  twist(sd){
+    const R=this.rest.bones,L='lowerarm_'+sd,H='hand_'+sd,t='lowerarm_twist_'+sd;
+    const carried=tq[6].copy(this.wq[L]).multiply(R[L].qi),want=tq[4].copy(this.wq[H]).multiply(R[H].qi).multiply(tq[3].copy(carried).invert());
+    const d=tmp[2].subVectors(this.wp[H],this.wp[L]).normalize();
+    const a=wrap(2*Math.atan2(want.x*d.x+want.y*d.y+want.z*d.z,want.w));
+    this.set(t,tq[3].setFromAxisAngle(d,clamp(a,-2.2,2.2)*.8).multiply(carried));
+  }
+  /** Model-space turns to the bones' own. */
+  write(){
+    const B=this.rest.bones,q=tq[0];
+    for(const n of this.model.driven){const b=B[n],o=this.bones[n];
+      if(b.parent&&b.parent!=='Root')o.quaternion.copy(q.copy(this.wq[b.parent]).invert().multiply(this.wq[n]));
+      else{const r=B.Root;q.copy(r.qi);o.quaternion.copy(q).multiply(this.wq[n]);o.position.copy(this.wp[n]).sub(r.pos).applyQuaternion(r.qi);}
+    }
+    if(this.weapon&&!this.dead){this.weapon.object.position.copy(this.gunAt);this.weapon.object.quaternion.copy(this.gunQ);}
+  }
+
+  /* ---- falling -------------------------------------------------------- */
+  /** push: which way the shot was going, in the world. */
+  die(push=null,head=false){
+    if(this.dead)return;this.dead=true;
+    const p={},w=this.wp,cp=n=>w[n].clone(),mid=this.model.headCentre.clone().applyQuaternion(tq[0].copy(this.wq.head).multiply(this.rest.bones.head.qi)).add(w.head);
+    const add=(k,at,r,m)=>{p[k]={at,was:at.clone(),r,m:1/m};};
+    add('hl',cp('thigh_l'),.12,6);add('hr',cp('thigh_r'),.12,6);add('sl',cp('upperarm_l'),.09,5);add('sr',cp('upperarm_r'),.09,5);add('hd',mid,.115,3);
+    for(const s of 'lr'){add('k'+s,cp('calf_'+s),.06,2.5);add('a'+s,cp('foot_'+s),.075,1.5);add('e'+s,cp('lowerarm_'+s),.05,1.3);add('w'+s,cp('hand_'+s),.04,.9);}
+    const R=this.rest,j=[],link=(a,b,l,k=1,min=false)=>j.push({a:p[a],b:p[b],l:l??p[a].at.distanceTo(p[b].at),k,min});
+    const L=(a,b)=>R.len(a,b);
+    link('hl','hr',L('thigh_l','thigh_r'));link('sl','sr',L('upperarm_l','upperarm_r')*.97);
+    const side=Math.hypot(L('thigh_l','upperarm_l')),cross=L('thigh_l','upperarm_r');
+    link('hl','sl',side,.6);link('hr','sr',side,.6);link('hl','sr',cross,.45);link('hr','sl',cross,.45);
+    const neck=R.at('head').clone().add(this.model.headCentre).distanceTo(R.at('upperarm_l'));
+    link('hd','sl',neck,.9);link('hd','sr',neck,.9);link('hd','hl',.62,.8,true);link('hd','hr',.62,.8,true);
+    for(const s of 'lr'){link('h'+s,'k'+s,L('thigh_'+s,'calf_'+s));link('k'+s,'a'+s,L('calf_'+s,'foot_'+s));link('s'+s,'e'+s,L('upperarm_'+s,'lowerarm_'+s));link('e'+s,'w'+s,L('lowerarm_'+s,'hand_'+s));
+      link('h'+s,'a'+s,.42,.5,true);link('s'+s,'k'+s,.84,.35,true);j.push({a:p['s'+s],b:p['a'+s],l:1.16,k:.05,min:true,late:true});link('s'+s,'w'+s,.26,.5,true);}
+    link('kl','kr',.16,.6,true);link('al','ar',.14,.6,true);link('el','hl',.17,.5,true);link('er','hr',.17,.5,true);
+    /* into model space, like everything else here */
+    const c=Math.cos(this.yaw),s=Math.sin(this.yaw),into=(x,z)=>[c*x-s*z,s*x+c*z];
+    const [vx,vz]=into(this.vel.x,this.vel.z);let px=0,pz=.6;
+    if(push){const n=Math.hypot(push.x,push.z)||1;[px,pz]=into(push.x/n,push.z/n);}
+    const dt=1/120,kick={sl:1.15,sr:1.15,hd:head?2.2:1.15,hl:.45,hr:.45,el:.8,er:.8,wl:.6,wr:.6,kl:0,kr:0,al:0,ar:0},spin=(Math.random()-.5)*1.1;
+    for(const n in p){const o=p[n],v=kick[n],t=(n==='sl'?1:n==='sr'?-1:0)*spin,foot=n[0]==='a'?.15:n[0]==='k'?.6:1;
+      o.was.x-=(vx*foot+px*v+(-pz)*0+px*t)*dt;o.was.z-=(vz*foot+pz*v+pz*t)*dt;o.was.y-=(foot<1?0:Math.max(this.vy,0)*.8)*dt;
+      if(n[0]==='k')o.was.z+=(n==='kl'?1.5:1.1)*dt; /* the knees give first */
+    }
+    this.rag={p,j,t:0,acc:0,still:0,floorAt:0,floor:0};
+    if(this.weapon){const o=this.weapon.object;this.drop={v:new V(vx*.6+px*.5+(Math.random()-.5),1.1,vz*.6+pz*.5-.4),w:new V((Math.random()-.5)*5,(Math.random()-.5)*5,(Math.random()-.5)*6),rest:false};o.position.copy(this.gunAt);o.quaternion.copy(this.gunQ);}
+  }
+  updateRagdoll(dt){
+    const g=this.rag;if(!g)return;
+    if(g.still>.5){return;}
+    g.acc=Math.min(g.acc+dt,.1);
+    while(g.acc>=1/120){g.acc-=1/120;this.fall(1/120);}
+    this.poseRagdoll();this.dropWeapon(dt);
+  }
+  fall(h){
+    const g=this.rag,{p,j}=g;g.t+=h;
+    if(this.ground&&(g.floorAt-=h)<=0){g.floorAt=.1;const m=tmp[0].copy(p.hl.at).add(p.sr.at).multiplyScalar(.5);this.toWorld(m);
+      const y=this.ground(m.x,m.z,this.pos.y+m.y+.3);if(y!==null&&y!==undefined)g.floor=clamp(y-this.pos.y,-20,1);}
+    let fastest=0;const drag=g.t>1.6?.965:.9965,limp=clamp(g.t/.35,0,1);
+    for(const n in p){const o=p[n],vx=(o.at.x-o.was.x)*drag,vy=(o.at.y-o.was.y)*drag,vz=(o.at.z-o.was.z)*drag;
+      o.was.copy(o.at);o.at.x+=vx;o.at.y+=vy-9.81*h*h*(n[0]==='h'||n[0]==='s'?lerp(.75,1,limp):1);o.at.z+=vz;fastest=Math.max(fastest,Math.abs(vx)+Math.abs(vy)+Math.abs(vz));}
+    const d=tmp[1],f=tmp[2],r=tmp[3],u=tmp[4];
+    for(let i=0;i<7;i++){
+      for(const {a,b,l,k,min,late} of j){if(late&&g.t<.45)continue;d.subVectors(b.at,a.at);const n=d.length()||1e-4;if(min&&n>=l)continue;
+        const e=(n-l)/n*k/(a.m+b.m);a.at.addScaledVector(d,e*a.m);b.at.addScaledVector(d,-e*b.m);}
+      /* knees fold forwards and elbows back */
+      r.subVectors(p.hr.at,p.hl.at);u.copy(p.sl.at).add(p.sr.at).sub(p.hl.at).sub(p.hr.at);f.crossVectors(u,r).normalize(); // forwards
+      for(const s of 'lr'){this.hinge(p['h'+s],p['k'+s],p['a'+s],f,-.015,1);this.hinge(p['s'+s],p['e'+s],p['w'+s],f,-.015,-1);}
+      for(const n in p){const o=p[n],y=g.floor+o.r;if(o.at.y<y){const deep=y-o.at.y;o.at.y=y;const grip=n[0]==='a'&&g.t<.5?.9:.35;
+        o.was.x+=(o.at.x-o.was.x)*Math.min(1,grip*(.4+deep*30));o.was.z+=(o.at.z-o.was.z)*Math.min(1,grip*(.4+deep*30));if(o.was.y<y)o.was.y=lerp(o.was.y,y,.8);}}
+    }
+    if(this.blocked)for(const n of ['hd','sl','sr','hl','hr','kl','kr','al','ar']){const o=p[n],v=this.toWorld(tmp[1].copy(o.at)),y=this.pos.y+o.at.y;
+      if(this.blocked(v.x,v.z,y-.05,y+.05,o.r)){o.at.x=o.was.x;o.at.z=o.was.z;}}
+    g.still=g.t>1.2&&fastest<.0011||g.t>4?g.still+h:0;
+  }
+  hinge(a,b,c,f,give,sign){
+    const m=tmp[5].copy(a.at).add(c.at).multiplyScalar(.5),e=tmp[6].subVectors(b.at,m),x=e.dot(f)*sign;
+    if(x<give){const push=(give-x)*.35*sign;b.at.addScaledVector(f,push);a.at.addScaledVector(f,-push*.3);c.at.addScaledVector(f,-push*.3);}
+  }
+  poseRagdoll(){
+    const {p}=this.rag,wp=this.wp,R=this.rest,rx=tmp[0],up=tmp[1];
+    const f=this.model.torso||(this.model.torso=(()=>{const A=R.at.bind(R),u=A('upperarm_l').clone().add(A('upperarm_r')).sub(A('thigh_l')).sub(A('thigh_r'));return new Q().setFromRotationMatrix(frame(X,u)).invert();})());
+    up.copy(p.sl.at).add(p.sr.at).sub(p.hl.at).sub(p.hr.at);
+    const pelvis=new Q().setFromRotationMatrix(frame(rx.subVectors(p.hr.at,p.hl.at),up,tm)).multiply(f);
+    const chest=new Q().setFromRotationMatrix(frame(rx.subVectors(p.sr.at,p.sl.at),up,tm)).multiply(f);
+    /* hips: midway between the leg joints */
+    const m=tmp[2].copy(R.at('thigh_l')).add(R.at('thigh_r')).multiplyScalar(.5).sub(R.at('pelvis')).applyQuaternion(pelvis);
+    wp.pelvis.copy(p.hl.at).add(p.hr.at).multiplyScalar(.5).sub(m);this.set('pelvis',pelvis);
+    const at=(n,q)=>{this.follow(n);this.set(n,q);};
+    at('spine_01',tq[0].copy(pelvis).slerp(chest,.35));at('spine_02',tq[0].copy(pelvis).slerp(chest,.7));at('spine_03',chest);
+    this.follow('neck_01');
+    const hd=tmp[3].subVectors(p.hd.at,wp.neck_01).normalize(),nk=tmp[4].copy(R.at('head')).add(this.model.headCentre).sub(R.at('neck_01')).normalize().applyQuaternion(chest);
+    const bend=tq[1].setFromUnitVectors(nk,hd),head=tq[2].copy(bend).multiply(chest);
+    at('neck_01',tq[3].copy(chest).slerp(head,.6));at('head',head);
+    for(const s of 'lr'){
+      at('thigh_'+s,pelvis);const fwd=tmp[5].set(0,0,-1).applyQuaternion(pelvis);
+      const pole=(b,a,c,def)=>{const u=tmp[10].subVectors(c,a).normalize(),e=new V().subVectors(b,a);e.addScaledVector(u,-u.dot(e));if(e.length()<.03)e.addScaledVector(def,.05);return e.normalize();};
+      this.reach('thigh_'+s,'calf_'+s,'foot_'+s,p['a'+s].at,pole(p['k'+s].at,p['h'+s].at,p['a'+s].at,fwd),new V(0,0,-1));
+      const calf=tq[4].copy(this.wq['calf_'+s]).multiply(R.bones['calf_'+s].qi),floppy=tq[5].copy(calf).multiply(turn(-.55,0,0,tq[3]));
+      this.set('foot_'+s,floppy);this.follow('ball_'+s);this.set('ball_'+s,floppy);
+      this.follow('clavicle_'+s);const cd=tmp[2].copy(R.dir('clavicle_'+s,'upperarm_'+s)).applyQuaternion(chest),cw=tmp[3].subVectors(p['s'+s].at,wp['clavicle_'+s]).normalize();
+      this.set('clavicle_'+s,tq[3].setFromUnitVectors(cd,cw).multiply(chest));this.follow('upperarm_'+s);
+      this.reach('upperarm_'+s,'lowerarm_'+s,'hand_'+s,p['w'+s].at,pole(p['e'+s].at,p['s'+s].at,p['w'+s].at,tmp[4].copy(fwd).negate()),R.pole[s]);
+      const fore=tq[4].copy(this.wq['lowerarm_'+s]).multiply(R.bones['lowerarm_'+s].qi);this.set('hand_'+s,fore);this.set('lowerarm_twist_'+s,fore);
+    }
+    this.write();
+  }
+  dropWeapon(dt){
+    const d=this.drop;if(!d||!this.weapon||d.rest)return;const o=this.weapon.object,flat=.045+this.rag.floor;
+    d.v.y-=9.81*dt;o.position.addScaledVector(d.v,dt);
+    const a=d.w.length();if(a>1e-3)o.quaternion.premultiply(tq[0].setFromAxisAngle(tmp[0].copy(d.w).multiplyScalar(1/a),a*dt));
+    if(o.position.y<flat){o.position.y=flat;d.v.y*=-.25;d.v.x*=.6;d.v.z*=.6;
+      /* it settles on its side */
+      const side=tmp[0].set(1,0,0).applyQuaternion(o.quaternion),to=tmp[1].set(0,side.y<0?-1:1,0);
+      o.quaternion.premultiply(tq[0].setFromUnitVectors(side,to).slerp(tq[1].identity(),1-Math.min(1,dt*14)));d.w.multiplyScalar(.6);
+      if(this.rag.t>2)d.rest=true;}
+  }
+}
+const foot=sd=>({sd,at:new V(),from:new V(),yaw:0,fromYaw:0,planted:true,lift:0,heel:0,u:0,u0:0,p:0});
+
+/** A copy of the model with its own bones; shapes and materials are shared. */
+function cloneBody(scene,out){
+  const copy=scene.clone(true),bones={};copy.traverse(o=>{if(o.isBone)bones[o.name]=o;});
+  let src=null;scene.traverse(o=>{if(o.isSkinnedMesh&&!src)src=o.skeleton;});
+  out.skeleton=new THREE.Skeleton(src.bones.map(b=>bones[b.name]),src.boneInverses);out.bones=bones;
+  copy.traverse(o=>{if(!o.isSkinnedMesh)return;o.bind(out.skeleton,o.bindMatrix);o.receiveShadow=true;
+    const l=+(/LOD(\d)/.exec(o.name)||[0,0])[1];(out.lods[l]=out.lods[l]||[]).push(o);o.castShadow=true;});
+  return copy;
+}
+/** Prepares a loaded GLB for any number of soldiers. */
+function prepare(gltf){
+  const scene=gltf.scene,rest=measure(scene),driven=[];
+  for(const n of CHAIN)driven.push(n);for(const n of LIMBS)for(const s of 'lr')driven.push(n+'_'+s);
+  scene.traverse(o=>{if(!o.isSkinnedMesh)return;o.geometry.boundingSphere=new THREE.Sphere(new V(0,.8,0),2);});
+  const sh=rest.at('upperarm_l').clone().add(rest.at('upperarm_r')).multiplyScalar(.5).sub(rest.at('spine_03'));
+  return {scene,rest,driven,headCentre:new V(0,.075,-.012),shoulders:sh};
+}
+window.IronholdSoldiers=Object.freeze({Soldier,prepare,HOLDS});
+})();

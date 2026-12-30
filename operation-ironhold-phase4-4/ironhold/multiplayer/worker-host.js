@@ -16,7 +16,7 @@
     push(at,arrival,tick,p){
       // The quickest delivery so far gives the difference between the two clocks.
       this.offset=Math.min(this.offset,arrival-at);
-      this.frames.push({at,tick,p:{x:p.x,y:p.y,z:p.z,yaw:p.yaw,alive:p.alive,crouch:p.crouch,lifeId:p.lifeId}});
+      this.frames.push({at,tick,p:{x:p.x,y:p.y,z:p.z,yaw:p.yaw,alive:p.alive,crouch:p.crouch,lifeId:p.lifeId,...(p.pose&&{pose:p.pose})}});
       if(this.frames.length>this.maxFrames)this.frames.shift();
     }
     sample(now){

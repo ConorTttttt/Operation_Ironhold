@@ -455,6 +455,7 @@
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="vendor/GLTFLoader.js"></script>
+<script src="assets/characters/soldier.js"></script>
 <!-- Hit registration and opt-in local two-player proof (Phase 3). -->
 <script src="multiplayer/hit-authority.js"></script>
 <script src="multiplayer/weapon-accuracy.js"></script>
@@ -4686,6 +4687,91 @@ function buildEnemyModel(){
   return { model, skin, body, legs, arms, rig, gun, gunMuzzle, head, hbHead, hbBody, hbLegs };
 }
 
+/* The people themselves: three modelled soldiers, posed by assets/characters/soldier.js.
+   The box model above still carries the hit areas and is what shows if the files
+   can't be loaded. Everything here only draws. */
+const soldierBodies = [], soldierGuns = [];
+const SOLDIER_FILES = 3;
+const undressed = [];                    // built before the files arrived
+for (let i=0; i<SOLDIER_FILES; i++)
+  loadModel('assets/characters/soldier-'+(i+1)+'.glb', g => { soldierBodies[i] = window.IronholdSoldiers.prepare(g); dressSoldiers(); });
+loadModel('assets/weapons/m4_carbine_world.glb', g => { soldierGuns[0] = flattenGun(g.scene, 'long'); dressSoldiers(); });
+
+/** One mesh per material, so a gun in a man's hands is one or two draws. */
+function flattenGun(root, hold){
+  const byMat = new Map(), out = new THREE.Group();
+  root.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert(), m = new THREE.Matrix4();
+  root.traverse(o => {
+    if (!o.isMesh || o.material.transparent || o.material.blending!==THREE.NormalBlending) return;
+    if (!byMat.has(o.material)) byMat.set(o.material, []);
+    byMat.get(o.material).push(o.geometry.clone().applyMatrix4(m.multiplyMatrices(inv, o.matrixWorld)));
+  });
+  for (const [mat, geos] of byMat){
+    /* the tangents don't survive merging; the shader works them out instead */
+    if (mat.vertexTangents){ mat.vertexTangents = false; mat.needsUpdate = true; }
+    const mesh = new THREE.Mesh(mergeGeoms(geos), mat);
+    mesh.castShadow = mesh.receiveShadow = true; out.add(mesh);
+  }
+  return {model:out, hold};
+}
+/** The gun a soldier holds for weapon slot i. Slots 1 to 3 borrow the shapes of the player's own. */
+function soldierGun(i){
+  if (!soldierGuns[i]){
+    const vm = [null, buildShotgun, buildPistol, buildSniper][i]();
+    vm.group.remove(vm.hands);
+    if (vm.forend) for (const c of [...vm.forend.children]) if (c.isGroup) vm.forend.remove(c);
+    soldierGuns[i] = flattenGun(vm.group, ['long','shotgun','pistol','sniper'][i]);
+    soldierGuns[i].muzzle = vm.muzzle.position.clone();
+  }
+  const g = soldierGuns[i], object = g.model.clone();
+  return {object, hold:g.hold, muzzle:g.muzzle || new THREE.Vector3(0,.01,-.495)};
+}
+/** Puts a modelled soldier on a box model, now or when the files arrive. */
+function dressSoldier(parts, look){
+  parts.look = look; undressed.push(parts); dressSoldiers();
+}
+function dressSoldiers(){
+  if (!soldierGuns[0] || soldierBodies.filter(Boolean).length < SOLDIER_FILES) return;
+  for (const p of undressed.splice(0)){
+    p.soldier = new window.IronholdSoldiers.Soldier(soldierBodies[p.look % SOLDIER_FILES], {scene,
+      ground:(x,z,y) => groundAt(x,z,y), blocked});
+    p.guns = []; armSoldier(p, 0);
+    p.skin.visible = false;
+    p.gun.traverse(o => { if (o.isMesh) o.visible = false; });
+  }
+}
+function armSoldier(p, i){
+  const gun = p.guns[i] || (p.guns[i] = soldierGun(i));
+  if (p.soldier.weapon === gun) return;
+  p.soldier.setWeapon(gun);
+  /* shots, flashes and tracers all start at this point */
+  gun.object.add(p.gunMuzzle); p.gunMuzzle.position.copy(gun.muzzle);
+}
+/** Lighter bodies for men who are only a few pixels tall. */
+function soldierDetail(p){
+  const s = p.soldier, d = s.root.position.distanceTo(camera.position) * camera.fov/BASE_FOV;
+  s.setLod(d < (s.lod===0 ? 13 : 11) ? 0 : d < (s.lod===2 ? 28 : 32) ? 1 : 2);
+}
+const _foePose = {};
+/** Every enemy, once a frame, from wherever the game has just put them. */
+function updateSoldiers(dt){
+  for (const e of enemies){
+    const p = e.p, s = p.soldier;
+    if (!s) continue;
+    if (e.dead && !s.dead){
+      const d = _tmpAim.copy(e.obj.position).sub(camera.position);
+      if (e.deathDir !== undefined) d.set(Math.sin(e.deathDir), 0, Math.cos(e.deathDir));
+      s.die(d, e.deathHead);
+    }
+    s.root.visible = e.obj.visible || s.dead;
+    soldierDetail(p);
+    s.update(Object.assign(_foePose, {x:e.obj.position.x, y:e.obj.position.y, z:e.obj.position.z, yaw:e.obj.rotation.y,
+      pitch:e.aimPitch, crouch:false, grounded:true, reloading:e.reloadT > 0, reloadSeconds:2.45,
+      aim:!!localMP?.isClient || e.state===ST.COMBAT || e.state===ST.ALERT}), dt);
+  }
+}
+
 /* name tag + health bar sprite */
 function makeTag(name){
   const c = document.createElement('canvas'); c.width=256; c.height=76;
@@ -4792,6 +4878,7 @@ function spawnEnemies(){
       tactic:'push', tacticT:0, cover:null, engage:0, rounds:30, reloadT:0,
       suppress:0, saidLost:false, hunt:0, lastKnown:new THREE.Vector3()
     };
+    dressSoldier(parts, i);
     parts.hbHead.userData = {enemy:e, part:'head'};
     parts.hbBody.userData = {enemy:e, part:'body'};
     parts.hbLegs.userData = {enemy:e, part:'legs'};
@@ -5570,7 +5657,7 @@ function damageEnemy(e, dmg, head, dir, point){
 
 function killEnemy(e, head, dir){
   e.dead = true; e.hp=0; e.state=ST.DEAD; e.deathT=0;
-  e.deathDir = (dir? Math.atan2(dir.x,dir.z) : 0);
+  e.deathDir = (dir? Math.atan2(dir.x,dir.z) : 0); e.deathHead = head;
   e.tag.sprite.visible = false;
   rebuildHitMeshes();
   G.kills++;
@@ -5724,7 +5811,7 @@ function enemyShoot(e, atPoint){
   const a = Math.random()*PI*2, r = Math.sqrt(Math.random())*err*2.4;
   dir.addScaledVector(rgt, Math.cos(a)*r).addScaledVector(upv, Math.sin(a)*r).normalize();
 
-  enemyMuzzleFlash(muzzle);
+  enemyMuzzleFlash(muzzle); e.p.soldier?.fire();
   const pan = clamp((e.obj.position.x-camera.position.x)/16,-1,1);
   SFX.gunshot(Math.random()<0.5?'rifle':'pistol', pan, dist);
 
@@ -6879,7 +6966,8 @@ function resetWorldState(){
   for (const e of enemies){
     scene.remove(e.obj);
     if (e.gunDropped) scene.remove(e.p.gun);   // reparented on death
-    e.p.skin.skeleton.dispose();
+    e.p.skin.skeleton.dispose(); e.p.soldier?.dispose();
+    const waiting = undressed.indexOf(e.p); if (waiting >= 0) undressed.splice(waiting, 1);
     e.tag.tex.dispose();
   }
   enemies.length = 0;
@@ -6988,6 +7076,7 @@ const localMP = (() => {
   if(isClient||inWorker)prediction=buildCore();
   const fixedClock=new coreAPI.FixedClock({rate:60,maxSteps:5});
   const parts=buildEnemyModel(),avatar=new THREE.Group();avatar.add(parts.model);scene.add(avatar);
+  dressSoldier(parts,isHost?1:0);
   const LAG=window.IronholdHits.LAG_COMPENSATION;
   const localView=new stability.LocalView();
   const remoteTimeline=new stability.RemoteTimeline({delayMs:LAG.interpolationMs,
@@ -7125,10 +7214,27 @@ const localMP = (() => {
     parts.body.position.y=-CROUCH_DROP*crouchPose;marker.position.y=1.96-CROUCH_DROP*crouchPose;
     for(const leg of parts.legs){leg.hip.rotation.x=CROUCH_BEND*crouchPose;leg.knee.rotation.x=-CROUCH_BEND*crouchPose;}
   }
+  let bodyShown=null,bodyAt=0;
   function showAvatar(p){
+    showBody(p);
     if(!p||!p.alive){avatar.visible=false;return;}
     avatar.visible=true;avatar.position.set(p.x,p.y,p.z);avatar.rotation.y=p.yaw||0;
     poseCrouch(p.crouch);
+  }
+  /** The modelled soldier: walks with the avatar while it lives, and falls where it dies. */
+  function showBody(p){
+    const s=parts.soldier;if(!s)return;
+    const now=performance.now(),dt=Math.min(.1,(now-bodyAt)/1000);bodyAt=now;
+    if(!p){s.root.visible=false;return;}
+    if(p.alive){
+      if(s.dead||bodyShown!==p.lifeId)s.reset();
+      bodyShown=p.lifeId;armSoldier(parts,WEAPONS[p.pose?.weapon]?p.pose.weapon:0);
+    }else if(!s.dead){
+      if(bodyShown===null){s.root.visible=false;return;} // never seen alive
+      s.die({x:s.pos.x-camera.position.x,z:s.pos.z-camera.position.z});
+    }
+    s.root.visible=true;soldierDetail(parts);
+    s.update({...p,...p.pose,reloadSeconds:WEAPONS[p.pose?.weapon||0].reloadTime},dt);
   }
   function makeInput(seq){
     const active=G.running&&!G.paused&&!player.dead;
@@ -7229,7 +7335,7 @@ const localMP = (() => {
   function startPageHost(){
     match=new window.IronholdHostMatch.HostMatch({mode,env:motorEnv,weapons:WEAPONS,send,
       worldRayDistance:mapCollision.worldRayDistance,hooks:{...enemyHooks,hit:hostHit,hurt:hostHurt,
-        ticked(core){showAvatar(core.players.p2);localView.tick(core.players.p1);showHost(core.players.p1);},
+        ticked(core){showAvatar({...core.players.p2,pose:stability.poseOf(core.players.p2,core.tick)});localView.tick(core.players.p1);showHost(core.players.p1);},
         finished:core=>hostFinished(mode==='coop'?G.kills>=10:core.score.p1>core.score.p2)}});
     hostCore=match.core;link=match.link;
   }
@@ -7248,7 +7354,7 @@ const localMP = (() => {
       if(m.matchId!==matchId)return;           // still in flight from before a restart
       workerTick=m;hostCore=m.core;link=m.link;connected=m.connected;rtt=m.rtt;workerDropped=m.dropped;
       if(m.stepMs!==undefined)tickMs.add(m.stepMs);
-      if(G.started&&!G.over)tickView.push(m.at,performance.now(),m.core.tick,m.core.players.p2);
+      if(G.started&&!G.over)tickView.push(m.at,performance.now(),m.core.tick,{...m.core.players.p2,pose:stability.poseOf(m.core.players.p2,m.core.tick)});
     }else if(m.type==='hit')hostHit(m);
     else if(m.type==='hurt')hostHurt();
     else if(m.type==='finished'){if(G.started)hostFinished(m.win);}
@@ -7697,6 +7803,7 @@ function frame(now){
   dustField.camPos.value.copy(camera.position);
   skyUniforms.uTime.value = now*0.001;
   updateSunShafts();
+  if (!G.paused || localMP) updateSoldiers(dt);
   updateViewmodel(dt, mdx, mdy);
   updateShells(dt);
   updateTracers(dt);
