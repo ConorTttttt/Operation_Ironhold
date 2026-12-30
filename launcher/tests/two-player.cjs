@@ -11,6 +11,11 @@ const args=['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftsha
   const open=async(name,url)=>{const b=await chromium.launch({headless:process.env.HEADED!=='1',executablePath,args});
     const p=await(await b.newContext({viewport:{width:480,height:270}})).newPage();
     p.on('pageerror',e=>errs.push(`${name}: ${e.message}`));p.on('requestfailed',r=>errs.push(`${name} failed ${new URL(r.url()).pathname}`));
+    // Counts messages by type, to show where a match that never starts gets stuck.
+    await p.addInitScript(()=>{const n=window.__net={frames:0},add=k=>{n[k]=(n[k]||0)+1;},type=d=>{try{const m=JSON.parse(d);return m.type||m.kind+':'+m.state;}catch{return 'other';}};
+      const W=window.WebSocket,send=W.prototype.send;W.prototype.send=function(d){add('out '+type(d));return send.call(this,d);};
+      window.WebSocket=class extends W{constructor(...a){super(...a);add('opened');this.addEventListener('message',e=>add('in '+type(e.data)));this.addEventListener('close',()=>add('closed'));}};
+      const tick=()=>{n.frames++;requestAnimationFrame(tick);};tick();});
     await p.goto(url);return p;};
   const h=await open('host',H),c=await open('client',C),both=[h,c];
   await sleep(500);await h.click('#'+mode);
@@ -24,8 +29,10 @@ const args=['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftsha
   // Software drawing is very slow, and this checks the match, not the picture.
   for(const p of both)await p.evaluate(()=>{const r=renderer.render.bind(renderer);let on=true;renderer.render=(...a)=>on&&r(...a);setTimeout(()=>on=false,300);startGame();});
   const T=Date.now(),took=()=>Math.round((Date.now()-T)/100)/10;
-  const until=async(what,f)=>{for(const [i,p] of both.entries())await p.waitForFunction(f,null,{timeout:120000,polling:100}).catch(async()=>{
-    throw Error(`${what} never happened for ${['host','client'][i]}: ${JSON.stringify(await p.evaluate(()=>localMP.stats()))}`);});};
+  const until=async(what,f)=>{for(const [i,p] of both.entries())await p.waitForFunction(f,null,{timeout:60000,polling:100}).catch(async()=>{
+    const all=await Promise.all(both.map(q=>Promise.race([sleep(20000).then(()=>'page not answering'),q.evaluate(()=>{const s=localMP.stats();
+      return {net:__net,connected:s.connected,state:s.state,tick:s.hostTick,seen:s.snapshotTick,started:G.started,running:G.running,paused:G.paused,frameP95:s.frameP95Ms,text:document.body.innerText.match(/NATIVE MOQ[^\n]*|LOCAL MOQ[^\n]*/)?.[0]};})])));
+    throw Error(`${what} never happened for ${['host','client'][i]}: ${JSON.stringify(all)} errors ${JSON.stringify(errs)}`);});};
   await until('connecting',()=>localMP.stats().connected&&(localMP.stats().role==='host'||localMP.stats().snapshotTick>0));const linked=took();
   for(const p of both)await p.evaluate(()=>document.getElementById('mpReady').click());
   await until('the countdown',()=>localMP.stats().state==='playing'||localMP.isPlaying());const playing=took();
