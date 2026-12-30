@@ -5404,7 +5404,7 @@ function killEnemy(e, head, dir){
   e.tag.sprite.visible = false;
   rebuildHitMeshes();
   G.kills++;
-  if (head) G.headshots++;
+  if (head && !localMP) G.headshots++;   // multiplayer credits the shooter, see countHit
   killFeed(e.name, head);
   SFX.killChime();
   SFX.enemyDeath(clamp((e.obj.position.x-camera.position.x)/14,-1,1),
@@ -6839,6 +6839,7 @@ const localMP = (() => {
   let snap=null;
   let shown=null;                          // the other player as last drawn, and the host tick that was
   const markedHits=new Set();              // shots already marked on screen as hits
+  const countedHits=new Set();             // shots already counted towards accuracy
   const tickView=new window.IronholdWorkerHost.TickView();
   let workerLink=null,workerTick=null,workerDropped=0,hostView=null;
   let fireSeq=0,inputSeq=0,connected=false,ready=false,localReady=false,reloadRequest=false;
@@ -7008,7 +7009,7 @@ const localMP = (() => {
       if(!e||e.dead)return false;
       damageEnemy(e,pellet.damage,pellet.part==='head',new THREE.Vector3(aim.x,aim.y,aim.z),
         new THREE.Vector3(pellet.end.x,pellet.end.y,pellet.end.z));
-      return true;
+      return {killed:e.dead};
     },
     world:core=>({kills:G.kills,
       ai:enemies.map(e=>({x:e.obj.position.x,y:e.obj.position.y,z:e.obj.position.z,
@@ -7021,7 +7022,13 @@ const localMP = (() => {
     markedHits.add(seq);if(markedHits.size>64)markedHits.delete(markedHits.values().next().value);
     SFX.hitBeep(part==='head');showHitmark(false);
   }
-  const hostHit=({part,seq})=>markHit(part,seq);
+  /** Score this player's own shots, once the host has confirmed them. Pellets of one
+      shot are one hit, and as in single player only a killing headshot counts. */
+  function countHit({part,seq,killed}){
+    if(!countedHits.has(seq)){countedHits.add(seq);G.hits++;}
+    if(killed&&part==='head')G.headshots++;
+  }
+  const hostHit=m=>{markHit(m.part,m.seq);countHit(m);};
   function hostHurt(){G.dmgFlash=Math.min(.7,G.dmgFlash+.3);updateVitalsUI();}
   function hostFinished(win){if(!ended){ended=true;endGame(win);}}
   /** Bring the host's screen up to the latest tick. */
@@ -7198,7 +7205,7 @@ const localMP = (() => {
       }
       if(m.type==='snapshot')applySnapshot(m.snapshot);
       if(m.type==='hit-confirmed'&&m.shooter==='p2'&&m.seq>0){
-        markHit(m.part,m.seq);
+        markHit(m.part,m.seq);countHit(m);
       }
       if(m.type==='ping'&&Number.isSafeInteger(m.nonce))send('pong',{nonce:m.nonce});
       if(m.type==='pong'&&Number.isSafeInteger(m.nonce)&&m.nonce===pingSeq){
@@ -7232,7 +7239,7 @@ const localMP = (() => {
     ready=true;localReady=false;reloadRequest=false;ended=false;enteredMatch=false;fireSeq=0;lastSnapshotTick=-1;previousLifeId=-1;
     snap=null;lastSnapshotArrival=0;lastLifeNotice='';lastInputAck=-1;unackedInputs=[];
     readyAcked=false;readyRevision=0;hostTickOffset=0;jumpPressCounter=0;reloadPressCounter=0;
-    if(isClient)link.clear();outbox.clear();localView.clear();remoteTimeline.restart();shown=null;markedHits.clear();aiTimelines.forEach(t=>t.clear());
+    if(isClient)link.clear();outbox.clear();localView.clear();remoteTimeline.restart();shown=null;markedHits.clear();countedHits.clear();aiTimelines.forEach(t=>t.clear());
     correctionCount=0;document.getElementById('mpLife').classList.remove('on');
     if(isHost){connected=false;
       matchId=(typeof crypto!=='undefined'&&crypto.randomUUID)?crypto.randomUUID():String(performance.now());

@@ -51,3 +51,10 @@ test('sharpness comes back after a heavy moment, also with vsync',()=>{
 test('a steady load is not disturbed by many attempts to sharpen',()=>{
   const r=resolution({hz:60,cost:s=>4+14.5*s*s,secs:300});assert.equal(r.typical,.88);assert.ok(r.changes<=9,`${r.changes}`);
 });
+test('the end screen counts confirmed hits once a shot, and headshots that killed',()=>{
+  const code=html.match(/  function countHit\([\s\S]*?\n  \}\n/)[0];
+  const G={hits:0,headshots:0},count=new Function('G','countedHits',code+'return countHit;')(G,new Set());
+  for(let pellet=0;pellet<9;pellet++)count({seq:1,part:'body',killed:pellet===8}); // a shotgun blast
+  count({seq:2,part:'head',killed:false});count({seq:3,part:'head',killed:true});
+  assert.deepEqual(G,{hits:3,headshots:1});
+});

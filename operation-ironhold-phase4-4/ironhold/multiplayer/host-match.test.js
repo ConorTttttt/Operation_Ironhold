@@ -112,3 +112,11 @@ test('a page that predicts the host player has every command played once and ans
   assert.equal(m.core.lastConsumedSeq.p1,seq);
   assert.ok(Math.hypot(m.core.players.p1.x-alone.players.p1.x,m.core.players.p1.z-alone.players.p1.z)<1e-9);
 });
+test('the shooter is told which hit killed, whoever fired it',()=>{
+  const seen=[],{m,sent}=playing({hooks:{hit:e=>seen.push(e)}}),{p1,p2}=m.core.players;
+  m.fire({seq:1,aim:at(eye(p1),chest(p2)),weapon:'rifle'});m.tick(cmd());
+  p1.hp=p2.hp=1;p1.armor=p2.armor=0;
+  m.receive({type:'shot',matchId:'m1',seq:1,weapon:'rifle',aim:at(eye(p2),chest(p1))},0);m.tick(cmd());
+  assert.deepEqual(seen,[{part:'body',seq:1,killed:false}]);
+  assert.deepEqual(sent.filter(s=>s.type==='hit-confirmed').map(s=>[s.shooter,s.killed]),[['p1',false],['p2',true]]);
+});

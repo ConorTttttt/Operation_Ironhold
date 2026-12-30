@@ -165,14 +165,16 @@
         p.mag=shot.remainingMag;p.inventory[p.weapon].mag=p.mag;
         for(const pellet of shot.pellets){
           if(pellet.status!=='hit')continue;
-          const target=pellet.targetId;let hit=false;
+          const target=pellet.targetId;let hit=false,killed=false;
           if(mode==='pvp'&&IDS.includes(target)){
-            hit=core.damage(target,pellet.damage,id);
+            hit=core.damage(target,pellet.damage,id);killed=hit&&!core.players[target].alive;
             if(hit&&target==='p1')hooks.hurt?.();
-          }else if(mode==='coop'&&target.startsWith('ai-'))hit=!!hooks.hitActor?.(target,pellet,aim);
+          }else if(mode==='coop'&&target.startsWith('ai-')){
+            const result=hooks.hitActor?.(target,pellet,aim);hit=!!result;killed=!!result?.killed;
+          }
           if(!hit)continue;
-          this.send('hit-confirmed',{seq:req.seq,shooter:id,part:pellet.part,target});
-          if(id==='p1')hooks.hit?.({part:pellet.part,seq:req.seq});
+          this.send('hit-confirmed',{seq:req.seq,shooter:id,part:pellet.part,target,killed});
+          if(id==='p1')hooks.hit?.({part:pellet.part,seq:req.seq,killed});
         }
       }
     }
