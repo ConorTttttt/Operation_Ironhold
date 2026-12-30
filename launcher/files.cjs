@@ -16,6 +16,11 @@ function sourceFiles(root){
   add(`${GAME}/multiplayer`,code,'game/multiplayer');
   add(`${GAME}/network`,code,'game/network');
   add(`${GAME}/network/moq`,code,'game/network/moq');
+  add(`${GAME}/vendor`,code,'game/vendor');
+  // Models and pictures, in whatever folders they are kept.
+  const assets=dir=>{for(const e of fs.readdirSync(path.join(root,GAME,dir),{withFileTypes:true}).sort((a,b)=>a.name<b.name?-1:1)){
+    const at=`${dir}/${e.name}`;if(e.isDirectory())assets(at);else out.push({path:'game/'+at,from:path.join(root,GAME,at)});}};
+  assets('assets');
   add('launcher',f=>['app.cjs','pairing.cjs','files.cjs','page.html'].includes(f),'launcher');
   return out;
 }

@@ -13,6 +13,7 @@ html = html.replace(CDN, './three.min.js');
 const hooks = fs.readFileSync('tools/wavedash-hooks.js', 'utf8');
 html = html.replace(/<\/body>\s*<\/html>\s*$/, `<script>\n${hooks}</script>\n</body>\n</html>\n`);
 fs.writeFileSync(`${out}/index.html`, html);
+for (const dir of ['vendor', 'assets']) fs.cpSync(dir, `${out}/${dir}`, { recursive: true });
 
 const res = await fetch(CDN);
 if (!res.ok) throw new Error(`three.js download failed: ${res.status}`);

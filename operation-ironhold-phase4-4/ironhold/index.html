@@ -454,6 +454,7 @@
 <div id="err"></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="vendor/GLTFLoader.js"></script>
 <!-- Hit registration and opt-in local two-player proof (Phase 3). -->
 <script src="multiplayer/hit-authority.js"></script>
 <script src="multiplayer/weapon-accuracy.js"></script>
@@ -841,6 +842,15 @@ if (isGL2){
   };
 }
 const MAXANISO = renderer.capabilities.getMaxAnisotropy();
+
+/* Models load while the page starts. The first frame waits for them, so their
+   shaders are built along with everything else, but never more than ten seconds.
+   If one can't be loaded the game carries on with what it would have replaced. */
+const modelLoads = [];
+function loadModel(path, use){
+  modelLoads.push(new Promise((ok, no) => new THREE.GLTFLoader().load(path, ok, undefined, no))
+    .then(use).catch(e => console.warn('Model not used: '+path, e)));
+}
 
 /* a shade under the painted horizon haze: geometry still dissolves into the
    sky, but ground haze sits darker than air haze the way it does outdoors,
@@ -7684,6 +7694,7 @@ function frame(now){
 
 /* Drawing something for the first time makes the browser build its shader and send
    its textures, which can stall a frame mid-fight. Draw one of everything now. */
+Promise.race([Promise.all(modelLoads), new Promise(r => setTimeout(r, 10000))]).then(() => {
 {
   const seen = new Set(), was = [];
   for (const root of [scene, vmScene]) root.traverse(o => {
@@ -7711,6 +7722,7 @@ function frame(now){
   };
   requestAnimationFrame(wait);
 }
+});
 </script>
 </body>
 </html>
