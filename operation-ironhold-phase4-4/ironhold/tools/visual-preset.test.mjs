@@ -21,7 +21,7 @@ function fixture(saved = null) {
     if(sel==='[data-visual-panel]') return panels;
     throw new Error('unexpected DOM query '+sel);
   }};
-  const material = () => ({bumpMap:null,bumpScale:0,needsUpdate:false});
+  const material = () => ({normalMap:null,needsUpdate:false});
   const MAT={floor:material(),concrete:material(),container:material()};
   const cloned=material();
   const uniforms=Object.fromEntries(['bloom','vig','ab','grade','exposure','contrast','grainAmount'].map(k=>[k,{value:0}]));
@@ -31,8 +31,7 @@ function fixture(saved = null) {
   const storage = new Map(saved?[['ironhold.visual.v1',saved]]:[]);
   const state={document:doc,compMat:{uniforms},dustField:{points:{visible:false}},
     sunShafts, sun:{shadow}, renderer:{shadowMap:{needsUpdate:false}}, MAT,
-    microConcreteFloor:{id:'floor'}, microConcreteProps:{id:'props'}, microContainer:{id:'container'},
-    hybridContainerMaterials:[cloned],localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)}};
+    relief:[[MAT.floor,{id:'floor'}],[MAT.concrete,{id:'props'}],[MAT.container,{id:'container'}],[cloned,{id:'container'}]],localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)}};
   const context={...state};
   runInNewContext(segment,context);
   return {buttons,panels,labels,uniforms,shadow,storage,context,state,cloned};
@@ -47,8 +46,8 @@ test('default hybrid enables modest atmosphere and microrelief',()=>{
   const f=fixture();
   assert.equal(f.labels[0].textContent,'HYBRID');
   assert.equal(f.uniforms.bloom.value,0.49);
-  assert.equal(f.state.MAT.floor.bumpMap.id,'floor');
-  assert.equal(f.cloned.bumpMap.id,'container');
+  assert.equal(f.state.MAT.floor.normalMap.id,'floor');
+  assert.equal(f.cloned.normalMap.id,'container');
   assert.equal(f.state.dustField.points.visible,true);
   assert.equal(f.buttons[1].attributes['aria-pressed'],'true');
   assert.equal(f.buttons[4].attributes['aria-pressed'],'true');
@@ -62,7 +61,7 @@ test('competitive reduces post effects and atlas costs without touching simulati
   assert.equal(f.state.dustField.points.visible,false);
   assert.equal(f.state.sunShafts[0].visible,false);
   assert.equal(f.shadow.mapSize.x,1024);
-  assert.equal(f.cloned.bumpMap,null);
+  assert.equal(f.cloned.normalMap,null);
   assert.equal(f.storage.get('ironhold.visual.v1'),'competitive');
   assert.equal(f.labels[1].textContent,'COMPETITIVE');
 });
@@ -73,8 +72,8 @@ test('cinematic can restore relief, shafts, dust and high shadow resolution',()=
   assert.equal(f.state.sunShafts[0].visible,true);
   assert.equal(f.state.sunShafts[0].material.uniforms.opacity.value,0.92);
   assert.equal(f.shadow.mapSize.x,2048);
-  assert.equal(f.state.MAT.container.bumpMap.id,'container');
-  assert.equal(f.cloned.bumpMap.id,'container');
+  assert.equal(f.state.MAT.container.normalMap.id,'container');
+  assert.equal(f.cloned.normalMap.id,'container');
   assert.equal(f.storage.get('ironhold.visual.v1'),'cinematic');
 });
 test('unrecognized stored mode fails back to hybrid',()=>{
@@ -89,4 +88,12 @@ test('all profiles preserve game-critical fog, collision and source functions',(
   assert.match(html,/function startGame\(/);
   assert.ok(!segment.includes('scene.fog.density='));
   assert.ok(!segment.includes('worldSolid.splice'));
+});
+test('every picture and model the yard asks for is in the repository',()=>{
+  const at=f=>readFileSync(new URL('../assets/'+f, import.meta.url)).length;
+  const list=html.match(/for \(const \[tex, name\] of (\[\[[\s\S]*?\]\])\)/)[1], names=[...list.matchAll(/\['\w+','(\w+)'\]/g)].map(m=>m[1]);
+  const bumps=[...html.match(/for \(const name of (\[.*?\])\)\s*relief\.push/)[1].matchAll(/'(\w+)'/g)].map(m=>m[1]+'_n');
+  assert.equal(names.length,8); assert.equal(bumps.length,5);
+  for(const n of [...names,...bumps]) assert.ok(at(`textures/${n}.jpg`)>1000,n);
+  assert.ok(at('props/containers.glb')>1000);
 });

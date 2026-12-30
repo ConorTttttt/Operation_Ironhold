@@ -1485,8 +1485,26 @@ function makeFlashTex(){
   const t=new THREE.CanvasTexture(c); t.encoding=THREE.sRGBEncoding; return t;
 }
 
+/* The painted textures above are what you see if the pictures can't be loaded,
+   for instance when this file is opened on its own. */
+function loadPicture(tex, name){
+  modelLoads.push(new Promise((ok, no) => new THREE.ImageLoader().load('assets/textures/'+name+'.jpg', ok, undefined, no))
+    .then(img => { tex.image = img; tex.needsUpdate = true; })
+    .catch(() => console.warn('Picture not used: '+name)));
+  return tex;
+}
+/* a single flat colour until its picture arrives */
+function plainTex(color, srgb){
+  const [c,x]=cvs(1); x.fillStyle=color; x.fillRect(0,0,1,1);
+  return finishTex(c,null,srgb);
+}
+
 const TEX = {
   concrete : makeConcrete(),
+  cast     : makeConcrete(),
+  wood     : plainTex('#c8c2b8'),
+  paint    : plainTex('#d6d3ce'),
+  yard     : plainTex('#fa0000', false),
   container: makeContainerTex(),
   barrel   : makeBarrelTex(),
   crate    : makeCrateTex(),
@@ -1496,6 +1514,11 @@ const TEX = {
   glow     : makeGlowTex(),
   flash    : makeFlashTex()
 };
+TEX.concrete.repeat.set(9,9);        // the picture is four 4.2 m bays
+TEX.cast.repeat.set(1,1);
+for (const [tex, name] of [['concrete','floor'],['cast','concrete'],['wall','wall'],['crate','crate'],
+                           ['barrel','barrel'],['wood','wood'],['paint','paint'],['yard','yard']])
+  loadPicture(TEX[tex], name);
 
 /* =========================================================================
    4. LIGHTING + SKY
@@ -1800,14 +1823,9 @@ const mapRects   = [];   // minimap footprint {x,z,w,d,c}
 const CLUTTER_MAP = '#3f464d';
 const extraShadows = []; // {x,z,hw,hd,s} for props with no collider of their own
 
-/* the floor uses a heavily tiled instance; boxes get a 1:1 copy driven by uvScale */
-const TEX_CONCRETE_1 = TEX.concrete.clone();
-TEX_CONCRETE_1.repeat.set(1,1);
-TEX_CONCRETE_1.needsUpdate = true;
-
 const MAT = {
   floor    : new THREE.MeshStandardMaterial({ map:TEX.concrete, roughness:.96, metalness:.02 }),
-  concrete : new THREE.MeshStandardMaterial({ map:TEX_CONCRETE_1, roughness:.95, metalness:.02 }),
+  concrete : new THREE.MeshStandardMaterial({ map:TEX.cast, roughness:.95, metalness:.02 }),
   wall     : new THREE.MeshStandardMaterial({ map:TEX.wall, roughness:.94, metalness:.03 }),
   /* there is no environment map, so a metal has nothing to reflect and any
      face turned away from the sun collapses to black. everything here stays
@@ -1815,9 +1833,9 @@ const MAT = {
   container: new THREE.MeshStandardMaterial({ map:TEX.container, roughness:.62, metalness:.10 }),
   crate    : new THREE.MeshStandardMaterial({ map:TEX.crate, roughness:.92, metalness:.02 }),
   barrel   : new THREE.MeshStandardMaterial({ map:TEX.barrel, roughness:.56, metalness:.12 }),
-  metal    : new THREE.MeshStandardMaterial({ color:0x8d949b, roughness:.48, metalness:.16 }),
-  darkMetal: new THREE.MeshStandardMaterial({ color:0x4a5158, roughness:.58, metalness:.14 }),
-  rust     : new THREE.MeshStandardMaterial({ color:0x7d4c2e, roughness:.9, metalness:.06 }),
+  metal    : new THREE.MeshStandardMaterial({ map:TEX.paint, color:0x9da4ab, roughness:.48, metalness:.16 }),
+  darkMetal: new THREE.MeshStandardMaterial({ map:TEX.paint, color:0x545c63, roughness:.58, metalness:.14 }),
+  rust     : new THREE.MeshStandardMaterial({ map:TEX.paint, color:0x8a5a3c, roughness:.9, metalness:.06 }),
   /* soot and rubber are genuinely dark, but at these light levels a true
      albedo reads as a hole punched in the frame — lift both off the floor */
   charred  : new THREE.MeshStandardMaterial({ color:0x44403b, roughness:.94, metalness:.05 }),
@@ -1831,28 +1849,29 @@ const MAT = {
                                               color:0x71777d })
 };
 linearizeMats(MAT);
+/* Only the wire's outline comes from the picture. Its colour can't: a canvas forgets
+   the colour of see-through dots, which turned the far fence purple. */
+MAT.fence.onBeforeCompile = sh => {
+  sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>',
+    'diffuseColor = vec4(diffuseColor.rgb*0.31, diffuseColor.a*texture2D(map, vUv).a);');
+};
 
-/* Hybrid V1 — two small texture-space height maps. Lighting-only relief:
-   underlying worldSolid, collision, raycasts and physics remain unchanged.
-   These maps are intentionally not normal/colour maps (they stay linear). */
-function makeMicroBump(ribbed, rep){
-  const S=256, [c,x]=cvs(S), image=x.createImageData(S,S);
-  for (let y=0;y<S;y++) for (let col=0;col<S;col++){
-    const i=(y*S+col)*4;
-    const noise=(Math.random()-0.5)*38;
-    const ribs=ribbed ? Math.sin(col*Math.PI*2/26)*43 : 0;
-    const v=clamp(130+noise+ribs,0,255);
-    image.data[i]=image.data[i+1]=image.data[i+2]=v;
-    image.data[i+3]=255;
-  }
-  x.putImageData(image,0,0);
-  return finishTex(c,rep,false);
+/* Surface relief for the lighting only: collision, raycasts and physics don't
+   see it. The visual presets switch these on and off together. */
+const relief = [];                   // [material, normal map]
+for (const name of ['floor','concrete','wall','crate','barrel'])
+  relief.push([MAT[name], loadPicture(plainTex('#8080ff',false), name+'_n')]);
+/* Viewed at a slant, up to 16 samples go into each dot. Colour is worth that; these aren't. */
+for (const t of [TEX.yard, ...relief.map(r => r[1])]) t.anisotropy = 1;
+relief[0][1].repeat.set(9,9);
+
+/* How many metres of wall one copy of a picture covers. Boxes take their texture
+   scale from their real size, so bricks are the same size on every wall. */
+const TILE_METRES = new Map([[MAT.wall,3.6],[MAT.concrete,2.4],[MAT.darkMetal,2],[MAT.metal,2],[MAT.rust,2]]);
+function metreUVs(geo, w, h, d, metres){
+  const uv = geo.attributes.uv;      // a box's faces come in pairs: x, y, then z
+  for (let i=0;i<24;i++) uv.setXY(i, uv.getX(i)*(i<8?d:w)/metres, uv.getY(i)*(i>7&&i<16?d:h)/metres);
 }
-const microConcreteFloor=makeMicroBump(false,[18,18]);
-const microConcreteProps=microConcreteFloor.clone();
-microConcreteProps.repeat.set(1,1); microConcreteProps.needsUpdate=true;
-const microContainer=makeMicroBump(true,[1,1]);
-const hybridContainerMaterials=[]; // instanced palette clones need the same relief toggles
 
 function addCollider(x,y,z,w,h,d){
   colliders.push({ minX:x-w/2, maxX:x+w/2, minY:y, maxY:y+h, minZ:z-d/2, maxZ:z+d/2 });
@@ -1864,6 +1883,10 @@ function addCollider(x,y,z,w,h,d){
  * keeps this to a handful of draw calls.
  */
 function instancedByColor(geo, baseMat, entries){
+  if (baseMat===MAT.barrel){         // the side uses the picture's top half, the lids a quarter
+    const uv = geo.attributes.uv;
+    for (let i=0;i<uv.count;i++) uv.setXY(i, i<30?uv.getX(i):uv.getX(i)*0.5, uv.getY(i)*0.5+(i<30?0.5:0));
+  }
   const buckets = new Map();
   for (const e of entries){
     if (!buckets.has(e.color)) buckets.set(e.color, []);
@@ -1872,7 +1895,8 @@ function instancedByColor(geo, baseMat, entries){
   const dummy = new THREE.Object3D();
   for (const [color, list] of buckets){
     const mat = baseMat.clone();
-    if (baseMat===MAT.container) hybridContainerMaterials.push(mat);
+    const bumps = relief.find(r => r[0]===baseMat);
+    if (bumps) relief.push([mat, bumps[1]]);
     mat.color = sRGB(color);
     const im = new THREE.InstancedMesh(geo, mat, list.length);
     im.castShadow = im.receiveShadow = true;
@@ -1890,10 +1914,7 @@ function instancedByColor(geo, baseMat, entries){
 function box(w,h,d,x,y,z,mat,opt){
   opt = opt||{};
   const g = new THREE.BoxGeometry(w,h,d);
-  if (opt.uvScale){
-    const uv = g.attributes.uv;
-    for (let i=0;i<uv.count;i++) uv.setXY(i, uv.getX(i)*opt.uvScale[0], uv.getY(i)*opt.uvScale[1]);
-  }
+  if (TILE_METRES.has(mat)) metreUVs(g, w, h, d, TILE_METRES.get(mat));
   const m = new THREE.Mesh(g, mat);
   m.position.set(x,y+h/2,z);
   if (opt.rotY) m.rotation.y = opt.rotY;
@@ -1920,6 +1941,22 @@ function box(w,h,d,x,y,z,mat,opt){
 {
   const g = new THREE.PlaneGeometry(HALF*2+16, HALF*2+16);
   g.rotateX(-PI/2);
+  /* One picture of the whole slab goes over the repeating floor: worn tone, oil and
+     standing water. Water shows the sky at a shallow angle. The painted markings
+     are mixed in here too, so they take sun and shadow like the concrete. */
+  MAT.floor.onBeforeCompile = sh => {
+    sh.uniforms.tYard = {value:TEX.yard}; sh.uniforms.tMarks = MAT.floor.userData.marks;
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform sampler2D tYard, tMarks;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        vec4 yard = texture2D(tYard, vUv/9.0), marks = texture2D(tMarks, vUv/9.0);
+        diffuseColor.rgb = mix(diffuseColor.rgb, marks.rgb*marks.rgb, marks.a) * yard.r;`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.22, yard.g);')
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        normal = normalize(mix(normal, geometryNormal, yard.g*0.92));`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        totalEmissiveRadiance += vec3(0.42,0.44,0.46) * yard.g * (0.02 + 0.45*pow(1.0-clamp(dot(normalize(vViewPosition),normal),0.0,1.0), 4.0));`);
+  };
   const floor = new THREE.Mesh(g, MAT.floor);
   floor.receiveShadow = true;
   scene.add(floor);
@@ -1927,13 +1964,8 @@ function box(w,h,d,x,y,z,mat,opt){
 }
 
 /* -------------------------------------------------------------------------
-   Yard overlay.
-
-   The concrete texture tiles 18x18, and no amount of detail in the tile hides
-   that. One unrepeated layer painted across the whole slab does two jobs: it
-   breaks the repeat with low-frequency grime, and it carries the yard markings
-   — bay numbers, hazard hatching, walkways, tyre tracks, oil — that separate a
-   working dock from a grey plane. Costs one transparent draw call.
+   Yard markings: bay numbers, hazard hatching, walkways and tyre tracks, painted
+   once across the whole slab. The floor's own shader mixes them in.
    ------------------------------------------------------------------------- */
 {
   const SPAN = HALF*2+16, S = 2048, PPM = S/SPAN;
@@ -1942,17 +1974,6 @@ function box(w,h,d,x,y,z,mat,opt){
   const WX = wx => (wx + SPAN/2) * PPM;
   const WZ = wz => (wz + SPAN/2) * PPM;
   const M  = m  => m * PPM;
-
-  /* --- low frequency grime, the tiling breaker --- */
-  for (let i=0;i<120;i++){
-    const px=Math.random()*S, py=Math.random()*S, r=rand(60,420);
-    const g2=x.createRadialGradient(px,py,0,px,py,r);
-    const dark = Math.random()<0.72;
-    const col = dark ? '26,25,23' : '150,148,142';
-    g2.addColorStop(0,`rgba(${col},${dark?rand(0.05,0.20):rand(0.03,0.09)})`);
-    g2.addColorStop(1,`rgba(${col},0)`);
-    x.fillStyle=g2; x.beginPath(); x.arc(px,py,r,0,7); x.fill();
-  }
 
   /* --- painted markings --- */
   const paint = 'rgba(196,164,58,';       // faded yellow
@@ -2044,48 +2065,10 @@ function box(w,h,d,x,y,z,mat,opt){
     }
   }
 
-  /* --- oil stains, darkest at the core --- */
-  for (let i=0;i<26;i++){
-    const px=Math.random()*S, py=Math.random()*S, r=rand(14,70);
-    const g2=x.createRadialGradient(px,py,0,px,py,r);
-    g2.addColorStop(0,`rgba(12,11,10,${rand(0.35,0.66)})`);
-    g2.addColorStop(0.45,`rgba(18,17,15,${rand(0.18,0.34)})`);
-    g2.addColorStop(1,'rgba(20,18,16,0)');
-    x.fillStyle=g2;
-    x.save(); x.translate(px,py); x.rotate(Math.random()*7); x.scale(1,rand(0.5,1.0));
-    x.beginPath(); x.arc(0,0,r,0,7); x.fill(); x.restore();
-    /* drip trail */
-    if (Math.random()<0.5){
-      x.strokeStyle=`rgba(14,13,12,${rand(0.15,0.3)})`;
-      x.lineWidth=rand(2,6); x.beginPath(); x.moveTo(px,py);
-      x.lineTo(px+rand(-60,60), py+rand(-60,60)); x.stroke();
-    }
-  }
-
-  /* --- standing water: dark, slightly blue, soft edged --- */
-  for (let i=0;i<16;i++){
-    const px=Math.random()*S, py=Math.random()*S, r=rand(30,120);
-    const g2=x.createRadialGradient(px,py,r*0.3,px,py,r);
-    g2.addColorStop(0,`rgba(30,38,46,${rand(0.22,0.40)})`);
-    g2.addColorStop(0.8,`rgba(34,42,50,${rand(0.10,0.20)})`);
-    g2.addColorStop(1,'rgba(34,42,50,0)');
-    x.fillStyle=g2;
-    x.save(); x.translate(px,py); x.rotate(Math.random()*7); x.scale(rand(0.7,1.5),rand(0.5,1.0));
-    x.beginPath(); x.arc(0,0,r,0,7); x.fill(); x.restore();
-  }
-
   const tex = new THREE.CanvasTexture(c);
-  tex.anisotropy = MAXANISO;
+  tex.anisotropy = Math.min(4, MAXANISO);
   tex.encoding = THREE.sRGBEncoding;
-  const og = new THREE.PlaneGeometry(SPAN, SPAN);
-  og.rotateX(-PI/2);
-  const overlay = new THREE.Mesh(og, new THREE.MeshBasicMaterial({
-    map:tex, transparent:true, depthWrite:false,
-    polygonOffset:true, polygonOffsetFactor:-1, polygonOffsetUnits:-1
-  }));
-  overlay.position.y = 0.008;
-  overlay.renderOrder = 0;
-  scene.add(overlay);
+  MAT.floor.userData.marks = {value:tex};
 }
 
 /* ---- perimeter: solid collision + chain link visuals ---- */
@@ -2189,19 +2172,19 @@ function box(w,h,d,x,y,z,mat,opt){
   const DECK = 4.42;
 
   /* west + north solid walls */
-  box(0.6, 9.5, D+0.6, X0, 0, cz, MAT.wall, {uvScale:[5.2,2.4], map:'#3b4147'});
-  box(W+0.6, 9.5, 0.6, cx, 0, Z0, MAT.wall, {uvScale:[3.7,2.4], map:'#3b4147'});
+  box(0.6, 9.5, D+0.6, X0, 0, cz, MAT.wall, {map:'#3b4147'});
+  box(W+0.6, 9.5, 0.6, cx, 0, Z0, MAT.wall, {map:'#3b4147'});
   /* partial south wall (leaves the ramp landing open) */
-  box(6.2, 9.5, 0.6, X0+3.4, 0, Z1, MAT.wall, {uvScale:[1.6,2.4], map:'#3b4147'});
+  box(6.2, 9.5, 0.6, X0+3.4, 0, Z1, MAT.wall, {map:'#3b4147'});
 
   /* ground floor pillars along the open east face */
   for (let z=Z0+2.4; z<=Z1-1.4; z+=4.4)
-    box(0.7,4.0,0.7, X1-0.5, 0, z, MAT.concrete, {uvScale:[.2,1], map:'#3b4147'});
-  box(0.7,4.0,0.7, X0+3.5, 0, Z1-0.6, MAT.concrete, {uvScale:[.2,1]});
+    box(0.7,4.0,0.7, X1-0.5, 0, z, MAT.concrete, {map:'#3b4147'});
+  box(0.7,4.0,0.7, X0+3.5, 0, Z1-0.6, MAT.concrete);
 
   /* second floor slab — walkable on top, ceiling underneath, NOT a wall */
   box(W, 0.42, D, cx, 4.0, cz, MAT.concrete,
-      {uvScale:[3.5,5.0], collide:false, ground:true, ceiling:true, map:'#4a525a'});
+      {collide:false, ground:true, ceiling:true, map:'#4a525a'});
 
   /* railings — south edge is split to leave the ramp landing open */
   box(7.5, 1.05, 0.24, -25.25, DECK, Z1-0.15, MAT.darkMetal);
@@ -2213,10 +2196,10 @@ function box(w,h,d,x,y,z,mat,opt){
   box(0.5, 0.95, 2.4, X1-4.6, DECK, Z0+7.4, MAT.rust);
 
   /* upper walls + roof over half the deck */
-  box(0.6, 5.0, D+0.6, X0, DECK, cz, MAT.wall, {uvScale:[5.2,1.25]});
-  box(W+0.6, 5.0, 0.6, cx, DECK, Z0, MAT.wall, {uvScale:[3.7,1.25]});
-  for (let z=Z0+2; z<=Z1-2; z+=4.2) box(0.5,3.4,0.5, X0+7.2, DECK, z, MAT.concrete, {uvScale:[.15,.85]});
-  box(8.0, 0.4, D+0.4, X0+3.9, 7.82, cz, MAT.concrete, {uvScale:[2,5.1], collide:false, ground:true});
+  box(0.6, 5.0, D+0.6, X0, DECK, cz, MAT.wall);
+  box(W+0.6, 5.0, 0.6, cx, DECK, Z0, MAT.wall);
+  for (let z=Z0+2; z<=Z1-2; z+=4.2) box(0.5,3.4,0.5, X0+7.2, DECK, z, MAT.concrete);
+  box(8.0, 0.4, D+0.4, X0+3.9, 7.82, cz, MAT.concrete, {collide:false, ground:true});
 
   /* window slits punched in the upper west wall for silhouette interest */
   for (let z=Z0+3; z<Z1-1; z+=4.0)
@@ -2232,7 +2215,7 @@ function box(w,h,d,x,y,z,mat,opt){
   rg.computeVertexNormals();
   {                                                  // extrude UVs are world units
     const uv = rg.attributes.uv;
-    for (let i=0;i<uv.count;i++) uv.setXY(i, uv.getX(i)*0.25, uv.getY(i)*0.25);
+    for (let i=0;i<uv.count;i++) uv.setXY(i, uv.getX(i)/2.4, uv.getY(i)/2.4);
   }
   const RX = -21.2, RZ = 15.2;                       // overlaps the slab edge by 0.3
   const ramp = new THREE.Mesh(rg, MAT.concrete);
@@ -2394,34 +2377,39 @@ function box(w,h,d,x,y,z,mat,opt){
 }
 
 /* ---- shipping containers ---- */
-/* pulled toward grey: a full-saturation container yard looks like a toy box */
-/* these tint a mid-grey corrugation map, so the sRGB value here lands roughly
-   40% darker on screen — read them as paint chips, not final pixels */
-const CONTAINER_COLORS = [0xa85748, 0x53718c, 0x707f56, 0xab8a3f, 0x8b9096, 0x7e5243, 0x4f6f69];
+let sortContainers = () => {};      // picks each container's level of detail
+/* 20 ft boxes. Everything the game checks (walking, bullets, sight lines, shadows)
+   uses plain boxes the size of the model, so it never waits for the model, and both
+   players and the host's worker always agree. The boxes are what you see too if the
+   model can't be loaded. */
+const CONTAINER_COLORS = [0xa85748, 0x707f56, 0x53718c];     // red, green, blue
 {
-  const CW=2.7, CH=2.85, CL=9.0;                    // width(X) height(Y) length(Z)
-  const geo = new THREE.BoxGeometry(CW,CH,CL);
+  const CW=2.7, CH=2.85, CL=6.28;                   // width(X) height(Y) length(Z)
+  const geo = new THREE.BoxGeometry(CW-0.05,CH-0.02,CL-0.10);  // the panels sit inside the frame
   {
     const uv = geo.attributes.uv;                   // stretch corrugation along length
-    for (let i=0;i<uv.count;i++) uv.setXY(i, uv.getX(i)*2.4, uv.getY(i)*1.0);
+    for (let i=0;i<uv.count;i++) uv.setXY(i, uv.getX(i)*1.7, uv.getY(i)*1.0);
   }
+  const RED=0, GREEN=1, BLUE=2, STEP=6.853;         // the gaps are too narrow to walk through
+  const row = i => -20.36 + i*STEP;
+  /* x, y, z, turns of 90 degrees (doors face +z at 0), colour */
   const list = [
     /* east corridor — two rows running north/south */
-    [12.6,0,-19],[12.6,0,-9.4],[12.6,0,0.2],[12.6,0,9.8],[12.6,0,19.4],
-    [19.4,0,-19],[19.4,0,-9.4],[19.4,0,0.2],[19.4,0,9.8],[19.4,0,19.4],
+    ...[RED,BLUE,GREEN,RED,GREEN,BLUE,RED].map((c,i)=>[12.6,0,row(i),i%3?0:2,c]),
+    ...[GREEN,RED,BLUE,GREEN,BLUE,RED,BLUE].map((c,i)=>[19.4,0,row(i),i%3?2:0,c]),
     /* stacked second layer to break sightlines down the corridor */
-    [19.4,CH,-9.4],[19.4,CH,9.8],[12.6,CH,0.2],
+    [19.4,CH,row(1),0,BLUE],[19.4,CH,row(2),0,RED],[19.4,CH,row(4),2,GREEN],[19.4,CH,row(5),2,GREEN],[12.6,CH,row(3),0,BLUE],
     /* scattered cover elsewhere */
-    [-4.5,0,-21.5],[2.0,0,-25.0],[-11.0,0,-4.0],[26.0,0,-3.0],[26.0,0,6.5],
-    [4.5,0,17.0],[-8.5,0,22.0],[24.5,0,22.5]
+    [-4.5,0,-21.5,0,GREEN],[2.0,0,-25.0,1,RED],[-11.0,0,-4.0,2,BLUE],[26.0,0,-3.0,3,GREEN],[26.0,0,6.5,0,RED],
+    [4.5,0,17.0,3,BLUE],[-8.5,0,22.0,0,RED],[24.5,0,22.5,1,GREEN]
   ];
-  const entries = list.map((p,i)=>{
-    const rotY = (i>=13) ? (i%2===0 ? PI/2 : 0) : 0;
-    const w = rotY===0 ? CW : CL, l = rotY===0 ? CL : CW;
-    addCollider(p[0], p[1], p[2], w, CH, l);
-    mapRects.push({x:p[0], z:p[2], w, d:l, c:'#5a6068'});
-    return { x:p[0], y:p[1]+CH/2, z:p[2], rotY, color:CONTAINER_COLORS[i%CONTAINER_COLORS.length] };
+  const entries = list.map(([x,y,z,turn,c])=>{
+    const w = turn%2 ? CL : CW, l = turn%2 ? CW : CL;
+    addCollider(x, y, z, w, CH, l);
+    mapRects.push({x, z, w, d:l, c:'#5a6068'});
+    return { x, y:y+CH/2, z, rotY:turn*PI/2, color:CONTAINER_COLORS[c], c };
   });
+  const firstBox = scene.children.length;
   instancedByColor(geo, MAT.container, entries);
 
   /* ---- unique markings, one decal per long face ----
@@ -2473,7 +2461,7 @@ const CONTAINER_COLORS = [0xa85748, 0x53718c, 0x707f56, 0xab8a3f, 0x8b9096, 0x7e
 
     /* real owner-code blocks are ~2.4m wide with 0.3m glyphs, sat high and
        toward one end — anything larger reads as a billboard */
-    const DW=2.7, DH=1.35;
+    const DW=2.2, DH=1.1;
     const parts=[];
     const order = entries.map((_,i)=>i);
     for (let i=order.length-1;i>0;i--){ const j=randI(0,i); const t=order[i]; order[i]=order[j]; order[j]=t; }
@@ -2486,7 +2474,7 @@ const CONTAINER_COLORS = [0xa85748, 0x53718c, 0x707f56, 0xab8a3f, 0x8b9096, 0x7e
         for (let k=0;k<uv.count;k++) uv.setXY(k, u0 + uv.getX(k)/COLS, v0 + uv.getY(k)/ROWS);
         const mtx = new THREE.Matrix4();
         const rot = new THREE.Matrix4().makeRotationY(e.rotY + s*PI/2);
-        const local = new THREE.Vector3(s*(CW/2+0.012), 0.60, s*-2.55);
+        const local = new THREE.Vector3(s*(CW/2+0.012), 0.70, s*-1.75);
         local.applyAxisAngle(new THREE.Vector3(0,1,0), e.rotY);
         mtx.multiplyMatrices(new THREE.Matrix4().makeTranslation(e.x+local.x, e.y+local.y, e.z+local.z), rot);
         q.applyMatrix4(mtx);
@@ -2500,16 +2488,66 @@ const CONTAINER_COLORS = [0xa85748, 0x53718c, 0x707f56, 0xab8a3f, 0x8b9096, 0x7e
     dec.castShadow=false; dec.receiveShadow=true;
     scene.add(dec);
   }
+
+  /* The real model. Each colour is one draw for the boxes near you, in full detail,
+     and one for the rest. */
+  const plain = scene.children.slice(firstBox);
+  loadModel('assets/props/containers.glb', ({scene:model}) => {
+    const inst = new THREE.Object3D(), sets = [];
+    ['red','green','blue'].forEach((name,c)=>{
+      const mine = entries.filter(e=>e.c===c);
+      const [near, far] = ['near','far'].map(detail=>{
+        const part = model.getObjectByName(name+'_'+detail);
+        part.geometry.center();                     // so a turned box stays on its collider
+        const m = new THREE.InstancedMesh(part.geometry, part.material, mine.length);
+        m.receiveShadow = true; m.frustumCulled = false;
+        m.renderOrder = -1;                         // big and near: hides much of the rest
+        scene.add(m);
+        return m;
+      });
+      near.material.map.anisotropy = MAXANISO;
+      relief.push([near.material, near.material.normalMap]);
+      const size = near.geometry.boundingBox.getSize(new THREE.Vector3());
+      const at = mine.map(e=>{
+        inst.position.set(e.x, e.y, e.z); inst.rotation.y = e.rotY;
+        inst.scale.set(CW/size.x, CH/size.y, CL/size.z); inst.updateMatrix();
+        return inst.matrix.clone();
+      });
+      sets.push({mine, at, near, far, was:''});
+    });
+    for (const m of plain) m.visible = false;       // still there for bullets and footing
+    /* Only boxes in view are drawn, nearest first, so the ones behind cost little. */
+    const view = new THREE.Frustum(), look = new THREE.Matrix4(), ball = new THREE.Sphere();
+    ball.radius = Math.hypot(CW,CH,CL)/2;
+    sortContainers = cam => {
+      cam.updateMatrixWorld();
+      view.setFromProjectionMatrix(look.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+      for (const s of sets){
+        const seen = [];
+        s.mine.forEach((e,i)=>{
+          ball.center.set(e.x,e.y,e.z);
+          if (view.intersectsSphere(ball)) seen.push([ball.center.distanceToSquared(cam.position), i]);
+        });
+        seen.sort((a,b)=>a[0]-b[0]);
+        const key = seen.map(([d,i])=>d < 12*12 ? i : ~i).join();
+        if (key===s.was) continue;
+        s.was = key; s.near.count = s.far.count = 0;
+        for (const [d,i] of seen){ const m = d < 12*12 ? s.near : s.far; m.setMatrixAt(m.count++, s.at[i]); }
+        s.near.instanceMatrix.needsUpdate = s.far.instanceMatrix.needsUpdate = true;
+      }
+    };
+    setVisualProfile(visualMode, false);
+  });
 }
 
 /* ---- guard shack (north-east) ---- */
 {
   const x=25.0,z=-14.0;
-  box(6.4,0.25,6.4, x,0,z, MAT.concrete,{uvScale:[2,2],collide:false,ground:true});
-  box(6.4,3.2,0.35, x,0.25,z-3.0, MAT.wall,{uvScale:[2,1],map:'#3b4147'});
-  box(0.35,3.2,6.4, x-3.0,0.25,z, MAT.wall,{uvScale:[2,1],map:'#3b4147'});
-  box(0.35,3.2,6.4, x+3.0,0.25,z, MAT.wall,{uvScale:[2,1],map:'#3b4147'});
-  box(2.0,3.2,0.35, x-2.2,0.25,z+3.0, MAT.wall,{uvScale:[.8,1],map:'#3b4147'});
+  box(6.4,0.25,6.4, x,0,z, MAT.concrete,{collide:false,ground:true});
+  box(6.4,3.2,0.35, x,0.25,z-3.0, MAT.wall,{map:'#3b4147'});
+  box(0.35,3.2,6.4, x-3.0,0.25,z, MAT.wall,{map:'#3b4147'});
+  box(0.35,3.2,6.4, x+3.0,0.25,z, MAT.wall,{map:'#3b4147'});
+  box(2.0,3.2,0.35, x-2.2,0.25,z+3.0, MAT.wall,{map:'#3b4147'});
   box(6.6,0.3,6.6, x,3.45,z, MAT.darkMetal,{collide:false,ground:true,ceiling:true});
   box(2.4,1.4,0.2, x+1.2,1.5,z+3.0, MAT.glassBroke,{collide:false,solid:false,cast:false});
 }
@@ -2517,6 +2555,7 @@ const CONTAINER_COLORS = [0xa85748, 0x53718c, 0x707f56, 0xab8a3f, 0x8b9096, 0x7e
 /* ---- concrete jersey barriers ---- */
 {
   const g = new THREE.BoxGeometry(2.5,1.05,0.55);
+  metreUVs(g, 2.5, 1.05, 0.55, TILE_METRES.get(MAT.concrete));
   const list = [
     [-2,0,-8,0],[1.2,0,-8,0],[6.5,0,4.5,PI/2],[6.5,0,7.4,PI/2],
     [-16,0,18,0],[-13,0,18,0],[9.5,0,-15,PI/2],[9.5,0,-12.2,PI/2],
@@ -2538,9 +2577,9 @@ const CONTAINER_COLORS = [0xa85748, 0x53718c, 0x707f56, 0xab8a3f, 0x8b9096, 0x7e
 
 /* ---- long dividing wall with a breach gap ---- */
 {
-  box(0.6, 3.6, 9.0, -8.0, 0, -20.0, MAT.wall, {uvScale:[3,1.5], map:'#3b4147'});
-  box(0.6, 3.6, 6.0, -8.0, 0, -8.0,  MAT.wall, {uvScale:[2,1.5], map:'#3b4147'});
-  box(0.6, 1.1, 3.2, -8.0, 0, -14.0, MAT.concrete, {uvScale:[1,.5], map:'#3b4147'});
+  box(0.6, 3.6, 9.0, -8.0, 0, -20.0, MAT.wall, {map:'#3b4147'});
+  box(0.6, 3.6, 6.0, -8.0, 0, -8.0,  MAT.wall, {map:'#3b4147'});
+  box(0.6, 1.1, 3.2, -8.0, 0, -14.0, MAT.concrete, {map:'#3b4147'});
 }
 
 /* Props from here to the contact shadows collide and stop bullets, so both
@@ -2606,9 +2645,9 @@ if (window.IronholdMapSeed) rng = window.IronholdMapSeed.mapRandom(location.sear
   const G = new THREE.Group();
   G.position.set(0.5,0,-1.5); G.rotation.y = 0.42;
 
-  const PAINT = new THREE.MeshStandardMaterial({ color:sRGB(0x6d6a5e), roughness:.88, metalness:.10 });
-  const SOOT  = new THREE.MeshStandardMaterial({ color:sRGB(0x4b4741), roughness:.97, metalness:.03 });
-  const FRAME = new THREE.MeshStandardMaterial({ color:sRGB(0x574c42), roughness:.92, metalness:.08 });
+  const PAINT = new THREE.MeshStandardMaterial({ map:TEX.paint, color:sRGB(0x6d6a5e), roughness:.88, metalness:.10 });
+  const SOOT  = new THREE.MeshStandardMaterial({ map:TEX.paint, color:sRGB(0x4b4741), roughness:.97, metalness:.03 });
+  const FRAME = new THREE.MeshStandardMaterial({ map:TEX.paint, color:sRGB(0x574c42), roughness:.92, metalness:.08 });
   const GLASSX= new THREE.MeshStandardMaterial({ color:sRGB(0x76837f), roughness:.32, metalness:.10,
                                                  transparent:true, opacity:.30, side:THREE.DoubleSide });
 
@@ -2665,9 +2704,17 @@ if (window.IronholdMapSeed) rng = window.IronholdMapSeed.mapRandom(location.sear
 
   /* scorch ring under the cab, then scattered panel debris */
   {
-    const sg=new THREE.CircleGeometry(3.4,28); sg.rotateX(-PI/2);
+    const [sc,sx]=cvs(256);                         // ragged soot, thickest under the cab
+    for (let i=0;i<90;i++){
+      const a=rng()*7, q=rng()**0.7*84, r=rand(14,42), px=128+Math.cos(a)*q, py=128+Math.sin(a)*q;
+      const g2=sx.createRadialGradient(px,py,0,px,py,r);
+      g2.addColorStop(0,'rgba(12,10,9,0.22)'); g2.addColorStop(1,'rgba(12,10,9,0)');
+      sx.fillStyle=g2; sx.fillRect(0,0,256,256);
+    }
+    const scorch=new THREE.CanvasTexture(sc); scorch.encoding=THREE.sRGBEncoding;
+    const sg=new THREE.CircleGeometry(4.0,28); sg.rotateX(-PI/2);
     const sm=new THREE.Mesh(sg,new THREE.MeshBasicMaterial({
-      color:0x000000, transparent:true, opacity:0.30, depthWrite:false,
+      map:scorch, transparent:true, opacity:0.62, depthWrite:false,
       polygonOffset:true, polygonOffsetFactor:-4, polygonOffsetUnits:-4 }));
     sm.position.set(1.0,0.02,0); G.add(sm);
   }
@@ -2745,17 +2792,17 @@ if (window.IronholdMapSeed) rng = window.IronholdMapSeed.mapRandom(location.sear
    ------------------------------------------------------------------------- */
 {
   const MC = {
-    wood   : new THREE.MeshStandardMaterial({ color:sRGB(0x8a7250), roughness:.95, metalness:.02 }),
-    woodDk : new THREE.MeshStandardMaterial({ color:sRGB(0x5e4c33), roughness:.96, metalness:.02 }),
+    wood   : new THREE.MeshStandardMaterial({ map:TEX.wood, color:sRGB(0x8a7250), roughness:.95, metalness:.02 }),
+    woodDk : new THREE.MeshStandardMaterial({ map:TEX.wood, color:sRGB(0x5e4c33), roughness:.96, metalness:.02 }),
     rubber : new THREE.MeshStandardMaterial({ color:sRGB(0x323231), roughness:.98, metalness:.0  }),
     plastic: new THREE.MeshStandardMaterial({ color:sRGB(0xc4571f), roughness:.62, metalness:.03 }),
     card   : new THREE.MeshStandardMaterial({ color:sRGB(0x9b7a52), roughness:.97, metalness:.0  }),
-    steel  : new THREE.MeshStandardMaterial({ color:sRGB(0x767c83), roughness:.52, metalness:.18 }),
-    dark   : new THREE.MeshStandardMaterial({ color:sRGB(0x3d4247), roughness:.62, metalness:.16 }),
-    rusty  : new THREE.MeshStandardMaterial({ color:sRGB(0x6b5040), roughness:.93, metalness:.05 }),
-    yellow : new THREE.MeshStandardMaterial({ color:sRGB(0xb08a1e), roughness:.68, metalness:.10 }),
+    steel  : new THREE.MeshStandardMaterial({ map:TEX.paint, color:sRGB(0x767c83), roughness:.52, metalness:.18 }),
+    dark   : new THREE.MeshStandardMaterial({ map:TEX.paint, color:sRGB(0x3d4247), roughness:.62, metalness:.16 }),
+    rusty  : new THREE.MeshStandardMaterial({ map:TEX.paint, color:sRGB(0x6b5040), roughness:.93, metalness:.05 }),
+    yellow : new THREE.MeshStandardMaterial({ map:TEX.paint, color:sRGB(0xb08a1e), roughness:.68, metalness:.10 }),
     sack   : new THREE.MeshStandardMaterial({ color:sRGB(0x7d7358), roughness:.99, metalness:.0  }),
-    green  : new THREE.MeshStandardMaterial({ color:sRGB(0x4d5f45), roughness:.72, metalness:.08 })
+    green  : new THREE.MeshStandardMaterial({ map:TEX.paint, color:sRGB(0x4d5f45), roughness:.72, metalness:.08 })
   };
   /* every clutter material is vertex-coloured so merged props still vary:
      one flat tint across forty crates is what makes filler look procedural */
@@ -2829,14 +2876,14 @@ if (window.IronholdMapSeed) rng = window.IronholdMapSeed.mapRandom(location.sear
   tyreSpots.forEach(([px,pz])=>{
     const n=randI(2,5);
     for (let k=0;k<n;k++)
-      put(TOR, MC.rubber, px+rand(-.06,.06), 0.14+k*0.24, pz+rand(-.06,.06), PI/2, rand(0,3), 0, 0.42,0.42,0.42);
+      put(TOR, MC.rubber, px+rand(-.06,.06), 0.14+k*0.24, pz+rand(-.06,.06), PI/2, 0, rand(0,3), 0.42,0.42,0.42);
     extraShadows.push({x:px,z:pz,hw:0.48,hd:0.48,s:0.62});
     addCollider(px, 0, pz, 1.06, 0.28 + (n-1)*0.24, 1.06);
     mapRects.push({x:px,z:pz,w:1.06,d:1.06,c:CLUTTER_MAP});
   });
   /* a few tyres lying flat and alone */
   for (const [px,pz] of [[1.4,-16.2],[-14.8,-2.4],[20.2,3.4],[-2.6,19.4]]){
-    put(TOR, MC.rubber, px, 0.14, pz, PI/2, rand(0,3), 0, 0.42,0.42,0.42);
+    put(TOR, MC.rubber, px, 0.14, pz, PI/2, 0, rand(0,3), 0.42,0.42,0.42);
     extraShadows.push({x:px,z:pz,hw:0.44,hd:0.44,s:0.45});
   }
 
@@ -3419,16 +3466,9 @@ function setVisualProfile(mode, persist=true){
   dustField.points.visible=p.dust;
   sunShafts.forEach(m=>{m.visible=p.shafts>0;});
   if (sunShafts.length) sunShafts[0].material.uniforms.opacity.value=p.shafts;
-  const materials=[
-    [MAT.floor,microConcreteFloor,0.065],
-    [MAT.concrete,microConcreteProps,0.040],
-    [MAT.container,microContainer,0.028]
-  ];
-  for (const m of hybridContainerMaterials) materials.push([m,microContainer,0.028]);
-  for (const [m, map, amount] of materials){
+  for (const [m, map] of relief){
     const next=p.relief?map:null;
-    if (m.bumpMap!==next){m.bumpMap=next; m.needsUpdate=true;}
-    m.bumpScale=amount;
+    if (m.normalMap!==next){m.normalMap=next; m.needsUpdate=true;}
   }
   if (sun.shadow.mapSize.x!==p.shadowSize){
     sun.shadow.mapSize.set(p.shadowSize,p.shadowSize);
@@ -7962,6 +8002,7 @@ function frame(now){
   /* ---------------- render ---------------- */
   const drawStart = performance.now();
   renderer.info.reset();
+  sortContainers(camera);
   renderer.setRenderTarget(sceneRT);
   renderer.clear(true,true,true);
   skipResolve = G.started;             /* the gun's pass finishes the picture */
