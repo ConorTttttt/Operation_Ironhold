@@ -164,7 +164,7 @@
             spreadRadians:this.accuracy[id].spread(p)});
         if(shot.status!=='fired')continue;
         const spread=this.accuracy[id].spread(p);
-        this.accuracy[id].fired(p);
+        this.accuracy[id].fired(p);core.endProtection(id);
         p.mag=shot.remainingMag;p.inventory[p.weapon].mag=p.mag;
         const from=playerActor(id,p).eye;
         const seen=RemoteShots.describe({tick:core.tick,seq:req.seq,weapon:req.weapon,from,aim,spread,pellets:shot.pellets});

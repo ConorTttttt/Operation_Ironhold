@@ -12,14 +12,14 @@ function start({three,config,weapons,map,body}){
   importScripts(three);
   self.window=self; // the shared modules publish themselves on window
   importScripts('duo-core.js','hit-authority.js','weapon-accuracy.js','net-snapshot.js','shot-repeat.js','link-health.js','remote-shots.js',
-    'map-collision.js','host-match.js','ws-bridge.js','moq-bridge.js');
+    'map-collision.js','spawn-points.js','host-match.js','ws-bridge.js','moq-bridge.js');
   const {role,mode,room,transport}=config;
   const world=IronholdMapCollision.fromData(THREE,map);
   channel=transport==='moq'?IronholdMoQ.connect({role,room,mode,token:config.moqToken,url:config.sidecar}):
     transport==='ws'?IronholdLAN.connect({role,room,mode,ticket:config.ticket,url:config.gateway}):
     new BroadcastChannel('ironhold-phase35-'+room);
   match=new IronholdHostMatch.HostMatch({mode,bufferHost:true,weapons,worldRayDistance:world.worldRayDistance,
-    env:IronholdMapCollision.motorEnv(world,body),
+    env:{...IronholdMapCollision.motorEnv(world,body),...IronholdSpawns.duelOptions(world,body)},
     send:(type,payload)=>channel.postMessage({type,role,mode,room,...payload}),
     hooks:{hit:e=>post('hit',e),hurt:e=>post('hurt',e),shot:shot=>post('remote-shot',{shot}),
       finished:core=>{const win=core.score.p1>core.score.p2;match.end(win);

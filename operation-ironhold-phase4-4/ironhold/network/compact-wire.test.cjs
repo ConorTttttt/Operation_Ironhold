@@ -17,6 +17,7 @@ const plain=m=>{const p=seal(m,m.role,'r1',m.mode);p.payload=encode(m,m.role);re
 const cases={
  'co-op':{}, 'player versus player':{mode:'pvp',enemies:0},
  'climbing':{change:h=>Object.assign(h.players.p2,{mantleT:.12,mantleDur:.4,mantleFrom:{x:1.23456,y:0,z:-2},mantleTo:{x:1.5,y:1.1,z:-2.6}})},
+ 'protected':{mode:'pvp',enemies:0,change:h=>{h.players.p1.shield={until:320,yaw:-2.35619};h.players.p2.shield={until:4000,yaw:0};}},
  'dead, reloading and finished':{change:h=>{Object.assign(h.players.p1,{alive:false,hp:0,armor:12.5,respawnAt:400});Object.assign(h.players.p2,{reloadUntil:330,reloadWeapon:1,lifeId:4,deaths:4});h.finish('timeout');}},
 };
 for(const [name,options] of Object.entries(cases))test(`a ${name} snapshot is packed and arrives unchanged`,()=>{

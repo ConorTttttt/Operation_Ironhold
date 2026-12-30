@@ -310,6 +310,16 @@
     border-color:rgba(255,179,64,.75);}
   .visual-note{font-size:9px;color:#a1b4c3;letter-spacing:.04em;margin-top:7px;line-height:1.45;}
   #pause .visual-panel{width:min(470px,88vw);margin-top:26px;}
+  .set-panel label{display:grid;grid-template-columns:140px 1fr 48px;align-items:center;gap:12px;margin-top:8px;
+    font-size:10px;font-weight:700;letter-spacing:.08em;color:#cbd8e2;cursor:pointer;}
+  .set-panel input{width:100%;margin:0;accent-color:#ffb340;cursor:pointer;}
+  .set-panel output{text-align:right;color:#ffcb77;font-variant-numeric:tabular-nums;}
+  .visual-heading button{font:inherit;letter-spacing:.1em;color:#a1b4c3;background:none;border:0;padding:2px 0;cursor:pointer;}
+  .visual-heading button:hover{color:#ffcb77;}
+  #pause .set-panel{margin-top:12px;}
+  /* the start column is already full height, so this sits in the free corner */
+  #startScreen .set-panel{position:absolute;right:30px;bottom:52px;width:330px;z-index:2;}
+  @media(max-width:899px){#startScreen .set-panel{display:none;}}  /* still in the pause menu */
   @media(max-height:680px){#startScreen .visual-panel{padding:6px 10px;margin-top:7px;}
     #startScreen .visual-buttons{margin-top:4px;} #startScreen .visual-note{display:none;}}
   #pause{position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;
@@ -330,6 +340,10 @@
     text-align:center;font:700 17px/1.6 ui-monospace,monospace;pointer-events:none}
   #mpLife.on{display:block;z-index:40;min-width:290px;max-width:80vw;white-space:pre-line}
   #mpLife[data-state="disconnected"]{border-color:#ffcb62;color:#ffdcab}
+  #mpShield{display:none;position:absolute;bottom:22%;left:50%;transform:translateX(-50%);z-index:24;
+    padding:8px 16px;background:rgba(4,20,30,.78);border:1px solid rgba(111,214,255,.65);color:#d3f3ff;
+    font:700 12px/1.4 ui-monospace,monospace;letter-spacing:.08em;white-space:nowrap;pointer-events:none}
+  #mpShield.on{display:block}
   #mpPerf{display:none;position:fixed;right:10px;top:64px;z-index:42;
     width:250px;max-width:48vw;padding:10px 13px;background:rgba(1,12,20,.89);
     border:1px solid rgba(121,221,247,.55);pointer-events:none;color:#d3f5ff;
@@ -415,6 +429,12 @@
     </div>
     <div class="visual-note">Same geometry, visibility distance and hitboxes in every preset.</div>
   </div>
+  <div class="visual-panel set-panel" data-visual-panel>
+    <div class="visual-heading">SETTINGS <button type="button" data-set-reset>RESET</button></div>
+    <label>MOUSE SENSITIVITY <input type="range" data-set="sens"><output></output></label>
+    <label>FIELD OF VIEW <input type="range" data-set="fov"><output></output></label>
+    <label>VOLUME <input type="range" data-set="volume"><output></output></label>
+  </div>
 </div>
 
 <div class="screen" id="startScreen">
@@ -450,6 +470,12 @@
       <div class="visual-note">Competitive keeps target contrast high; cinematic adds polish. Gameplay is identical.</div>
     </div>
   </div>
+  <div class="visual-panel set-panel" data-visual-panel>
+    <div class="visual-heading">SETTINGS <button type="button" data-set-reset>RESET</button></div>
+    <label>MOUSE SENSITIVITY <input type="range" data-set="sens"><output></output></label>
+    <label>FIELD OF VIEW <input type="range" data-set="fov"><output></output></label>
+    <label>VOLUME <input type="range" data-set="volume"><output></output></label>
+  </div>
 </div>
 
 <div class="screen hide" id="endScreen">
@@ -468,7 +494,7 @@
 
 <div id="mpLobby"><strong>MULTIPLAYER STAGING</strong><div id="mpLobbyText">Waiting for both players to connect.</div>
     <button type="button" id="mpReady">READY UP</button><div>Both players must ready up to start the countdown.</div></div>
-<div id="mpLife" role="status" aria-live="polite"></div><pre id="mpPerf" aria-label="Multiplayer diagnostics" aria-live="off"></pre>
+<div id="mpShield"></div><div id="mpLife" role="status" aria-live="polite"></div><pre id="mpPerf" aria-label="Multiplayer diagnostics" aria-live="off"></pre>
 <div id="boot">LOADING ORDNANCE…</div>
 <div id="err"></div>
 
@@ -484,6 +510,7 @@
 <script src="multiplayer/remote-shots.js"></script>
 <script src="multiplayer/map-seed.js"></script>
 <script src="multiplayer/map-collision.js"></script>
+<script src="multiplayer/spawn-points.js"></script>
 <script src="multiplayer/host-match.js"></script>
 <script src="multiplayer/worker-host.js"></script>
 <script src="multiplayer/ws-bridge.js"></script>
@@ -570,7 +597,7 @@ function mergeGeoms(list){
    1. AUDIO — 100% procedural Web Audio
    ========================================================================= */
 const SFX = (function(){
-  let ctx=null, master=null, noiseBuf=null, ready=false, ambNodes=[];
+  let ctx=null, master=null, noiseBuf=null, ready=false, ambNodes=[], volume=1;
   let verbSend=null;
 
   function init(){
@@ -581,7 +608,7 @@ const SFX = (function(){
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value=-14; comp.knee.value=24; comp.ratio.value=9;
     comp.attack.value=0.003; comp.release.value=0.22;
-    master = ctx.createGain(); master.gain.value = 0.85;
+    master = ctx.createGain(); master.gain.value = 0.85*volume;
     master.connect(comp); comp.connect(ctx.destination);
 
     const len = ctx.sampleRate*2;
@@ -824,12 +851,14 @@ const SFX = (function(){
     if (win){ [660,880,1320].forEach((f,i)=>tone({type:'square',f0:f,dur:.24,gain:.10,lp:3000,delay:i*.13})); }
     else    { [420,330,220].forEach((f,i)=>tone({type:'sawtooth',f0:f,f1:f*.6,dur:.5,gain:.11,lp:1200,delay:i*.22})); }
   }
+  /** Everything the game plays, 0 to 1. May be called before init(). */
+  function setVolume(v){ volume=v; if (master) master.gain.setTargetAtTime(0.85*v, ctx.currentTime, 0.02); }
   function suspend(){ if (ctx && ctx.state==='running') ctx.suspend(); }
   function resume(){ if (ctx && ctx.state==='suspended') ctx.resume(); }
 
   return { init, gunshot, radio, dryFire, magOut, magIn, boltClick, pumpSound, boltCycle, shellDrop, footstep,
            jumpSound, landSound, impactWall, impactFlesh, hitBeep, killChime, enemyDeath,
-           heartbeat, damageTaken, alarm, suspend, resume };
+           heartbeat, damageTaken, alarm, suspend, resume, setVolume };
 })();
 
 /* What happens in a multiplayer fight, for anything that wants to react, such as
@@ -887,7 +916,7 @@ const FOG_COLOR = 0xa39b8d;
 const scene = new THREE.Scene();
 scene.fog = new THREE.FogExp2(FOG_COLOR, 0.0074);
 
-const BASE_FOV = 75;
+let BASE_FOV = 75;              // vertical degrees; the player can change it, see GAME SETTINGS
 /* Near at 0.06 against a 400 far gives a 6700:1 depth range and the far side of
    the yard starts to shimmer where two surfaces nearly meet. Nothing solid ever
    gets within the player's 0.36 collision radius and the gun renders in its own
@@ -3417,6 +3446,38 @@ try{savedVisual=localStorage.getItem('ironhold.visual.v1')||'hybrid';}catch(_){}
 setVisualProfile(savedVisual,false);
 
 /* =========================================================================
+   GAME SETTINGS — mouse sensitivity, field of view and volume.
+   Personal to this player: never sent to the other one, and hits don't use them.
+   ========================================================================= */
+const SETTINGS_KEY='ironhold.settings.v1';
+const SETTINGS=Object.freeze({
+  sens:{base:1, min:.1, max:3, step:.05, show:v=>v.toFixed(2)+'×', apply:v=>{SENS=.0022*v;}},
+  /* kept as three.js's vertical angle; shown as players know it, across a 16:9 screen */
+  fov:{base:75, min:60, max:90, step:1, show:v=>Math.round(Math.atan(Math.tan(v*PI/360)*16/9)*360/PI)+'°',
+    apply:v=>{BASE_FOV=v;if(G.paused){fovCur=v;camera.fov=v;camera.updateProjectionMatrix();}}},
+  volume:{base:1, min:0, max:1, step:.05, show:v=>Math.round(v*100)+'%', apply:v=>SFX.setVolume(v)}
+});
+const settings={};
+function setSetting(key,value){
+  const s=SETTINGS[key];
+  const v=typeof value==='number'&&Number.isFinite(value)?clamp(value,s.min,s.max):s.base;
+  settings[key]=v;s.apply(v);
+  document.querySelectorAll(`[data-set="${key}"]`).forEach(el=>{el.value=v;el.nextElementSibling.textContent=s.show(v);});
+}
+const saveSettings=()=>{try{localStorage.setItem(SETTINGS_KEY,JSON.stringify(settings));}catch(_){} };
+function loadSettings(){
+  let saved=null;try{saved=JSON.parse(localStorage.getItem(SETTINGS_KEY));}catch(_){}
+  document.querySelectorAll('[data-set]').forEach(el=>{
+    const {min,max,step}=SETTINGS[el.dataset.set];Object.assign(el,{min,max,step});
+    el.addEventListener('input',()=>{setSetting(el.dataset.set,Number(el.value));saveSettings();});
+  });
+  document.querySelectorAll('[data-set-reset]').forEach(b=>b.addEventListener('click',()=>{
+    for(const key in SETTINGS)setSetting(key,SETTINGS[key].base);saveSettings();}));
+  document.addEventListener('pointerlockchange',()=>{if(document.pointerLockElement)document.activeElement?.blur();});
+  for(const key in SETTINGS)setSetting(key,saved?.[key]);
+}
+
+/* =========================================================================
    6. WORLD QUERIES (collision / ground / ceiling)
    ========================================================================= */
 function blocked(x,z,y0,y1,radius){
@@ -5089,8 +5150,8 @@ function drawMinimap(){
     ctx.fillStyle = r.c;
     ctx.fillRect(r.x-r.w/2, r.z-r.d/2, r.w, r.d);
   }
-  /* enemies */
-  for (const e of enemies){
+  /* enemies; a duel has none, only their hidden models */
+  for (const e of localMP?.mode==='pvp' ? [] : enemies){
     const p = e.obj.position;
     if (e.dead){
       ctx.strokeStyle='rgba(120,130,140,.55)'; ctx.lineWidth=0.5;
@@ -5127,7 +5188,7 @@ function drawMinimap(){
 const keys = Object.create(null);
 let mouseDX=0, mouseDY=0;
 let clickAim=null;                 // where the mouse was, and what was on screen, at this frame's click
-const SENS = 0.0022;
+let SENS = 0.0022;              // radians per mouse count; see GAME SETTINGS
 let sensScale = 1;              // shrinks with ADS zoom so aim stays 1:1 on screen
 
 addEventListener('keydown', e=>{
@@ -5507,6 +5568,7 @@ function fireWeapon(shown){
    the last man. Anyone inside earshot walks the shot in instead.
    ------------------------------------------------------------------------- */
 function alertSquad(radius, spread, line, chance){
+  if (localMP?.mode==='pvp') return;          // no squad in a duel to hear it
   const px = player.pos.x, pz = player.pos.z;
   /* as the squad thins the survivors stop being a patrol and start being a
      manhunt — otherwise the last man is a hide-and-seek chore on the clock */
@@ -6264,6 +6326,7 @@ const BREATH_TIME=3.0;            // seconds of steady hold per breath
 /* a ledge this far above the feet can still be pulled up onto */
 const MANTLE_RISE=1.95, MANTLE_MIN=0.45;
 let fovCur = BASE_FOV;
+loadSettings();                 // everything the settings change exists by now
 
 /**
  * Looks for a ledge in front of the player and returns the spot to end up on,
@@ -6896,6 +6959,7 @@ function endGame(win){
   G.over=true; G.running=false; G.started=false;
   // Match results take priority over the persistent multiplayer life notice.
   if(localMP)document.getElementById('mpLife').classList.remove('on');
+  document.getElementById('mpShield').classList.remove('on');
   if (document.pointerLockElement) document.exitPointerLock();
   player.ads=false; player.adsK=0; player.adsEase=0;
   UI._scopeK=-1; UI.scope.style.opacity=0; compMat.uniforms.scope.value=0;
@@ -6935,7 +6999,7 @@ const localMP = (() => {
   const transport=q.get('transport');
   const useMoQ=transport==='moq',useGateway=transport==='ws';
   if(!(useMoQ?window.IronholdMoQ:useGateway?window.IronholdLAN:window.BroadcastChannel)||!window.IronholdDuo||!window.IronholdHits||!window.IronholdAccuracy||!window.IronholdMapSeed||
-     !window.IronholdRepeat||!window.IronholdLink||!window.IronholdRemoteShots||!window.IronholdMapCollision||!window.IronholdHostMatch||!window.IronholdWorkerHost){
+      !window.IronholdRepeat||!window.IronholdLink||!window.IronholdRemoteShots||!window.IronholdMapCollision||!window.IronholdSpawns||!window.IronholdHostMatch||!window.IronholdWorkerHost){
     console.error('[Ironhold] Missing duo/shot modules or BroadcastChannel');return null;
   }
   const isHost=role==='host',isClient=!isHost;
@@ -7063,7 +7127,7 @@ const localMP = (() => {
   let lastReceived=0,lastPing=0,lastReadyRequest=0,pingSeq=0,rtt=0,lastSnapshotTick=-1;
   let ended=false,clientMatchReady=false,lastModeState='lobby',matchId=null,previousLifeId=-1,enteredMatch=false;
   let lastLifeNotice='';
-  let lastInputAck=-1,unackedInputs=[];
+  let lastInputAck=-1,unackedInputs=[],facedLife=-1;
   let matchRevision=0,readyRevision=0,readyAcked=false,hostTickOffset=0;
   let jumpPressCounter=0,reloadPressCounter=0;
   const epochKey='ironhold-host-epoch:'+room+':'+mode;
@@ -7085,6 +7149,22 @@ const localMP = (() => {
     const text=ns.title+'\n'+ns.detail;
     if(text!==lastLifeNotice){ui.textContent=text;lastLifeNotice=text;}
     ui.dataset.state=ns.code;ui.classList.add('on');
+  }
+  /* ---- spawn protection ---- */
+  const bubble=new THREE.Mesh(new THREE.SphereGeometry(1,20,14),
+    new THREE.MeshBasicMaterial({color:0x6fd6ff,transparent:true,opacity:.24,depthWrite:false}));
+  bubble.scale.set(.62,1.08,.62);bubble.position.y=.98;bubble.visible=false;avatar.add(bubble);
+  const shieldTag=document.getElementById('mpShield');
+  /** Seconds of protection a player has left, going by the host. */
+  function shieldLeft(id){
+    const w=isHost?hostCore:snap,p=w?.players?.[id];
+    return p?.alive&&p.shield&&w.state==='playing'?Math.max(0,p.shield.until-w.tick)/60:0;
+  }
+  function showProtection(){
+    bubble.visible=shieldLeft(isHost?'p2':'p1')>0;
+    const left=G.over?0:shieldLeft(isHost?'p1':'p2');
+    shieldTag.classList.toggle('on',left>0);
+    if(left>0)shieldTag.textContent=`SPAWN PROTECTION ${left.toFixed(1)}s — SHOOTING ENDS IT`;
   }
   const missedShare=()=>frameMs.count?frameMs.values.filter(v=>v>displayMs*1.5).length/frameMs.count:0;
   const droppedClock=()=>inWorker?workerDropped:fixedClock.dropped;
@@ -7128,7 +7208,7 @@ const localMP = (() => {
       hostView=tickView.sample(now);
       if(hostView){showAvatar(hostView.player);shown=hostView;drawShots(hostView.view);}
     }else if(isHost)drawShots(hostCore.tick);
-    refreshLifeNotice(now);updatePerf(now);
+    showProtection();refreshLifeNotice(now);updatePerf(now);
   }
   const status=document.createElement('div');
   status.style.cssText='position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:50;padding:9px 15px;color:#e5f6ff;background:rgba(0,14,21,.88);border:1px solid #3d7888;border-radius:5px;font:12px/1.4 monospace;pointer-events:none;text-align:center';
@@ -7269,7 +7349,8 @@ const localMP = (() => {
     updateLobby(hostCore.state,hostCore.countdownTicks);
   }
   function startPageHost(){
-    match=new window.IronholdHostMatch.HostMatch({mode,env:motorEnv,weapons:WEAPONS,send,
+    const duel=mode==='pvp'?window.IronholdSpawns.duelOptions(mapCollision,body):{};
+    match=new window.IronholdHostMatch.HostMatch({mode,env:{...motorEnv,...duel},weapons:WEAPONS,send,
       worldRayDistance:mapCollision.worldRayDistance,hooks:{...enemyHooks,hit:hostHit,hurt,shot:s=>incoming.add([s]),
         ticked(core){showAvatar(core.players.p2);localView.tick(core.players.p1);showHost(core.players.p1);},
         finished:core=>hostFinished(mode==='coop'?G.kills>=10:core.score.p1>core.score.p2)}});
@@ -7367,6 +7448,8 @@ const localMP = (() => {
     const ack=Number.isSafeInteger(ackSeq)&&ackSeq>=-1?ackSeq:-1;
     if(ack>=lastInputAck){lastInputAck=ack;
       unackedInputs=unackedInputs.filter(c=>c.seq>ack);}
+    // Each new life starts looking the way the host chose; after that the mouse decides.
+    if(a.shield&&facedLife!==a.lifeId){facedLife=a.lifeId;player.yaw=a.shield.yaw;player.pitch=0;unackedInputs=[];}
     // No input from a prior life may carry over into a respawn.
     if(p.lifeId!==a.lifeId)unackedInputs=[];
     const replay=stability.replayUnacknowledged(a,unackedInputs,lastInputAck,
@@ -7472,7 +7555,7 @@ const localMP = (() => {
   else{attachChannel(channel);if(isHost)startPageHost();}
   function reset(){
     ready=true;localReady=false;reloadRequest=false;ended=false;enteredMatch=false;fireSeq=0;lastSnapshotTick=-1;previousLifeId=-1;
-    snap=null;lastSnapshotArrival=0;lastLifeNotice='';lastInputAck=-1;unackedInputs=[];
+    snap=null;lastSnapshotArrival=0;lastLifeNotice='';lastInputAck=-1;unackedInputs=[];facedLife=-1;
     readyAcked=false;readyRevision=0;hostTickOffset=0;jumpPressCounter=0;reloadPressCounter=0;
     if(isClient)link.clear();outbox.clear();localView.clear();remoteTimeline.restart();shown=null;markedHits.clear();countedHits.clear();incoming.clear();hurtBy.clear();lastModeState='lobby';
     if(mode==='pvp'){duelShown.us=duelShown.them=-1;showDuelScore(0,0);}$('killMsg').className='';aiTimelines.forEach(t=>t.clear());
@@ -7549,7 +7632,8 @@ const localMP = (() => {
       outbox.fired(shot);send('shot',{...shot,matchId});
     }
     const p=(prediction||hostCore).players[me],eye={x:p.x,y:p.y+p.height*.92,z:p.z};
-    const boxes=at?.player?.alive?window.IronholdHostMatch.playerActor('them',at.player,'them').hitboxes:[];
+    // A protected player can't be hurt, so don't show a hit.
+    const boxes=at?.player?.alive&&!shieldLeft(isHost?'p2':'p1')?window.IronholdHostMatch.playerActor('them',at.player,'them').hitboxes:[];
     return {seq,dirs:window.IronholdHits.pelletDirections({seq,playerId:me,aim,spread,pellets:w.pellets}),
       hit(d,limit){
         let best=null;
