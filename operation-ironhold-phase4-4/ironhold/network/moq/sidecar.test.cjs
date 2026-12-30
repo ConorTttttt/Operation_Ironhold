@@ -79,3 +79,23 @@ test('a player whose game opens late does not end the session',async()=>{
   socket.write(hello);await until(()=>sidecar.stats().eventsQueued===2);assert.equal(sidecar.stats().eventsQueued,2);
  }finally{Date.now=realNow;socket?.destroy();await sidecar.close();}
 });
+test('a burst of messages after a stall does not close either side',async()=>{
+ const burst=path.join(__dirname,'fixtures/burst-driver.cjs');
+ const sidecar=createSidecar({room:'room1',role:'client',mode:'pvp',token,driver:burst,port:0,allowTestFixture:true,
+  driverSha256:crypto.createHash('sha256').update(fs.readFileSync(burst)).digest('hex'),
+  moqDialect:'moq-ietf-draft16',admissionType:'manual-pinned-lan',env:{...process.env,IRONHOLD_ALLOW_MANUAL_LAN:'1'}});
+ const until=async f=>{for(let i=0;i<200&&!f();i++)await new Promise(r=>setTimeout(r,10));};let socket;
+ try{
+  const addr=await sidecar.listen();await until(()=>sidecar.stats().rejected>=200);
+  assert.equal(sidecar.stats().ready,true);
+  const link=await socketTo(addr.port,{mode:'pvp',role:'client'});socket=link.socket;assert.equal(link.accepted,true);
+  let closed=false;socket.on('close',()=>{closed=true;}).on('error',()=>{});
+  const ping=maskedText(JSON.stringify({room:'room1',mode:'pvp',role:'client',type:'nonsense',padding:'x'.repeat(900)}));
+  socket.write(Buffer.concat(Array(60).fill(ping)));
+  socket.write(maskedText(JSON.stringify({room:'room1',mode:'pvp',role:'client',type:'hello'})));
+  await until(()=>closed||sidecar.stats().eventsQueued===1);
+  assert.equal(closed,false);assert.equal(sidecar.stats().eventsQueued,1);
+  // One message that never ends is still refused.
+  socket.write(Buffer.from([0x81,0xfe,0xff,0xff,0,0,0,0]));await until(()=>closed);assert.equal(closed,true);
+ }finally{socket?.destroy();await sidecar.close();}
+});

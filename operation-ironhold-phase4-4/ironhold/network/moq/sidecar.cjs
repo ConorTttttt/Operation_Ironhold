@@ -149,8 +149,9 @@ function createSidecar({host='127.0.0.1',port=9564,role,room,mode,token,driver,d
     if(clientSend(m))received++;else rejected++;
   }
  }
- function onDriverBytes(b){lines=Buffer.concat([lines,b]);if(lines.length>MAX_MESSAGE*4){fail('oversized native IPC');child.kill();return;}
-  let i;while((i=lines.indexOf(10))>=0){const row=lines.subarray(0,i).toString('utf8');lines=lines.subarray(i+1);if(row.length<=MAX_MESSAGE+1024)onNative(row);else rejected++;}}
+ function onDriverBytes(b){lines=Buffer.concat([lines,b]);
+  let i;while((i=lines.indexOf(10))>=0){const row=lines.subarray(0,i).toString('utf8');lines=lines.subarray(i+1);if(row.length<=MAX_MESSAGE+1024)onNative(row);else rejected++;}
+  if(lines.length>MAX_MESSAGE*4){fail('oversized native IPC');child?.kill();}}
  server.on('upgrade',(req,socket,head)=>{
   if(browser||!localAddress(socket.remoteAddress)){socket.destroy();return;}
   let u;try{u=new URL(req.url,'http://localhost');}catch{socket.destroy();return;}
@@ -163,7 +164,9 @@ function createSidecar({host='127.0.0.1',port=9564,role,room,mode,token,driver,d
   const accept=crypto.createHash('sha1').update(req.headers['sec-websocket-key']+'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
   socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
   browser=socket;socket.setNoDelay(true);const peer={buffer:Buffer.from(head||[])};
-  socket.on('data',b=>{if(socket!==browser)return;peer.buffer=Buffer.concat([peer.buffer,b]);if(peer.buffer.length>MAX_MESSAGE+2048){closeBrowser();return;}parseWs(peer);});
+  socket.on('data',b=>{if(socket!==browser)return;peer.buffer=Buffer.concat([peer.buffer,b]);parseWs(peer);
+   // One read can hold many messages after a stall. Only an unfinished one counts.
+   if(socket===browser&&peer.buffer.length>MAX_MESSAGE+2048)closeBrowser();});
   socket.on('close',()=>{if(browser===socket)browser=null;});socket.on('error',()=>{if(browser===socket)browser=null;});
   if(driverReady)clientSend({kind:'moq-status',role,room,mode,state:'ready',transport:moqDialect,session});
   if(peer.buffer.length)parseWs(peer);
