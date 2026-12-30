@@ -97,8 +97,10 @@
     get(tick){return this.frames.get(tick)||null;}
   }
   /* Shared by the client's presentation buffer and the host's hit checks, so the
-   * two cannot drift apart. The rewind cap covers the 100 ms buffer plus 150 ms RTT. */
-  const LAG_COMPENSATION=Object.freeze({interpolationMs:100,maxRewindTicks:15,maxHistoryTicks:18});
+   * two cannot drift apart. The host sends a snapshot every snapshotTicks (30 a
+   * second), and the buffer covers a lost one plus jitter. The rewind cap covers
+   * the 75 ms buffer plus 175 ms RTT. */
+  const LAG_COMPENSATION=Object.freeze({snapshotTicks:2,interpolationMs:75,maxRewindTicks:15,maxHistoryTicks:18});
   /* A remote shooter sees the world one downstream trip plus the interpolation
    * delay late, and the shot takes one upstream trip back: a full RTT in all. */
   function rewindTick(nowTick,smoothedRttMs=0,interpolationMs=0,{tickRate=30,maxRewindTicks=6}={}){

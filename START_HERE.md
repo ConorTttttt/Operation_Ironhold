@@ -62,13 +62,13 @@ The launcher is safe to rerun: it installs the driver overlay into the extracted
 ```bash
 cd turbo-kart-main
 cargo test -p ironhold-moq-driver
-cargo build -p ironhold-moq-driver
+cargo build --release -p ironhold-moq-driver
 cd ../operation-ironhold-phase4-4
 python3 tests/moq_two_process.py \
-  --driver ../turbo-kart-main/target/debug/ironhold-moq-driver \
+  --driver ../turbo-kart-main/target/release/ironhold-moq-driver \
   --index ironhold/index.html --mode coop --report docs/native-coop-test-results.json
 python3 tests/moq_two_process.py \
-  --driver ../turbo-kart-main/target/debug/ironhold-moq-driver \
+  --driver ../turbo-kart-main/target/release/ironhold-moq-driver \
   --index ironhold/index.html --mode pvp --report docs/native-pvp-test-results.json
 ```
 
@@ -86,7 +86,7 @@ export IRONHOLD_ROLE=host
 export IRONHOLD_ROOM=r1
 export IRONHOLD_MODE=coop    # change to pvp on BOTH peers for PvP
 export IRONHOLD_MOQ_CONFIG=/absolute/path/to/host.json
-export IRONHOLD_MOQ_DRIVER=/absolute/path/to/turbo-kart-main/target/debug/ironhold-moq-driver
+export IRONHOLD_MOQ_DRIVER=/absolute/path/to/turbo-kart-main/target/release/ironhold-moq-driver
 export IRONHOLD_MOQ_DRIVER_SHA256="$(sha256sum "$IRONHOLD_MOQ_DRIVER" | awk '{print $1}')"
 export IRONHOLD_LOCAL_TOKEN="$(python3 -c 'import secrets;print(secrets.token_urlsafe(32))')"
 export IRONHOLD_MOQ_DIALECT=moq-ietf-draft16

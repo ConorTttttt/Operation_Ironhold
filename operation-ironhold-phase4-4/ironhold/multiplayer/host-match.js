@@ -5,10 +5,11 @@
 (function(root,factory){
   const dep=(name,file)=>typeof module==='object'&&module.exports?require(file):root[name];
   const api=factory(dep('IronholdDuo','./duo-core.js'),dep('IronholdHits','./hit-authority.js'),
-    dep('IronholdAccuracy','./weapon-accuracy.js'),dep('IronholdNetSnapshot','./net-snapshot.js'));
+    dep('IronholdAccuracy','./weapon-accuracy.js'),dep('IronholdNetSnapshot','./net-snapshot.js'),
+    dep('IronholdRepeat','./shot-repeat.js'));
   if(typeof module==='object'&&module.exports)module.exports=api;
   if(typeof window!=='undefined')window.IronholdHostMatch=api;
-})(typeof globalThis!=='undefined'?globalThis:this,function(Duo,Hits,Accuracy,NetSnapshot){
+})(typeof globalThis!=='undefined'?globalThis:this,function(Duo,Hits,Accuracy,NetSnapshot,Repeat){
   'use strict';
   const IDS=['p1','p2'],LAG=Hits?.LAG_COMPENSATION;
   function playerActor(id,p,team){const height=p.crouch?1.08:1.72;
@@ -36,7 +37,7 @@
     }
     reset({matchId,matchRevision,announce=true}){
       this.ready=true;this.connected=false;this.ended=false;this.lastState='lobby';this.localSeq=0;
-      this.shotQueue=[];this.localShotSeq=0;this.matchId=matchId;this.matchRevision=matchRevision;
+      this.shotQueue=[];this.shotInbox=new Repeat.Inbox();this.localShotSeq=0;this.matchId=matchId;this.matchRevision=matchRevision;
       this.core=new Duo.DuoHost({mode:this.mode,bufferInputs:true,bufferHost:this.bufferHost,...this.env});
       this.history=new Hits.HitHistory({maxHistoryTicks:LAG.maxHistoryTicks});
       this.shots=new Hits.ShotAuthority({history:this.history,mode:this.mode,tickRate:60,maxRewindTicks:LAG.maxRewindTicks,
@@ -71,18 +72,28 @@
         this.send('ack',ack);
       }else if(!this.connected)return;
       else if(m.type==='input'&&m.matchId===this.matchId&&playing){
-        this.lastReceived=now;core.accept(m.input,'p2');
+        this.lastReceived=now;
+        for(const c of m.prev||[])core.accept(c,'p2');
+        core.accept(m.input,'p2');
+        for(const shot of m.shots||[])this.receiveShot(shot);
       }else if(m.type==='shot'&&m.matchId===this.matchId&&playing&&Number.isSafeInteger(m.seq)&&m.seq>=0){
         this.lastReceived=now;
-        if(this.shotQueue.length<64&&this.weapons.some(w=>w.id===m.weapon))
-          this.shotQueue.push({id:'p2',seq:m.seq,weapon:m.weapon,aim:m.aim,
-            receivedTick:core.tick,afterSeq:core.lastSeq.p2,lifeId:core.players.p2.lifeId});
+        this.receiveShot(m);
       }else if(m.type==='ping'&&Number.isSafeInteger(m.nonce)){
         this.lastReceived=now;this.send('pong',{nonce:m.nonce});
       }else if(m.type==='pong'&&Number.isSafeInteger(m.nonce)&&m.nonce===this.pingSeq){
         const took=Math.max(0,now-this.lastPing);
         this.rtt=Math.min(500,this.rtt?this.rtt*.8+took*.2:took);
       }
+    }
+    /** Queue a shot from the joining player, once however many copies arrive. */
+    receiveShot(m){
+      const {core}=this;
+      if(this.shotQueue.length>=64||!this.weapons.some(w=>w.id===m.weapon)||!this.shotInbox.isNew(m.seq))return;
+      // Wait for the movement sent before the shot, but not for a made-up later one.
+      const afterSeq=Number.isSafeInteger(m.after)?Math.min(m.after,core.lastSeq.p2+4):core.lastSeq.p2;
+      this.shotQueue.push({id:'p2',seq:m.seq,weapon:m.weapon,aim:m.aim,
+        receivedTick:core.tick,afterSeq,lifeId:core.players.p2.lifeId});
     }
     /** Pings and disconnects. Returns true if the joining player was just lost. */
     service(now){
@@ -116,7 +127,7 @@
       }else if(this.shotQueue.length&&core.state==='finished')this.shotQueue=[];
       hooks.ticked?.(core);
       const changed=core.state!==this.lastState;
-      if(core.tick%3===0||changed)this.send('snapshot',{snapshot:this.snapshot()});
+      if(core.tick%LAG.snapshotTicks===0||changed)this.send('snapshot',{snapshot:this.snapshot()});
       if(changed){this.lastState=core.state;hooks.state?.(core);}
       if(core.state==='finished'&&!this.ended){this.ended=true;hooks.finished?.(core);}
     }

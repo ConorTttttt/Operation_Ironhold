@@ -14,11 +14,12 @@ import sys
 import threading
 import time
 from urllib.parse import quote
+from driver_path import driver_path
 from session_setup import validate_common
 
 ROOT=Path(__file__).resolve().parents[1]
 GAME=ROOT/'operation-ironhold-phase4-4/ironhold'
-DRIVER=ROOT/'turbo-kart-main/target/debug/ironhold-moq-driver'
+DRIVER=driver_path()
 
 def startup(directory, http_port, sidecar_port):
     directory=Path(directory).expanduser().resolve()

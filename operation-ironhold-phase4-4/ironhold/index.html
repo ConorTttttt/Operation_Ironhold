@@ -461,6 +461,7 @@
 <script src="multiplayer/duo-core.js"></script>
 <script src="multiplayer/stability.js"></script>
 <script src="multiplayer/net-snapshot.js"></script>
+<script src="multiplayer/shot-repeat.js"></script>
 <script src="multiplayer/map-seed.js"></script>
 <script src="multiplayer/map-collision.js"></script>
 <script src="multiplayer/host-match.js"></script>
@@ -6736,7 +6737,7 @@ const localMP = (() => {
   const transport=q.get('transport');
   const useMoQ=transport==='moq',useGateway=transport==='ws';
   if(!(useMoQ?window.IronholdMoQ:useGateway?window.IronholdLAN:window.BroadcastChannel)||!window.IronholdDuo||!window.IronholdHits||!window.IronholdAccuracy||!window.IronholdMapSeed||
-     !window.IronholdMapCollision||!window.IronholdHostMatch||!window.IronholdWorkerHost){
+     !window.IronholdRepeat||!window.IronholdMapCollision||!window.IronholdHostMatch||!window.IronholdWorkerHost){
     console.error('[Ironhold] Missing duo/shot modules or BroadcastChannel');return null;
   }
   const isHost=role==='host',isClient=!isHost;
@@ -6862,6 +6863,7 @@ const localMP = (() => {
   document.body.appendChild(status);
   const showStatus=s=>status.textContent=`${useMoQ?'MoQ NATIVE (EXPERIMENTAL)':useGateway?'PHASE 4 LAN DIAGNOSTIC':'PHASE 3.5'} ${mode.toUpperCase()} | ${role.toUpperCase()} | ${s} | ${useMoQ?'REQUIRES VERIFIED NATIVE DRIVER':useGateway?'WS TEST, NOT MOQ':'LOCAL TABS ONLY'}`;
   showStatus('WAITING FOR BOTH PLAYERS');
+  const outbox=new window.IronholdRepeat.Outbox();
   const send=(type,payload={})=>channel.postMessage({type,role,mode,room,...payload});
   /* Crouching drops the hitboxes 0.70 at once, so the drawn body has to follow:
      a deep squat that puts the model's head on the crouched head hitbox. */
@@ -7031,7 +7033,7 @@ const localMP = (() => {
     if(connected&&matchId){
       unackedInputs.push(input);
       if(unackedInputs.length>40)unackedInputs.shift(); // bound local replay / memory
-      send('input',{input,matchId});
+      send('input',{...outbox.packet(input),matchId});
     }
   }
   function step(dt){
@@ -7118,7 +7120,7 @@ const localMP = (() => {
         // A host-issued revision is the only authority to begin another match.
         if(m.matchRevision>matchRevision){
           matchRevision=m.matchRevision;matchId=m.matchId;lastSnapshotTick=-1;
-          lastInputAck=-1;unackedInputs=[];hostTickOffset=0;readyAcked=false;
+          lastInputAck=-1;unackedInputs=[];outbox.clear();hostTickOffset=0;readyAcked=false;
           remoteTimeline.clear();aiTimelines.forEach(t=>t.clear());
         }
         if(m.matchId===matchId){
@@ -7162,7 +7164,7 @@ const localMP = (() => {
     ready=true;localReady=false;reloadRequest=false;ended=false;enteredMatch=false;fireSeq=0;lastSnapshotTick=-1;previousLifeId=-1;
     snap=null;lastSnapshotArrival=0;lastLifeNotice='';lastInputAck=-1;unackedInputs=[];
     readyAcked=false;readyRevision=0;hostTickOffset=0;jumpPressCounter=0;reloadPressCounter=0;
-    localView.clear();remoteTimeline.clear();aiTimelines.forEach(t=>t.clear());
+    outbox.clear();localView.clear();remoteTimeline.clear();aiTimelines.forEach(t=>t.clear());
     correctionCount=0;document.getElementById('mpLife').classList.remove('on');
     if(isHost){connected=false;
       matchId=(typeof crypto!=='undefined'&&crypto.randomUUID)?crypto.randomUUID():String(performance.now());
@@ -7229,7 +7231,8 @@ const localMP = (() => {
     }else if(isHost)match.fire({seq,aim,weapon});
     else if(connected&&matchId){
       prediction.players.p2.mag=Math.max(0,prediction.players.p2.mag-1);
-      send('shot',{seq,matchId,weapon,aim});
+      const shot={seq,after:inputSeq,weapon,aim};
+      outbox.fired(shot);send('shot',{...shot,matchId});
     }
   }
   function targetForEnemy(e){

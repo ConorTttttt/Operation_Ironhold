@@ -24,9 +24,9 @@ python3 "$ROOT/turbo-kart-overlay/INSTALL_DRIVER.py" "$WORKSPACE"
 (
   cd "$WORKSPACE"
   cargo test -p ironhold-moq-driver
-  cargo build -p ironhold-moq-driver
+  cargo build --release -p ironhold-moq-driver
 )
-DRIVER="$WORKSPACE/target/debug/ironhold-moq-driver"
+DRIVER="$WORKSPACE/target/release/ironhold-moq-driver"
 python3 "$ROOT/tests/moq_two_process.py" --driver "$DRIVER" --index "$ROOT/ironhold/index.html" --mode coop --report "$ROOT/docs/native-coop-test-results.json"
 python3 "$ROOT/tests/moq_two_process.py" --driver "$DRIVER" --index "$ROOT/ironhold/index.html" --mode pvp --report "$ROOT/docs/native-pvp-test-results.json"
 echo 'Real MoQ two-process tests completed. Two physical computers and full browser gameplay remain untested.'

@@ -18,12 +18,12 @@ function playing({hooks,mode='pvp'}={}){
 const at=(from,to)=>{const d=[to.x-from.x,to.y-from.y,to.z-from.z],l=Math.hypot(...d);return {x:d[0]/l,y:d[1]/l,z:d[2]/l};};
 const eye=p=>({x:p.x,y:p.y+1.72*.92,z:p.z}),chest=p=>({x:p.x,y:p.y+1.72*.63,z:p.z});
 
-test('both players ready up, then get snapshots twenty times a second',()=>{
+test('both players ready up, then get snapshots thirty times a second',()=>{
   const {m,sent}=playing();
   assert.deepEqual(sent[0],{type:'ack',matchId:'m1',matchRevision:4});
   const before=sent.length;for(let i=0;i<60;i++)m.tick(cmd());
   const snaps=sent.slice(before).filter(s=>s.type==='snapshot');
-  assert.equal(snaps.length,20);assert.equal(snaps[0].snapshot.matchId,'m1');assert.deepEqual(snaps[0].snapshot.ai,[]);
+  assert.equal(snaps.length,30);assert.equal(snaps[0].snapshot.matchId,'m1');assert.deepEqual(snaps[0].snapshot.ai,[]);
 });
 test('a host shot hits, is reported, and is counted for the page',()=>{
   const seen=[],{m,sent}=playing({hooks:{hit:e=>seen.push(e.part),hurt:()=>seen.push('hurt')}});
@@ -45,6 +45,13 @@ test('a host shot counts where the screen showed the target, not where it has go
     m.fire({seq:1,aim:at(eye(p1),shown),weapon:'rifle',viewTick:seen?shown.tick+1:undefined});
     run();m.tick(cmd());assert.equal(hits>0,expected);
   }
+});
+test('a repeated shot from the joining player fires once',()=>{
+  let hurt=0;const {m}=playing({hooks:{hurt:()=>hurt++}}),{p1,p2}=m.core.players;
+  const shot={seq:1,after:1,weapon:'rifle',aim:at(eye(p2),chest(p1))};
+  m.receive({type:'shot',matchId:'m1',...shot},0);
+  for(let s=1;s<=20;s++){m.receive({type:'input',matchId:'m1',input:cmd({seq:s}),shots:[shot]},0);m.tick(cmd());}
+  assert.equal(hurt,1);assert.equal(p2.mag,29);
 });
 test('a lost player ends the match once, and a finished match stops',()=>{
   let ends=0;const {m}=playing({hooks:{finished:()=>ends++}});

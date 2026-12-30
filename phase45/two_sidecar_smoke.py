@@ -17,11 +17,12 @@ import sys
 import tempfile
 import time
 from urllib.parse import urlencode
+from driver_path import driver_path
 
 ROOT=Path(__file__).resolve().parents[1]
 P4=ROOT/'operation-ironhold-phase4-4'
 GAME=P4/'ironhold'
-DRIVER=ROOT/'turbo-kart-main/target/debug/ironhold-moq-driver'
+DRIVER=driver_path()
 SIDECAR=GAME/'network/moq/sidecar.cjs'
 
 spec=importlib.util.spec_from_file_location('moq_two_process',P4/'tests/moq_two_process.py')

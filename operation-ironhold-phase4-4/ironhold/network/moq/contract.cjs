@@ -17,7 +17,7 @@ function track(room,mode,role,kind){
 }
 function seal(msg,role,room,mode){
  if(msg.role!==role||msg.room!==room||msg.mode!==mode)throw Error('wrong game session');
- const payload=encode(msg,role);
+ const payload=encode(msg,role,{compact:true});
  return {version:VERSION,game:GAME,room,mode,role,track:track(room,mode,role,CH[group(msg.type)]),payload};
 }
 function unseal(packet,remoteRole,room,mode){

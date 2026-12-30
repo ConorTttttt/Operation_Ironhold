@@ -11,7 +11,7 @@ const post=(type,data)=>self.postMessage({type,...data});
 function start({three,config,weapons,map,body}){
   importScripts(three);
   self.window=self; // the shared modules publish themselves on window
-  importScripts('duo-core.js','hit-authority.js','weapon-accuracy.js','net-snapshot.js',
+  importScripts('duo-core.js','hit-authority.js','weapon-accuracy.js','net-snapshot.js','shot-repeat.js',
     'map-collision.js','host-match.js','ws-bridge.js','moq-bridge.js');
   const {role,mode,room,transport}=config;
   const world=IronholdMapCollision.fromData(THREE,map);

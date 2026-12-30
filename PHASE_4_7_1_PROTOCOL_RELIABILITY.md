@@ -32,7 +32,7 @@
 ## Install / run on Ubuntu or Debian
 
 1. Extract this **entire** ZIP into a fresh folder. Both players must use the **same 4.7.1 files**; do not mix 4.6 and 4.7.1.
-2. Keep or build the native binary `turbo-kart-main/target/debug/ironhold-moq-driver` using the existing `RUN_NATIVE_MOQ_LOOPBACK_LINUX.sh` procedure if it is not already available. This ZIP contains Rust source, not a compiled ELF.
+2. Keep or build the native binary `turbo-kart-main/target/release/ironhold-moq-driver` using the existing `RUN_NATIVE_MOQ_LOOPBACK_LINUX.sh` procedure if it is not already available. This ZIP contains Rust source, not a compiled ELF.
 3. Run `bash RUN_GAME_REGRESSION_TESTS.sh`.
 4. **Generate new sessions** for the new index.html SHA-256; old 4.6 session configs will be refused by design. Two sessions have a maximum 120-minute lifetime. For two windows on **one Linux PC**:
 

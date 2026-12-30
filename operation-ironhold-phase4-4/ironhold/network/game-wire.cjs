@@ -3,6 +3,7 @@
  * The host MUST map authenticated transport identities to roles. A role field
  * supplied by the client is never sufficient authorization.
  */
+const {pack,unpack}=require('./compact-wire.cjs');
 const PROTOCOL=1, MAX_MESSAGE=16384;
 const INPUT_FIELDS=new Set(['seq','forward','strafe','yaw','pitch','sprint','crouch','jump','reload','weapon','jumpPress','reloadPress','ads']);
 const FROM_CLIENT=new Set(['hello','ready','input','shot','ping','pong']);
@@ -14,10 +15,17 @@ const isObj=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 // A shot carries the direction the shooter fired in; the host still decides spread and hits.
 const goodAim=a=>isObj(a)&&Object.keys(a).length===3&&['x','y','z'].every(k=>goodNum(a[k],1.01))&&Math.abs(Math.hypot(a.x,a.y,a.z)-1)<.01;
 function validateInput(c){return isObj(c)&&Object.keys(c).length>=9&&Object.keys(c).length<=INPUT_FIELDS.size&&Object.keys(c).every(k=>INPUT_FIELDS.has(k))&&goodInt(c.seq)&&goodNum(c.forward,1)&&goodNum(c.strafe,1)&&goodNum(c.yaw,1e6)&&goodNum(c.pitch,Math.PI/2)&&['sprint','crouch','jump','reload'].every(k=>typeof c[k]==='boolean') && ['jumpPress','reloadPress'].every(k=>c[k]===undefined||(goodInt(c[k])&&c[k]<=c.seq+1)) && (c.ads===undefined||typeof c.ads==='boolean') && (c.weapon===undefined||(Number.isInteger(c.weapon)&&c.weapon>=0&&c.weapon<=3));}
+// Recent inputs and shots are repeated in later input packets in case one is lost.
+const goodShot=(s,before)=>isObj(s)&&Object.keys(s).length===4&&goodInt(s.seq)&&goodInt(s.after)&&s.after<=before&&
+ ['rifle','shotgun','pistol','sniper'].includes(s.weapon)&&goodAim(s.aim);
 function validateMessage(m,source){
  if(!isObj(m)||!['host','client'].includes(source)||!ID.test(m.room||'')||!['pvp','coop'].includes(m.mode)||!ID.test(m.type||''))return false;
  if(m.role!==source || !(source==='client'?FROM_CLIENT:FROM_HOST).has(m.type))return false;
  if(m.type==='input'&&(!validateInput(m.input)||!ID.test(m.matchId||'')))return false;
+ if(m.type==='input'&&m.prev!==undefined&&!(Array.isArray(m.prev)&&m.prev.length<=3&&
+   m.prev.every((c,i)=>validateInput(c)&&c.seq<(m.prev[i+1]||m.input).seq)))return false;
+ if(m.type==='input'&&m.shots!==undefined&&!(Array.isArray(m.shots)&&m.shots.length<=4&&m.shots.every(s=>goodShot(s,m.input.seq))))return false;
+ if(m.type==='shot'&&(m.after!==undefined&&!goodInt(m.after)))return false;
  if(m.type==='shot'&&(!goodInt(m.seq)||!ID.test(m.matchId||'')||(m.weapon!==undefined&&!['rifle','shotgun','pistol','sniper'].includes(m.weapon))||(m.aim!==undefined&&!goodAim(m.aim))))return false;
  if((m.type==='ping'||m.type==='pong')&&!goodInt(m.nonce))return false;
  if(m.type==='snapshot'){
@@ -34,12 +42,12 @@ function validateMessage(m,source){
 }
 function parse(text,source,room,mode){
  if(typeof text!=='string'||Buffer.byteLength(text,'utf8')>MAX_MESSAGE)return null;
- let msg;try{msg=JSON.parse(text);}catch{return null;}
- return msg.room===room&&msg.mode===mode&&validateMessage(msg,source)?msg:null;
+ let msg;try{msg=unpack(JSON.parse(text));}catch{return null;}
+ return isObj(msg)&&msg.room===room&&msg.mode===mode&&validateMessage(msg,source)?msg:null;
 }
-function encode(msg,role){
+function encode(msg,role,{compact=false}={}){
  if(!validateMessage(msg,role))throw Error('invalid '+role+' gameplay message');
- const str=JSON.stringify(msg);if(Buffer.byteLength(str,'utf8')>MAX_MESSAGE)throw Error('oversized gameplay message');
+ const str=JSON.stringify(compact?pack(msg):msg);if(Buffer.byteLength(str,'utf8')>MAX_MESSAGE)throw Error('oversized gameplay message');
  return str;
 }
 module.exports={PROTOCOL,MAX_MESSAGE,FROM_CLIENT,FROM_HOST,validateInput,validateMessage,parse,encode};

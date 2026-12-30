@@ -24,9 +24,9 @@ fi
 (
   cd "$TK"
   cargo test -p ironhold-moq-driver
-  cargo build -p ironhold-moq-driver
+  cargo build --release -p ironhold-moq-driver
 )
-DRIVER="$TK/target/debug/ironhold-moq-driver"
+DRIVER="$TK/target/release/ironhold-moq-driver"
 python3 "$P4/tests/moq_two_process.py" --driver "$DRIVER" --index "$P4/ironhold/index.html" --mode coop --report "$P4/docs/native-coop-test-results.json"
 python3 "$P4/tests/moq_two_process.py" --driver "$DRIVER" --index "$P4/ironhold/index.html" --mode pvp --report "$P4/docs/native-pvp-test-results.json"
 echo 'All real native MoQ loopback tests passed (if this line is reached). Physical two-device gameplay is not thereby proven.'

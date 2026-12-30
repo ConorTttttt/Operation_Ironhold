@@ -96,6 +96,10 @@ http://localhost:8123/index.html?localmp=host&mode=coop&room=r1&transport=moq&mo
 http://localhost:8123/index.html?localmp=client&mode=coop&room=r1&transport=moq&moqToken=YOUR_LOCAL_DEVELOPMENT_TOKEN
 ```
 
+In PvP the host's match runs in a background worker, so a slow or hidden host
+window does not slow it down. Add `&worker=0` to the host's address to run it in
+the drawing loop instead, for comparison. F8 shows which one is in use.
+
 These are intended to run on **different computers**, each with its own
 local sidecar at `ws://127.0.0.1:9564/game`. MoQ driver connectivity between
 computers must be established separately. Do not expose the loopback port.
