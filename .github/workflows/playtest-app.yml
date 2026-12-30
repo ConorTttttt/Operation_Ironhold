@@ -20,6 +20,7 @@ jobs:
             ~/.cargo/registry
             /tmp/work/target
           key: driver-${{ hashFiles('turbo-kart-main/**', 'operation-ironhold-phase4-4/turbo-kart-overlay/**') }}
+          restore-keys: driver-
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 nasm osslsigncode
       - run: node --test launcher/tests/*.test.cjs
       - run: bash launcher/build.sh dist
@@ -38,6 +39,15 @@ jobs:
         with: {node-version: 22.24.0}
       - uses: actions/download-artifact@v8
         with: {name: ironhold-windows, path: app}
+      - shell: bash
+        run: |
+          (./app/Ironhold.exe --no-browser > /dev/null 2>&1 &) ; sleep 20
+          driver=$(ls "$LOCALAPPDATA"/Ironhold/*/driver/ironhold-moq-driver.exe | head -1)
+          for i in 1 2; do
+            echo "::notice title=Driver delay, 1 ms timers::$(node launcher/tests/driver-delay.cjs "$driver")"
+            echo "::notice title=Driver delay, default timers::$(IRONHOLD_COARSE_TIMERS=1 node launcher/tests/driver-delay.cjs "$driver")"
+          done
+          taskkill //F //IM Ironhold.exe || true
       - run: npm install --no-save --prefix launcher/tests playwright-core
       - shell: bash
         run: |

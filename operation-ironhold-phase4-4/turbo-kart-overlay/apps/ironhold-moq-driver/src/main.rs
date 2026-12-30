@@ -149,8 +149,20 @@ fn read_config() -> Result<Config> {
     }
     Ok(c)
 }
+/// Windows wakes sleeping programs only every 15.6 ms unless they ask for
+/// better, which would hold game packets back. Ask for 1 ms.
+#[cfg(windows)]
+fn precise_timers() {
+    #[link(name = "winmm")]
+    extern "system" { fn timeBeginPeriod(period: u32) -> u32; }
+    if std::env::var_os("IRONHOLD_COARSE_TIMERS").is_none() { unsafe { timeBeginPeriod(1); } }
+}
+#[cfg(not(windows))]
+fn precise_timers() {}
+
 #[tokio::main]
 async fn main() -> Result<()> {
+    precise_timers();
     let c=read_config()?;
     let sk=read_secret(&c.key_file)?;
     if std::env::args().nth(1).as_deref()==Some("identity") {
