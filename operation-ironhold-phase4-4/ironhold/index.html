@@ -200,7 +200,7 @@
   #duel.on{display:flex;} #duel.on+#objective{display:none;}
   #duel b{font-size:30px;line-height:1;letter-spacing:0;min-width:36px;padding:4px 7px;background:rgba(6,9,12,.62);
     font-variant-numeric:tabular-nums;}
-  #duel .us{color:var(--amber);} #duel .them{color:#ff7a70;} #duel small{font-size:9px;color:rgba(223,230,236,.6);}
+  #duel .us{color:var(--amber);} #duel .them{color:#ff7a70;} #duel small{font-size:9px;color:rgba(235,241,246,.9);}
   #duel b.up{animation:scoreup .5s ease-out;}
   @keyframes scoreup{from{transform:scale(1.55);background:rgba(255,179,64,.55)}to{transform:none}}
   #killMsg{position:absolute;left:50%;top:62%;transform:translateX(-50%);text-align:center;opacity:0;white-space:nowrap;
@@ -7012,7 +7012,8 @@ const localMP = (() => {
       if(struck){
         kind='body';end.copy(shotEye).addScaledVector(shotDir,struck);
         const dist=end.distanceTo(camera.position);
-        if(mode==='pvp')hitMe=true;            // red spray at your own eyes would only blind you
+        // Stop short of your own eyes, where a tracer or red spray would only blind you.
+        if(mode==='pvp'){hitMe=true;end.addScaledVector(shotDir,-Math.min(1.5,struck*.5));}
         else fxImpactFlesh(end,shotDir,dist,false);
       }else{
         shootRay.set(shotEye,shotDir);shootRay.far=w.range;
