@@ -9,7 +9,7 @@ const http=require('node:http'),net=require('node:net'),dgram=require('node:dgra
 const {THREE,sourceFiles,fingerprint,sha256}=require('./files.cjs');
 const pairing=require('./pairing.cjs');
 const HOURS=4;
-const TYPES={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.cjs':'text/javascript; charset=utf-8'};
+const TYPES={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.cjs':'text/javascript; charset=utf-8','.glb':'model/gltf-binary','.jpg':'image/jpeg','.png':'image/png'};
 
 /* ---- the connection, in its own process ---------------------------------- */
 function runSidecar(){
@@ -151,6 +151,8 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
   const files=new Map();
   for(const f of ['index.html',...fs.readdirSync(path.join(game,'multiplayer')).filter(f=>/\.js$/.test(f)&&!/\.test\./.test(f)).map(f=>'multiplayer/'+f)])
     files.set('/'+f,()=>fs.readFileSync(path.join(game,f)));
+  for(const dir of ['vendor','assets'])for(const e of fs.readdirSync(path.join(game,dir),{recursive:true,withFileTypes:true}))if(e.isFile()){
+    const from=path.join(e.parentPath,e.name);files.set('/'+path.relative(game,from).split(path.sep).join('/'),()=>fs.readFileSync(from));}
   if(three){ // the copy in the app, so a match doesn't need the internet
     files.set('/'+THREE.path,()=>fs.readFileSync(three));
     files.set('/index.html',()=>fs.readFileSync(path.join(game,'index.html'),'utf8').replaceAll(THREE.url,'/'+THREE.path));
