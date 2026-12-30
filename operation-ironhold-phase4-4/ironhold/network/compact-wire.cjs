@@ -8,7 +8,7 @@
  * original first, and any message it can't represent exactly goes as plain JSON.
  */
 const {isDeepStrictEqual}=require('node:util');
-const FORMAT=2,STATES=['lobby','countdown','playing','finished'],WEAPONS=['rifle','shotgun','pistol','sniper'];
+const FORMAT=3,STATES=['lobby','countdown','playing','finished'],WEAPONS=['rifle','shotgun','pistol','sniper'];
 class Writer{
  constructor(){this.b=[];}
  byte(v){this.b.push(v&255);}
@@ -38,7 +38,7 @@ const readPoint=r=>({x:r.milli(),y:r.milli(),z:r.milli()});
 function putPlayer(w,p){
  // The joining player's own motion is sent at full precision; see net-snapshot.js.
  const exact=MOTION.some(k=>Math.round(p[k]*1000)/1000!==p[k]);
- w.flags(p.grounded,p.crouch,p.sprint,p.prevJump,p.alive,exact,p.mantleFrom,p.mantleTo,p.mantleT||p.mantleDur);
+ w.flags(p.grounded,p.crouch,p.sprint,p.prevJump,p.alive,exact,p.mantleFrom,p.mantleTo,p.mantleT||p.mantleDur,p.shield);
  for(const k of MOTION)exact?w.double(p[k]):w.milli(p[k]);
  for(const k of ['yaw','pitch','height','hp','armor'])w.milli(p[k]);
  for(const k of COUNTS)w.uint(p[k]);
@@ -46,9 +46,10 @@ function putPlayer(w,p){
  w.uint(p.inventory.length);for(const s of p.inventory){w.uint(s.mag);w.uint(s.reserve);}
  if(p.mantleT||p.mantleDur){w.milli(p.mantleT);w.milli(p.mantleDur);}
  if(p.mantleFrom)point(w,p.mantleFrom);if(p.mantleTo)point(w,p.mantleTo);
+ if(p.shield){w.uint(p.shield.until);w.milli(p.shield.yaw);}
 }
 function getPlayer(r){
- const [grounded,crouch,sprint,prevJump,alive,exact,from,to,climb]=r.flags(9),p={grounded,crouch,sprint,prevJump,alive};
+ const [grounded,crouch,sprint,prevJump,alive,exact,from,to,climb,shield]=r.flags(10),p={grounded,crouch,sprint,prevJump,alive};
  for(const k of MOTION)p[k]=exact?r.double():r.milli();
  for(const k of ['yaw','pitch','height','hp','armor'])p[k]=r.milli();
  for(const k of COUNTS)p[k]=r.uint();
@@ -57,6 +58,7 @@ function getPlayer(r){
  p.inventory=Array.from({length:n},()=>({mag:r.uint(),reserve:r.uint()}));
  p.mantleT=climb?r.milli():0;p.mantleDur=climb?r.milli():0;
  p.mantleFrom=from?readPoint(r):null;p.mantleTo=to?readPoint(r):null;
+ if(shield)p.shield={until:r.uint(),yaw:r.milli()};
  return p;
 }
 function putSnapshot(w,s){

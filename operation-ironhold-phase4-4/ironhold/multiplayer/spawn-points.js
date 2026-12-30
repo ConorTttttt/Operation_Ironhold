@@ -1,0 +1,67 @@
+/* Where players may appear in a duel. The crates and barrels differ from room to
+ * room, so the places are worked out from the finished yard, not listed by hand.
+ */
+(function(root,factory){
+  const api=factory();
+  if(typeof module==='object'&&module.exports)module.exports=api;
+  if(typeof window!=='undefined')window.IronholdSpawns=api;
+})(typeof globalThis!=='undefined'?globalThis:this,function(){
+  'use strict';
+  const EDGE=28,STEP=.5,ROOM=.9,EYE=1.58,COUNT=14,APART=7,PROTECT_TICKS=120;
+  const SIDE=Math.round(EDGE*2/STEP)+1,at=i=>i*STEP-EDGE,cell=v=>Math.round((v+EDGE)/STEP);
+  /** Open floor that can be walked to from the old spawn, never a sealed-off pen. */
+  function reachable(world,{radius,standHeight},from){
+    const free=new Uint8Array(SIDE*SIDE),seen=new Uint8Array(SIDE*SIDE);
+    for(let j=0;j<SIDE;j++)for(let i=0;i<SIDE;i++)free[j*SIDE+i]=world.blocked(at(i),at(j),.3,standHeight-.05,radius)?0:1;
+    const start=cell(from.z)*SIDE+cell(from.x);if(!free[start])return [];
+    const queue=[start];seen[start]=1;
+    for(let h=0;h<queue.length;h++){
+      const i=queue[h]%SIDE,j=(queue[h]-i)/SIDE;
+      for(const [di,dj] of [[1,0],[-1,0],[0,1],[0,-1]]){
+        const a=i+di,b=j+dj,n=b*SIDE+a;
+        if(a<0||b<0||a>=SIDE||b>=SIDE||seen[n]||!free[n])continue;
+        seen[n]=1;queue.push(n);
+      }
+    }
+    return queue.map(n=>({x:at(n%SIDE),z:at(Math.floor(n/SIDE))}));
+  }
+  /** Look down the longest open line, preferring the middle of the yard. */
+  function facing(world,p){
+    const middle=Math.atan2(p.x,p.z);let yaw=middle,best=-Infinity;
+    for(let i=0;i<16;i++){
+      const a=middle+(i<9?i:i-16)*Math.PI/8,dir={x:-Math.sin(a),y:0,z:-Math.cos(a)};
+      const score=Math.min(20,world.worldRayDistance({x:p.x,y:EYE,z:p.z},dir,20))+8*Math.cos(a-middle);
+      if(score>best+1e-6){best=score;yaw=a;}
+    }
+    return Math.atan2(Math.sin(yaw),Math.cos(yaw));
+  }
+  /** Up to COUNT clear places on the ground, as spread out as the yard allows. */
+  function findSpawnPoints(world,body,from={x:0,z:24}){
+    const open=reachable(world,body,from).filter(p=>{
+      if(world.blocked(p.x,p.z,.05,body.standHeight+.2,ROOM))return false;
+      const ground=world.groundAt(p.x,p.z,.5);
+      return (ground===null||Math.abs(ground)<.05)&&world.ceilingAt(p.x,p.z,1)>body.standHeight+.3;
+    });
+    if(!open.length)return [];
+    // Start in the corner furthest out, then keep adding the place furthest from the rest.
+    let next=open.reduce((a,b)=>Math.hypot(b.x,b.z)>Math.hypot(a.x,a.z)?b:a);
+    const gap=open.map(()=>Infinity),out=[];
+    while(out.length<COUNT){
+      out.push({x:next.x,y:0,z:next.z,yaw:facing(world,next)});
+      let far=-1;
+      open.forEach((p,i)=>{gap[i]=Math.min(gap[i],Math.hypot(p.x-next.x,p.z-next.z));if(far<0||gap[i]>gap[far])far=i;});
+      if(gap[far]<APART)break;
+      next=open[far];
+    }
+    return out;
+  }
+  /** Options for DuoHost: places to appear, whether two of them can see each other, and protection. */
+  function duelOptions(world,body){
+    const spawnPoints=findSpawnPoints(world,body);
+    return {spawnPoints,protectTicks:PROTECT_TICKS,canSee(a,b){
+      const d={x:b.x-a.x,y:(b.y||0)-(a.y||0),z:b.z-a.z},n=Math.hypot(d.x,d.y,d.z);if(n<.5)return true;
+      return world.worldRayDistance({x:a.x,y:(a.y||0)+EYE,z:a.z},{x:d.x/n,y:d.y/n,z:d.z/n},n)>=n-.01;
+    }};
+  }
+  return Object.freeze({findSpawnPoints,duelOptions});
+});

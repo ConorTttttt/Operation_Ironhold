@@ -161,13 +161,19 @@
   }
   class DuoHost{
     constructor({mode='coop',bufferInputs=false,bufferHost=false,move,ground,ceiling=null,mantle=null,
+      spawnPoints=[],canSee=()=>false,protectTicks=0,random=Math.random,
       spawns={p1:{x:0,y:0,z:24},p2:{x:3,y:0,z:24}}}={}){
       if(!['coop','pvp'].includes(mode)||typeof move!=='function'||typeof ground!=='function'||
           (ceiling!==null&&typeof ceiling!=='function')||
           (mantle!==null&&typeof mantle!=='function'))throw Error('invalid host options');
-      this.mode=mode;this.env={move,ground,ceiling,mantle};this.spawns=spawns;
+      this.mode=mode;this.env={move,ground,ceiling,mantle};
+      // A duel picks a place for every life. Co-op, or a yard with too few, keeps the fixed pair.
+      this.spawnPoints=mode==='pvp'&&spawnPoints.length>1?spawnPoints:null;
+      Object.assign(this,{canSee,random,protectTicks:mode==='pvp'?protectTicks:0});
+      if(this.spawnPoints){const p1=this.chooseSpawn({x:0,y:0,z:0});spawns={p1,p2:this.chooseSpawn(p1)};}
+      this.spawns=spawns;
       this.players={p1:createPlayer(spawns.p1.x,spawns.p1.z),p2:createPlayer(spawns.p2.x,spawns.p2.z)};
-      this.players.p1.y=spawns.p1.y||0;this.players.p2.y=spawns.p2.y||0;
+      for(const id of ['p1','p2']){this.players[id].y=spawns[id].y||0;this.players[id].yaw=spawns[id].yaw||0;}
       this.remote=this.players.p2; // compatibility with Phase 3 adapter
       this.lastSeq={p1:-1,p2:-1};this.lastConsumedSeq={p1:-1,p2:-1};
       this.actionCounters={p1:{jumpPress:0,reloadPress:0},p2:{jumpPress:0,reloadPress:0}};
@@ -179,6 +185,19 @@
       this.tick=0;this.score={p1:0,p2:0};this.state='lobby';
       this.ready={p1:false,p2:false};this.countdownTicks=0;this.matchTicks=cfg.matchTicks;
     }
+    pickFrom(list){return list[Math.min(list.length-1,Math.floor(this.random()*list.length))];}
+    /** Far from the enemy and out of their sight. Any of the better ones, so it can't be predicted. */
+    chooseSpawn(enemy){
+      const far=p=>Math.hypot(p.x-enemy.x,p.z-enemy.z);
+      const most=Math.max(...this.spawnPoints.map(far)),half=this.spawnPoints.filter(p=>far(p)>=most*.5);
+      const hidden=half.filter(p=>!this.canSee(enemy,p)),pool=hidden.length?hidden:half;
+      const best=Math.max(...pool.map(far));
+      return this.pickFrom(pool.filter(p=>far(p)>=best*.6));
+    }
+    /** A new life can't be hurt for a moment, or until it shoots. The page also takes its first view from here. */
+    protect(id){if(this.protectTicks)this.players[id].shield={until:this.tick+this.protectTicks,yaw:this.spawns[id].yaw||0};}
+    endProtection(id){delete this.players[id].shield;}
+    beginPlay(){this.state='playing';this.protect('p1');this.protect('p2');}
     accept(c,id='p2'){
       if(!this.players[id]||!validateInput(c)||c.seq<=this.lastSeq[id])return false;
       const buffer=this.inputBuffer[id];
@@ -202,11 +221,11 @@
       return true;
     }
     startImmediately(){if(this.state!=='lobby'&&this.state!=='countdown')return false;
-      this.state='playing';this.ready.p1=true;this.ready.p2=true;this.countdownTicks=0;return true;}
+      this.beginPlay();this.ready.p1=true;this.ready.p2=true;this.countdownTicks=0;return true;}
     finish(reason='complete'){if(this.state==='finished')return false;this.state='finished';this.reason=reason;return true;}
     step(){
       this.tick++;
-      if(this.state==='countdown'){if(--this.countdownTicks<=0)this.state='playing';return;}
+      if(this.state==='countdown'){if(--this.countdownTicks<=0)this.beginPlay();return;}
       if(this.state!=='playing')return;
       this.matchTicks=Math.max(0,this.matchTicks-1);
       for(const id of ['p1','p2']){
@@ -216,9 +235,13 @@
           const stale=buffer?.clear();
           if(stale){this.useCommand(id,stale);this.pendingActions[id]={jump:false,reload:false};this.lastConsumedSeq[id]=stale.seq;}
           if(this.mode==='pvp'&&p.respawnAt&&this.tick>=p.respawnAt){
+          const other=this.players[id==='p1'?'p2':'p1'];
+          if(this.spawnPoints)this.spawns[id]=this.chooseSpawn(other);
           const next=createPlayer(this.spawns[id].x,this.spawns[id].z);
-          Object.assign(p,next,{y:this.spawns[id].y||0,lifeId:p.lifeId+1,kills:p.kills,deaths:p.deaths});
+          Object.assign(p,next,{y:this.spawns[id].y||0,yaw:this.spawns[id].yaw||0,lifeId:p.lifeId+1,kills:p.kills,deaths:p.deaths});
+          this.protect(id);
         }continue;}
+        if(p.shield&&this.tick>=p.shield.until)this.endProtection(id);
         if(p.reloadUntil&&this.tick>=p.reloadUntil){
           if(p.reloadWeapon===p.weapon){
             const n=Math.min(WEAPON_LOADOUT[p.weapon].magSize-p.mag,p.reserve);
@@ -265,7 +288,7 @@
         }
     }
     damage(id,damage,attacker='ai'){
-      const p=this.players[id];if(!p||!finite(damage)||damage<0||damage>500||!p.alive||
+      const p=this.players[id];if(!p||!finite(damage)||damage<0||damage>500||!p.alive||p.shield||
         (this.mode==='coop'&&this.players[attacker]))return false;
       const absorbed=Math.min(p.armor,damage*.5);p.armor-=absorbed;p.hp=Math.max(0,p.hp-(damage-absorbed));
       if(p.hp===0){p.alive=false;p.deaths++;if(attacker!==id&&this.players[attacker]){

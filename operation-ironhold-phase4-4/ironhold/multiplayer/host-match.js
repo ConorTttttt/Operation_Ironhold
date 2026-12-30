@@ -161,7 +161,7 @@
             {trustMs:id==='p1'?250:LAG.viewTrustMs})),
             spreadRadians:this.accuracy[id].spread(p)});
         if(shot.status!=='fired')continue;
-        this.accuracy[id].fired(p);
+        this.accuracy[id].fired(p);core.endProtection(id);
         p.mag=shot.remainingMag;p.inventory[p.weapon].mag=p.mag;
         for(const pellet of shot.pellets){
           if(pellet.status!=='hit')continue;
