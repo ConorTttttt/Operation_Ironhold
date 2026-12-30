@@ -9,7 +9,7 @@ const http=require('node:http'),net=require('node:net'),dgram=require('node:dgra
 const {THREE,sourceFiles,fingerprint,sha256}=require('./files.cjs');
 const pairing=require('./pairing.cjs');
 const HOURS=4;
-const TYPES={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.cjs':'text/javascript; charset=utf-8'};
+const TYPES={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.cjs':'text/javascript; charset=utf-8','.flac':'audio/flac'};
 
 /* ---- the connection, in its own process ---------------------------------- */
 function runSidecar(){
@@ -149,7 +149,8 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
   });
 
   const files=new Map();
-  for(const f of ['index.html',...fs.readdirSync(path.join(game,'multiplayer')).filter(f=>/\.js$/.test(f)&&!/\.test\./.test(f)).map(f=>'multiplayer/'+f)])
+  for(const f of ['index.html',...fs.readdirSync(path.join(game,'multiplayer')).filter(f=>/\.js$/.test(f)&&!/\.test\./.test(f)).map(f=>'multiplayer/'+f),
+    ...fs.readdirSync(path.join(game,'audio')).filter(f=>/\.flac$/.test(f)).map(f=>'audio/'+f)])
     files.set('/'+f,()=>fs.readFileSync(path.join(game,f)));
   if(three){ // the copy in the app, so a match doesn't need the internet
     files.set('/'+THREE.path,()=>fs.readFileSync(three));

@@ -14,6 +14,7 @@ const hooks = fs.readFileSync('tools/wavedash-hooks.js', 'utf8');
 html = html.replace(/<\/body>\s*<\/html>\s*$/, `<script>\n${hooks}</script>\n</body>\n</html>\n`);
 fs.writeFileSync(`${out}/index.html`, html);
 
+fs.cpSync('audio', `${out}/audio`, { recursive: true });
 const res = await fetch(CDN);
 if (!res.ok) throw new Error(`three.js download failed: ${res.status}`);
 fs.writeFileSync(`${out}/three.min.js`, Buffer.from(await res.arrayBuffer()));

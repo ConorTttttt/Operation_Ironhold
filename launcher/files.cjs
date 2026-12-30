@@ -14,6 +14,7 @@ function sourceFiles(root){
   const code=f=>/\.c?js$/.test(f)&&!/\.test\./.test(f);
   out.push({path:'game/index.html',from:path.join(root,GAME,'index.html')});
   add(`${GAME}/multiplayer`,code,'game/multiplayer');
+  add(`${GAME}/audio`,f=>/\.(flac|md)$/.test(f),'game/audio');
   add(`${GAME}/network`,code,'game/network');
   add(`${GAME}/network/moq`,code,'game/network/moq');
   add('launcher',f=>['app.cjs','pairing.cjs','files.cjs','page.html'].includes(f),'launcher');

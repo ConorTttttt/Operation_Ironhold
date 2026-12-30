@@ -482,6 +482,7 @@
 <script src="multiplayer/shot-repeat.js"></script>
 <script src="multiplayer/link-health.js"></script>
 <script src="multiplayer/remote-shots.js"></script>
+<script src="multiplayer/footfalls.js"></script>
 <script src="multiplayer/map-seed.js"></script>
 <script src="multiplayer/map-collision.js"></script>
 <script src="multiplayer/host-match.js"></script>
@@ -567,22 +568,51 @@ function mergeGeoms(list){
 }
 
 /* =========================================================================
-   1. AUDIO — 100% procedural Web Audio
+   1. AUDIO — recordings from audio/, with generated sounds as a stand-in
+   for any that can't be loaded (for example when opened straight from disk)
    ========================================================================= */
 const SFX = (function(){
-  let ctx=null, master=null, noiseBuf=null, ready=false, ambNodes=[];
-  let verbSend=null;
+  let ctx=null, master=null, output=null, noiseBuf=null, ready=false, ambNodes=[];
+  let verbSend=null, volume=1;
+  const LOUDNESS = 0.85;
+  const SOUNDS = {                          // name: how many recordings there are of it
+    rifle:4, shotgun:3, pistol:4, sniper:3, rifle_far:2, shotgun_far:2, pistol_far:2, sniper_far:2,
+    step_concrete:5, step_metal:5, step_wood:5, land:4,
+    hit_concrete:4, hit_metal:4, hit_wood:4, hit_flesh:4, kill:2, shell:3, shotgun_shell:3,
+    rifle_magout:0, rifle_magin:0, rifle_bolt:0, rifle_dry:0, rifle_draw:0, rifle_select:0,
+    pistol_magout:0, pistol_magin:0, pistol_bolt:0, pistol_dry:0,
+    shotgun_back:0, shotgun_forward:0, shotgun_dry:0,
+    sniper_magout:0, sniper_magin:0, sniper_back:0, sniper_forward:0, sniper_dry:0
+  };
+  const buffers = {}, lastPick = {};
+
+  /* Decoded before the first click, so nothing has to load in a fight. */
+  if (window.OfflineAudioContext && /^http/.test(location.protocol)){
+    const decoder = new OfflineAudioContext(2, 1, 48000);
+    for (const [name, n] of Object.entries(SOUNDS)){
+      buffers[name] = [];
+      for (const file of n ? Array.from({length:n}, (_,i)=>`${name}_${i+1}`) : [name])
+        fetch(`audio/${file}.flac`)
+          .then(r => r.ok ? r.arrayBuffer() : Promise.reject(Error(r.status)))
+          .then(b => decoder.decodeAudioData(b))
+          .then(b => buffers[name].push(b))
+          .catch(e => console.warn(`[Ironhold] ${file} not loaded, using a generated sound:`, e.message));
+    }
+  }
 
   function init(){
     if (ctx) { if (ctx.state==='suspended') ctx.resume(); return; }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
-    ctx = new AC();
+    ctx = new AC({latencyHint:'interactive'});
+    /* catches the peaks when several guns fire at once, and otherwise stays out of the way */
     const comp = ctx.createDynamicsCompressor();
-    comp.threshold.value=-14; comp.knee.value=24; comp.ratio.value=9;
-    comp.attack.value=0.003; comp.release.value=0.22;
-    master = ctx.createGain(); master.gain.value = 0.85;
-    master.connect(comp); comp.connect(ctx.destination);
+    comp.threshold.value=-9; comp.knee.value=9; comp.ratio.value=12;
+    comp.attack.value=0.002; comp.release.value=0.16;
+    /* volume comes after it, so turning the game down doesn't change its character */
+    output = ctx.createGain(); output.gain.value = LOUDNESS*volume;
+    master = ctx.createGain();
+    master.connect(comp); comp.connect(output); output.connect(ctx.destination);
 
     const len = ctx.sampleRate*2;
     noiseBuf = ctx.createBuffer(1,len,ctx.sampleRate);
@@ -624,28 +654,105 @@ const SFX = (function(){
     startAmbient();
   }
   const T = ()=> ctx.currentTime;
-
-  function panner(pan){
-    if (!ctx.createStereoPanner) return null;
-    const p = ctx.createStereoPanner();
-    p.pan.value = clamp(pan,-1,1);
-    return p;
+  /* A paused sound clock would save everything up and play it all at once on return. */
+  const silent = ()=> !ready || ctx.state==='suspended';
+  function setVolume(v){
+    volume = clamp(Number(v)||0, 0, 1);
+    if (output) output.gain.setTargetAtTime(LOUDNESS*volume, T(), 0.015);
   }
-  function chain(nodes, pan, out, verb){
+
+  /* ------------------------------- places ------------------------------
+     `at` is where in the world a sound happens: {x,y,z}, or nothing for a
+     sound this player makes. Headphone cues (HRTF) tell front from back.  */
+  const ear = {x:0,y:0,z:0};
+  let earFwd = {x:0,y:0,z:-1}, earSide = {x:1,y:0,z:0};
+  function listen(cam){
+    const e = cam.matrixWorld.elements;
+    ear.x=cam.position.x; ear.y=cam.position.y; ear.z=cam.position.z;
+    earFwd = {x:-e[8], y:-e[9], z:-e[10]}; earSide = {x:e[0], y:e[1], z:e[2]};
+    if (!ctx) return;
+    const l = ctx.listener;
+    if (l.positionX){
+      l.positionX.value=ear.x; l.positionY.value=ear.y; l.positionZ.value=ear.z;
+      l.forwardX.value=earFwd.x; l.forwardY.value=earFwd.y; l.forwardZ.value=earFwd.z;
+      l.upX.value=e[4]; l.upY.value=e[5]; l.upZ.value=e[6];
+    } else {                                // Firefox
+      l.setPosition(ear.x, ear.y, ear.z);
+      l.setOrientation(earFwd.x, earFwd.y, earFwd.z, e[4], e[5], e[6]);
+    }
+  }
+  const away = at => at ? Math.hypot(at.x-ear.x, at.y-ear.y, at.z-ear.z) : 0;
+  /** Connects `from` through a spot in the world, and returns the last node. */
+  function placed(from, at, precise){
+    const p = ctx.createPanner();
+    from.connect(p);
+    p.panningModel = precise ? 'HRTF' : 'equalpower';
+    p.rolloffFactor = 0;                    // how sound fades with distance is decided per sound
+    /* sounds on top of the listener have no direction, so don't let them flip sides */
+    if (away(at) < 0.4) at = {x:ear.x+earFwd.x, y:ear.y+earFwd.y, z:ear.z+earFwd.z};
+    if (p.positionX){ p.positionX.value=at.x; p.positionY.value=at.y; p.positionZ.value=at.z; }
+    else p.setPosition(at.x, at.y, at.z);
+    if (!precise || !ctx.createStereoPanner) return p;
+    /* The headphone cues barely separate low sounds left from right, and speakers
+       lose them altogether, so lean the sound to its side as well. */
+    const lean = ctx.createStereoPanner(), d = away(at)||1;
+    lean.pan.value = clamp(0.55*((at.x-ear.x)*earSide.x+(at.y-ear.y)*earSide.y+(at.z-ear.z)*earSide.z)/d, -1, 1);
+    p.connect(lean);
+    return lean;
+  }
+  let wallRay=null;
+  /** Is there something solid between this player and a sound? */
+  function behindWall(at){
+    const d = away(at);
+    if (d < 1.5) return false;
+    wallRay = wallRay || {ray:new THREE.Raycaster(), from:new THREE.Vector3(), dir:new THREE.Vector3()};
+    wallRay.from.set(ear.x, ear.y, ear.z);
+    wallRay.dir.set((at.x-ear.x)/d, (at.y-ear.y)/d, (at.z-ear.z)/d);
+    wallRay.ray.set(wallRay.from, wallRay.dir); wallRay.ray.far = d-0.6;
+    return wallRay.ray.intersectObjects(worldSolid, false).length > 0;
+  }
+
+  /* ----------------------------- recordings ---------------------------- */
+  let voices = 0;
+  /** Plays one recording. False if there is none, so the caller can generate the sound. */
+  function play(name, o={}){
+    const set = buffers[name];
+    if (!set || !set.length) return false;
+    const gain = o.gain===undefined ? 1 : o.gain;
+    if (silent() || gain < 0.004 || voices >= 56) return true;
+    let i = Math.floor(Math.random()*set.length);
+    if (i===lastPick[name]) i = (i+1)%set.length;      // never the same one twice running
+    lastPick[name] = i;
+    const src = ctx.createBufferSource(); src.buffer = set[i];
+    const vary = o.vary===undefined ? 0.03 : o.vary;
+    src.playbackRate.value = (o.rate||1) * (1 + (Math.random()*2-1)*vary);
+    const g = ctx.createGain(); g.gain.value = gain;
+    let end = src;
+    const next = n => { end.connect(n); end = n; };
+    if (o.lp){ const f=ctx.createBiquadFilter(); f.type='lowpass'; f.frequency.value=o.lp; f.Q.value=0.4; next(f); }
+    next(g);
+    if (o.at) end = placed(end, o.at, o.precise);
+    end.connect(master);
+    if (o.verb && verbSend){ const s=ctx.createGain(); s.gain.value=o.verb; g.connect(s); s.connect(verbSend); }
+    voices++; src.onended = ()=>{ voices--; end.disconnect(); };
+    src.start(T() + (o.delay||0));
+    return true;
+  }
+
+  /* ------------------------------ generated ---------------------------- */
+  function chain(nodes, o){
     let prev=null;
     for (const n of nodes){ if (prev) prev.connect(n); prev=n; }
-    const p = pan ? panner(pan) : null;
-    if (p){ prev.connect(p); prev=p; }
-    prev.connect(out||master);
-    if (verb && verbSend && !out){
-      const s = ctx.createGain(); s.gain.value = verb;
+    if (o.at) prev = placed(prev, o.at, o.precise);
+    prev.connect(master);
+    if (o.verb && verbSend){
+      const s = ctx.createGain(); s.gain.value = o.verb;
       prev.connect(s); s.connect(verbSend);
     }
-    return nodes[0];
   }
   /* burst of filtered noise */
   function noise(o){
-    if(!ready) return;
+    if(silent()) return;
     const t0 = T() + (o.delay||0);
     const src = ctx.createBufferSource();
     src.buffer = noiseBuf;
@@ -658,13 +765,13 @@ const SFX = (function(){
     g.gain.setValueAtTime(0.0001,t0);
     g.gain.exponentialRampToValueAtTime(Math.max(.0002,o.gain||.4), t0+(o.atk||0.002));
     g.gain.exponentialRampToValueAtTime(0.0001, t0+(o.dur||.15));
-    chain([src,f,g], o.pan, o.out, o.verb);
+    chain([src,f,g], o);
     src.start(t0, Math.random()*1.5);
     src.stop(t0+(o.dur||.15)+0.02);
   }
   /* tonal element */
   function tone(o){
-    if(!ready) return;
+    if(silent()) return;
     const t0 = T() + (o.delay||0);
     const osc = ctx.createOscillator();
     osc.type = o.type||'sine';
@@ -676,7 +783,7 @@ const SFX = (function(){
     g.gain.exponentialRampToValueAtTime(0.0001, t0+(o.dur||.2));
     const nodes=[osc,g];
     if (o.lp){ const f=ctx.createBiquadFilter(); f.type='lowpass'; f.frequency.value=o.lp; nodes.splice(1,0,f); }
-    chain(nodes, o.pan, o.out, o.verb);
+    chain(nodes, o);
     osc.start(t0); osc.stop(t0+(o.dur||.2)+0.02);
   }
 
@@ -700,53 +807,60 @@ const SFX = (function(){
     /* distant metal creaks */
     (function creak(){
       if(!ready) return;
-      tone({type:'sawtooth', f0:rand(90,220), f1:rand(60,130), dur:rand(.7,1.6), gain:0.012, lp:700, pan:rand(-.9,.9)});
+      tone({type:'sawtooth', f0:rand(90,220), f1:rand(60,130), dur:rand(.7,1.6), gain:0.012, lp:700,
+            at:{x:ear.x+rand(-20,20), y:4, z:ear.z+rand(-20,20)}});
       setTimeout(creak, rand(6000,15000));
     })();
   }
 
   /* ------------------------------ weapons ------------------------------ */
-  function gunshot(kind, pan, dist){
-    if(!ready) return;
-    dist = dist||0;
-    const far = clamp(1 - dist/55, 0.12, 1);
-    const vol = far*far;
-    const delay = dist/340;
+  const GUN = { rifle:0.74, shotgun:1.05, pistol:0.68, sniper:1.10 };
+  /** A shot by this player, or by someone else at `at`. */
+  function gunshot(kind, at){
+    if (!GUN[kind]) kind = 'pistol';
+    if (!at){
+      if (!play(kind, {gain:GUN[kind], verb:.30})) madeUpShot(kind);
+      return;
+    }
+    /* Close by you hear the crack; across the yard the air and the containers leave
+       a duller report that arrives a moment later. Walls take the edge off both. */
+    const d = away(at), far = clamp((d-8)/34, 0, 1), wall = behindWall(at);
+    const loud = GUN[kind] / (1 + d/22) * (wall?0.62:1), o = {at, precise:true, delay:d/340};
+    const near = play(kind, {...o, gain:loud*Math.sqrt(1-far), verb:.18, lp:wall?1500:0});
+    const distant = play(kind+'_far', {...o, gain:loud*1.25*Math.sqrt(far), verb:.25, lp:wall?1300:0});
+    if (!near || !distant) madeUpShot(kind, at, loud/GUN[kind]);
+  }
+  function madeUpShot(kind, at, vol=1){
+    const o = {at, precise:true, delay:away(at)/340};
     if (kind==='rifle'){
       /* transient stack: a hard crack, a mid body and a chest thump. The
          sub-100Hz layer is what makes a shot feel like it has recoil. */
-      noise({type:'highpass',freq:4200,gain:.62*vol,dur:.022,atk:.0004,pan,delay});
-      noise({freq:2100,q:.7,gain:.90*vol,dur:.14,atk:.001,sweep:600,pan,delay,verb:.55});
-      noise({type:'lowpass',freq:420,gain:.66*vol,dur:.11,atk:.001,pan,delay,verb:.35});
-      tone({type:'triangle',f0:210,f1:48,dur:.10,gain:.42*vol,pan,delay});
-      tone({type:'sine',f0:82,f1:38,dur:.14,gain:.34*vol,lp:200,pan,delay});
-      noise({type:'highpass',freq:1400,gain:.10*vol,dur:.42,atk:.02,pan,delay:delay+.02});
+      noise({...o,type:'highpass',freq:4200,gain:.62*vol,dur:.022,atk:.0004});
+      noise({...o,freq:2100,q:.7,gain:.90*vol,dur:.14,atk:.001,sweep:600,verb:.55});
+      noise({...o,type:'lowpass',freq:420,gain:.66*vol,dur:.11,atk:.001,verb:.35});
+      tone({...o,type:'triangle',f0:210,f1:48,dur:.10,gain:.42*vol});
     } else if (kind==='shotgun'){
-      noise({type:'highpass',freq:3600,gain:.50*vol,dur:.026,atk:.0004,pan,delay});
-      noise({type:'lowpass',freq:900,gain:1.05*vol,dur:.42,atk:.001,sweep:170,pan,delay,verb:.75});
-      noise({freq:1500,q:.6,gain:.60*vol,dur:.12,atk:.001,pan,delay});
-      tone({type:'sine',f0:110,f1:30,dur:.32,gain:.72*vol,pan,delay});
-      tone({type:'sine',f0:62,f1:28,dur:.20,gain:.40*vol,lp:150,pan,delay});
-      noise({type:'highpass',freq:900,gain:.16*vol,dur:.70,atk:.03,pan,delay:delay+.02});
+      noise({...o,type:'highpass',freq:3600,gain:.50*vol,dur:.026,atk:.0004});
+      noise({...o,type:'lowpass',freq:900,gain:1.05*vol,dur:.42,atk:.001,sweep:170,verb:.75});
+      noise({...o,freq:1500,q:.6,gain:.60*vol,dur:.12,atk:.001});
+      tone({...o,type:'sine',f0:110,f1:30,dur:.32,gain:.72*vol});
     } else if (kind==='sniper'){
-      /* a supersonic crack over a deep body, plus a long tail that keeps
-         ringing after the transient — reads as much louder than the rifle */
-      noise({type:'highpass',freq:5200,gain:.85*vol,dur:.014,atk:.0002,pan,delay});
-      noise({type:'highpass',freq:3200,gain:1.0*vol,dur:.05,atk:.0005,pan,delay});
-      noise({freq:1250,q:.5,gain:1.05*vol,dur:.30,atk:.0008,sweep:340,pan,delay,verb:1.0});
-      noise({type:'lowpass',freq:260,gain:.95*vol,dur:.24,atk:.001,pan,delay,verb:.6});
-      tone({type:'triangle',f0:150,f1:34,dur:.28,gain:.62*vol,pan,delay});
-      tone({type:'sine',f0:58,f1:26,dur:.30,gain:.44*vol,lp:150,pan,delay});
-      noise({type:'bandpass',freq:900,q:.8,gain:.30*vol,dur:1.25,atk:.05,pan,delay:delay+.05});
-      noise({type:'highpass',freq:2200,gain:.14*vol,dur:.85,atk:.03,pan,delay:delay+.02});
+      noise({...o,type:'highpass',freq:3200,gain:1.0*vol,dur:.05,atk:.0005});
+      noise({...o,freq:1250,q:.5,gain:1.05*vol,dur:.30,atk:.0008,sweep:340,verb:1.0});
+      noise({...o,type:'lowpass',freq:260,gain:.95*vol,dur:.24,atk:.001,verb:.6});
+      tone({...o,type:'triangle',f0:150,f1:34,dur:.28,gain:.62*vol});
     } else { /* pistol */
-      noise({type:'highpass',freq:4600,gain:.42*vol,dur:.016,atk:.0003,pan,delay});
-      noise({freq:1700,q:1.1,gain:.70*vol,dur:.11,atk:.001,sweep:520,pan,delay,verb:.45});
-      noise({type:'lowpass',freq:340,gain:.40*vol,dur:.075,atk:.001,pan,delay});
-      tone({type:'square',f0:280,f1:70,dur:.06,gain:.24*vol,lp:1600,pan,delay});
-      tone({type:'sine',f0:96,f1:44,dur:.10,gain:.20*vol,lp:220,pan,delay});
-      noise({type:'highpass',freq:1800,gain:.07*vol,dur:.28,atk:.02,pan,delay:delay+.02});
+      noise({...o,type:'highpass',freq:4600,gain:.42*vol,dur:.016,atk:.0003});
+      noise({...o,freq:1700,q:1.1,gain:.70*vol,dur:.11,atk:.001,sweep:520,verb:.45});
+      noise({...o,type:'lowpass',freq:340,gain:.40*vol,dur:.075,atk:.001});
+      tone({...o,type:'square',f0:280,f1:70,dur:.06,gain:.24*vol,lp:1600});
     }
+  }
+  /** A bullet passing close by, `miss` metres from this player's head. */
+  function whizz(at, miss){
+    const v = clamp(1-miss/3, .15, 1);
+    noise({at,type:'highpass',freq:3800,gain:.75*v,dur:.018,atk:.0003,verb:.12});
+    noise({at,freq:rand(2600,3600),q:2.4,sweep:rand(700,1100),gain:.34*v,dur:.16,atk:.004,delay:.008});
   }
   /* squelch + carrier blip under a squad callout */
   function radio(){
@@ -754,24 +868,42 @@ const SFX = (function(){
     tone({type:'square',f0:1180,f1:1180,dur:.028,gain:.028,lp:3000,delay:.03});
     noise({type:'bandpass',freq:1800,q:2.0,gain:.030,dur:.09,atk:.004,delay:.055});
   }
-  function dryFire(){ tone({type:'square',f0:1500,f1:700,dur:.035,gain:.10,lp:4000});
-                      noise({type:'highpass',freq:3000,gain:.10,dur:.04}); }
 
-  function magOut(){ noise({type:'bandpass',freq:2300,q:2,gain:.20,dur:.07});
-                     tone({type:'square',f0:520,f1:300,dur:.05,gain:.07,lp:2500}); }
-  function magIn(){  noise({type:'lowpass',freq:1300,gain:.30,dur:.09,atk:.001});
-                     tone({type:'square',f0:240,f1:120,dur:.07,gain:.10,lp:1800}); }
-  function boltClick(){ noise({type:'highpass',freq:3200,gain:.24,dur:.05,atk:.001});
-                        tone({type:'square',f0:1100,f1:600,dur:.04,gain:.08,lp:5000}); }
+  /* Handling: `kind` is the gun in this player's hands unless it is given. */
+  const held = ()=> WEAPONS[player.weapon].sound;
+  function dryFire(kind=held()){
+    if (play(kind+'_dry', {gain:.24})) return;
+    tone({type:'square',f0:1500,f1:700,dur:.035,gain:.10,lp:4000});
+    noise({type:'highpass',freq:3000,gain:.10,dur:.04}); }
+  function shell(delay){ return play('shotgun_shell', {gain:.38, delay}); }
+  function magOut(kind=held()){
+    if (kind==='shotgun' ? shell(.12) && shell(.62) : play(kind+'_magout', {gain:.27, delay:.05})) return;
+    noise({type:'bandpass',freq:2300,q:2,gain:.20,dur:.07});
+    tone({type:'square',f0:520,f1:300,dur:.05,gain:.07,lp:2500}); }
+  function magIn(kind=held()){
+    if (kind==='shotgun' ? shell(.08) && shell(.55) : play(kind+'_magin', {gain:.32})) return;
+    noise({type:'lowpass',freq:1300,gain:.30,dur:.09,atk:.001});
+    tone({type:'square',f0:240,f1:120,dur:.07,gain:.10,lp:1800}); }
+  /** The last click of a reload: the bolt, slide or pump going home. */
+  function boltClick(kind=held()){
+    if (play(kind==='shotgun'||kind==='sniper' ? kind+'_forward' : kind+'_bolt', {gain:.30})) return;
+    noise({type:'highpass',freq:3200,gain:.24,dur:.05,atk:.001});
+    tone({type:'square',f0:1100,f1:600,dur:.04,gain:.08,lp:5000}); }
+  function draw(kind){
+    if (!play(kind==='pistol' ? 'pistol_bolt' : 'rifle_draw',
+              {gain:.20, delay:.20, rate:kind==='shotgun'||kind==='sniper'?.86:1})) boltClick(kind); }
+  function select(){ if (!play('rifle_select', {gain:.22})) boltClick(); }
   function pumpSound(back){
+    if (play(back?'shotgun_back':'shotgun_forward', {gain:.50})) return;
     noise({type:'bandpass',freq:back?1500:2600,q:2.2,gain:.30,dur:.09,atk:.001});
     tone({type:'square',f0:back?380:820,f1:back?200:420,dur:.06,gain:.09,lp:3000});
   }
   /* phase 0 = lift+pull, 1 = push+lock */
   function boltCycle(phase){
+    if (play(phase?'sniper_forward':'sniper_back', {gain:.32, delay:phase?0:.16})) return;
     if (phase===0){
       noise({type:'bandpass',freq:2900,q:3.0,gain:.26,dur:.05,atk:.001});
-      noise({type:'bandpass',freq:1250,q:1.6,gain:.30,dur:.16,atk:.004,sweep:-420,delay:.05});
+      noise({type:'bandpass',freq:1250,q:1.6,gain:.30,dur:.16,atk:.004,sweep:420,delay:.05});
       tone({type:'square',f0:520,f1:250,dur:.10,gain:.07,lp:2600,delay:.04});
     } else {
       noise({type:'bandpass',freq:1500,q:1.8,gain:.26,dur:.11,atk:.003,sweep:600});
@@ -779,44 +911,76 @@ const SFX = (function(){
       tone({type:'square',f0:900,f1:420,dur:.05,gain:.09,lp:4200,delay:.09});
     }
   }
-  function shellDrop(pan){
-    noise({type:'bandpass',freq:rand(3000,5200),q:6,gain:.10,dur:.09,pan});
-    tone({type:'triangle',f0:rand(1500,2600),f1:rand(700,1200),dur:.10,gain:.045,pan});
+  function shellDrop(at){
+    if (play('shell', {at, gain:.10*fade(at,14), vary:.12})) return;
+    noise({type:'bandpass',freq:rand(3000,5200),q:6,gain:.10,dur:.09,at});
+    tone({type:'triangle',f0:rand(1500,2600),f1:rand(700,1200),dur:.10,gain:.045,at});
   }
-  function footstep(vol,pan){
-    noise({type:'lowpass',freq:rand(380,620),gain:.16*vol,dur:.075,atk:.002,rate:rand(.85,1.15),pan});
-    noise({type:'highpass',freq:rand(2400,4200),gain:.045*vol,dur:.035,pan});
+
+  /* ------------------------------- bodies ------------------------------ */
+  const fade = (at, reach)=> at ? Math.pow(clamp(1-away(at)/reach,0,1), 1.4) : 1;
+  /** vol 1 is a brisk walk. `reach` is how far off someone else's can be heard. */
+  function footstep(vol, surface='concrete', at, reach=20){
+    let v = vol*fade(at, reach), lp = 0;
+    if (v < .01) return;
+    if (at && behindWall(at)){ v *= .6; lp = 900; }
+    /* others are louder than you: their steps are information, yours are company */
+    if (play('step_'+surface, {at, precise:true, gain:v*(at?.60:.26), lp, vary:.07, verb:at?.04:0})) return;
+    noise({type:'lowpass',freq:rand(380,620),gain:.16*v*(at?2.4:1),dur:.075,atk:.002,rate:rand(.85,1.15),at,precise:true});
+    noise({type:'highpass',freq:rand(2400,4200),gain:.045*v*(at?2.4:1),dur:.035,at,precise:true});
   }
-  function jumpSound(){ noise({type:'lowpass',freq:500,gain:.10,dur:.09}); }
-  function landSound(f){ noise({type:'lowpass',freq:300,gain:.10+.28*f,dur:.16,atk:.002});
-                         tone({type:'sine',f0:110,f1:44,dur:.13,gain:.14*f}); }
-  function impactWall(pan,dist){
-    const v = clamp(1-dist/60,.15,1);
-    noise({type:'bandpass',freq:rand(2200,3800),q:2.5,gain:.26*v,dur:.07,atk:.001,pan});
-    noise({type:'lowpass',freq:700,gain:.14*v,dur:.09,pan});
-    if (Math.random()<0.28) tone({type:'sine',f0:rand(2400,3400),f1:rand(700,1100),dur:.30,gain:.05*v,pan});
+  function jumpSound(at, surface){ footstep(at?1:.8, surface, at, 18);
+                                   noise({type:'bandpass',freq:900,q:.6,gain:.05*fade(at,18),dur:.12,atk:.02,at}); }
+  function landSound(f, at, surface){
+    footstep(.7+.5*f, surface, at, 24);
+    if (play('land', {at, precise:true, gain:(.22+.45*f)*fade(at,24)*(at?1.2:1)})) return;
+    noise({type:'lowpass',freq:300,gain:(.10+.28*f)*fade(at,24),dur:.16,atk:.002,at});
   }
-  function impactFlesh(pan,dist){
-    const v = clamp(1-dist/60,.2,1);
-    noise({type:'lowpass',freq:rand(250,420),gain:.42*v,dur:.13,atk:.001,pan});
-    tone({type:'sine',f0:160,f1:60,dur:.10,gain:.16*v,pan});
+  function impactWall(at, surface='concrete'){
+    const v = 1/(1+away(at)/9);
+    if (!play('hit_'+surface, {at, gain:.52*v, vary:.10, verb:.12, delay:away(at)/340})){
+      noise({type:'bandpass',freq:rand(2200,3800),q:2.5,gain:.26*v,dur:.07,atk:.001,at});
+      noise({type:'lowpass',freq:700,gain:.14*v,dur:.09,at});
+    }
+    /* now and then one skips off */
+    if (surface!=='wood' && Math.random()<(surface==='metal'?.22:.12))
+      tone({type:'sine',f0:rand(2400,3400),f1:rand(700,1100),dur:.32,gain:.05*v,at,delay:.02});
+  }
+  function impactFlesh(at){
+    const v = 1/(1+away(at)/14);
+    if (play('hit_flesh', {at, gain:.60*v, vary:.08, delay:away(at)/340})) return;
+    noise({type:'lowpass',freq:rand(250,420),gain:.42*v,dur:.13,atk:.001,at});
+    tone({type:'sine',f0:160,f1:60,dur:.10,gain:.16*v,at});
   }
   function hitBeep(head){
+    noise({type:'highpass',freq:5200,gain:.10,dur:.014,atk:.0005});
     tone({type:'sine',f0:head?1900:1350,dur:.045,gain:.13});
     if (head) tone({type:'sine',f0:2550,dur:.05,gain:.11,delay:.045});
   }
-  function killChime(){ tone({type:'sine',f0:900,dur:.07,gain:.11});
-                        tone({type:'sine',f0:1350,dur:.11,gain:.11,delay:.06}); }
-  function enemyDeath(pan,dist){
-    const v=clamp(1-dist/50,.15,1);
-    tone({type:'sawtooth',f0:rand(240,330),f1:rand(60,95),dur:.55,gain:.13*v,lp:1100,pan});
-    noise({type:'lowpass',freq:500,gain:.22*v,dur:.35,atk:.03,pan,delay:.18});
+  /** This player's kill: a blow you feel and two rising notes, with a third for a headshot. */
+  function killChime(head){
+    play('kill', {gain:.40, vary:.01});
+    tone({type:'sine',f0:900,dur:.09,gain:.12,delay:.03});
+    tone({type:'sine',f0:1350,dur:.16,gain:.12,delay:.10});
+    if (head) tone({type:'triangle',f0:2025,dur:.24,gain:.11,delay:.17});
+  }
+  function enemyDeath(at){
+    const v=1/(1+away(at)/14);
+    tone({type:'sawtooth',f0:rand(200,260),f1:rand(60,95),dur:.45,gain:.09*v,lp:900,at});
+    if (!play('land', {at, gain:.7*v, delay:.42})) noise({type:'lowpass',freq:500,gain:.22*v,dur:.35,atk:.03,at,delay:.18});
+  }
+  /** This player going down. */
+  function death(){
+    play('land', {gain:.8, delay:.12, rate:.85});
+    tone({type:'sine',f0:190,f1:38,dur:.9,gain:.34,lp:400});
+    noise({type:'lowpass',freq:900,sweep:120,gain:.22,dur:.8,atk:.01});
   }
   function heartbeat(){
     tone({type:'sine',f0:62,f1:34,dur:.16,gain:.42,lp:180});
     tone({type:'sine',f0:52,f1:30,dur:.20,gain:.30,lp:180,delay:.20});
   }
   function damageTaken(){
+    play('hit_flesh', {gain:.50, rate:.9});
     noise({type:'lowpass',freq:220,gain:.30,dur:.20,atk:.002});
     tone({type:'sine',f0:150,f1:52,dur:.22,gain:.20});
   }
@@ -827,9 +991,12 @@ const SFX = (function(){
   function suspend(){ if (ctx && ctx.state==='running') ctx.suspend(); }
   function resume(){ if (ctx && ctx.state==='suspended') ctx.resume(); }
 
-  return { init, gunshot, radio, dryFire, magOut, magIn, boltClick, pumpSound, boltCycle, shellDrop, footstep,
-           jumpSound, landSound, impactWall, impactFlesh, hitBeep, killChime, enemyDeath,
-           heartbeat, damageTaken, alarm, suspend, resume };
+  return { init, setVolume, listen, gunshot, whizz, radio, dryFire, magOut, magIn, boltClick, draw, select,
+           pumpSound, boltCycle, shellDrop, footstep, jumpSound, landSound, impactWall, impactFlesh, hitBeep,
+           killChime, enemyDeath, death, heartbeat, damageTaken, alarm, suspend, resume,
+           get state(){ return {context:ctx&&ctx.state, voices, missing:Object.entries(SOUNDS)
+             .filter(([n,c])=>(buffers[n]||[]).length!==(c||1)).map(([n])=>n)}; },
+           get tap(){ return {ctx, master:output}; } };
 })();
 
 /* What happens in a multiplayer fight, for anything that wants to react, such as
@@ -844,11 +1011,65 @@ const SFX = (function(){
 const combatListeners = { 'remote-shot':[], hurt:[], kill:[], death:[] };
 function onCombat(type, fn){ combatListeners[type].push(fn); }
 function emitCombat(type, event){ for (const fn of combatListeners[type]) fn(event); }
-/* Plain defaults, the same sounds single player uses. */
-onCombat('remote-shot', e => SFX.gunshot(e.weapon, clamp((e.muzzle.x-camera.position.x)/16,-1,1),
-                                         e.muzzle.distanceTo(camera.position)));
+onCombat('remote-shot', e => {
+  SFX.gunshot(e.weapon, e.muzzle);
+  if (!e.hitMe) bulletsPast(e.muzzle, e.bullets.map(b => b.end));
+});
 onCombat('hurt', () => SFX.damageTaken());
-onCombat('kill', () => SFX.killChime());
+onCombat('kill', e => SFX.killChime(e.head));
+onCombat('death', () => SFX.death());
+
+/** The crack of the closest bullet, if any passed within 3 m of this player's head. */
+function bulletsPast(from, ends){
+  const near = ends.map(end => window.IronholdFootfalls.closestOnPath(from, end, camera.position))
+                   .filter(c => c.t > 0.02).sort((a,b) => a.distance-b.distance)[0];
+  if (near && near.distance < 3) SFX.whizz(near.point, near.distance);
+}
+
+/* What a thing sounds like when shot or walked on, from the name of its material. */
+function surfaceOf(object){
+  const m = object && object.material, mat = Array.isArray(m) ? m[0] : m;
+  const name = ((mat && mat.name) || '') + ' ' + ((object && object.name) || '');
+  if (/crate|wood|pallet|plank/i.test(name)) return 'wood';
+  if (/contain|metal|steel|barrel|rust|fence|charred/i.test(name)) return 'metal';
+  return 'concrete';
+}
+function surfaceUnder(p){
+  _downRay.set(_tmpV.set(p.x, p.y+0.3, p.z), DOWN); _downRay.far = 2;
+  const hit = _downRay.intersectObjects(groundMesh, false)[0];
+  return surfaceOf(hit && hit.object);
+}
+
+/* Everyone else's boots. In multiplayer also this player's jumps and landings, which
+   the shared movement code decides without going through updatePlayer(). */
+const GAIT = { crouch:{vol:.35, reach:7}, walk:{vol:.85, reach:19}, run:{vol:1.15, reach:27} };
+const walkers = new Map();
+function hearFootfalls(dt){
+  if (!G.running || G.over) return;
+  const hear = (who, p, grounded, own) => {
+    let f = walkers.get(who);
+    if (!f) walkers.set(who, f = new window.IronholdFootfalls.Footfalls());
+    const e = f.update({x:p.x, y:p.y, z:p.z, grounded}, dt);
+    if (!e || (own && e.type==='step')) return;
+    const at = own ? undefined : {x:p.x, y:p.y+0.1, z:p.z};
+    if (at && camera.position.distanceTo(p) > 28) return;
+    const surface = surfaceUnder(p);
+    if (e.type==='step') SFX.footstep(GAIT[e.gait].vol, surface, at, GAIT[e.gait].reach);
+    else if (e.type==='jump') SFX.jumpSound(at, surface);
+    else SFX.landSound(e.force, at, surface);
+  };
+  if (localMP){
+    if (!player.dead) hear('me', player.pos, player.onGround && player.mantleT<=0, true);
+    else walkers.delete('me');
+    const body = localMP.avatar;
+    if (body.visible){
+      const p = body.position, g = groundAt(p.x, p.z, p.y+0.3);
+      hear('them', p, g!==null && p.y-g < 0.12);
+    } else walkers.delete('them');
+  }
+  if (!localMP || localMP.mode==='coop')
+    for (const e of enemies) if (!e.dead) hear(e, e.obj.position, true);
+}
 
 /* =========================================================================
    2. RENDERER / SCENE / POST FX
@@ -1792,6 +2013,7 @@ const MAT = {
                                               color:0x71777d })
 };
 linearizeMats(MAT);
+for (const k in MAT) MAT[k].name = MAT[k].name || k;      // copies keep it; sounds go by it
 
 /* Hybrid V1 — two small texture-space height maps. Lighting-only relief:
    underlying worldSolid, collision, raycasts and physics remain unchanged.
@@ -3774,18 +3996,16 @@ function updateShells(dt){
       } else {
         s.v.y = -s.v.y*0.42; s.v.x*=0.62; s.v.z*=0.62;
         s.av.multiplyScalar(0.55);
-        const pan = clamp((s.mesh.position.x - camera.position.x)/12,-1,1);
-        SFX.shellDrop(pan);
+        SFX.shellDrop(s.mesh.position);
       }
     }
   }
 }
 
 /* --- impact effects --- */
-function fxImpactWall(point, normal, dist){
+function fxImpactWall(point, normal, dist, object){
   addDecal(point, normal);
-  const pan = clamp((point.x-camera.position.x)/14,-1,1);
-  SFX.impactWall(pan, dist);
+  SFX.impactWall(point, surfaceOf(object));
   /* spark cone off the surface, hottest at the core */
   for (let i=0;i<11;i++){
     const v = new THREE.Vector3(normal.x+rand(-.7,.7), normal.y+rand(-.2,1.0), normal.z+rand(-.7,.7))
@@ -3812,8 +4032,7 @@ function fxImpactWall(point, normal, dist){
   }
 }
 function fxImpactFlesh(point, dir, dist, head){
-  const pan = clamp((point.x-camera.position.x)/14,-1,1);
-  SFX.impactFlesh(pan, dist);
+  SFX.impactFlesh(point);
   const n = head?18:11;
   for (let i=0;i<n;i++){
     const v = new THREE.Vector3(-dir.x+rand(-.8,.8), rand(0.1,1.3), -dir.z+rand(-.8,.8))
@@ -5145,7 +5364,7 @@ addEventListener('keydown', e=>{
   if (e.code==='Digit4') switchWeapon(3);
   if (e.code==='KeyV'){
     const w = WEAPONS[player.weapon];
-    if (w.semiToggle){ w.semi=!w.semi; SFX.boltClick(); updateAmmoUI(); }
+    if (w.semiToggle){ w.semi=!w.semi; SFX.select(); updateAmmoUI(); }
   }
 });
 addEventListener('keyup', e=>{ keys[e.code]=false; });
@@ -5336,7 +5555,7 @@ function switchWeapon(i){
   player.switchTo = i;
   player.switching = WEAPONS[i].drawTime + 0.22;
   player.holsterAt = 0.22;
-  SFX.boltClick();
+  SFX.draw(WEAPONS[i].sound);
 }
 function startReload(){
   if(localMP && !localMP.isPlaying())return;
@@ -5440,7 +5659,7 @@ function fireWeapon(shown){
       } else {
         _hitN.set(0,1,0);
         if (h.face) _hitN.copy(h.face.normal).transformDirection(h.object.matrixWorld);
-        fxImpactWall(h.point, _hitN, h.distance);
+        fxImpactWall(h.point, _hitN, h.distance, h.object);
       }
     }
     if (p===0 || w.pellets<=3 || Math.random()<0.45)
@@ -5455,7 +5674,7 @@ function fireWeapon(shown){
   }
 
   /* --- feedback --- */
-  SFX.gunshot(w.sound, 0, 0);
+  SFX.gunshot(w.sound);
   alertToGunfire(w.noise || 34);
   w.spread = Math.min(w.spreadMax, w.spread + w.spreadShot);
 
@@ -5562,9 +5781,8 @@ function killEnemy(e, head, dir){
   G.kills++;
   if (head && !localMP) G.headshots++;   // multiplayer credits the shooter, see countHit
   killFeed(e.name, head);
-  SFX.killChime();
-  SFX.enemyDeath(clamp((e.obj.position.x-camera.position.x)/14,-1,1),
-                 e.obj.position.distanceTo(camera.position));
+  SFX.killChime(head);
+  SFX.enemyDeath(e.obj.position);
   G.killFlash = 1;
   UI.killCount.textContent = G.kills;
   UI.edgeGlow.style.opacity = '0.9';
@@ -5711,8 +5929,7 @@ function enemyShoot(e, atPoint){
   dir.addScaledVector(rgt, Math.cos(a)*r).addScaledVector(upv, Math.sin(a)*r).normalize();
 
   enemyMuzzleFlash(muzzle);
-  const pan = clamp((e.obj.position.x-camera.position.x)/16,-1,1);
-  SFX.gunshot(Math.random()<0.5?'rifle':'pistol', pan, dist);
+  SFX.gunshot(Math.random()<0.5?'rifle':'pistol', muzzle);
 
   /* trace against the world, then test the player capsule */
   losRay.set(muzzle, dir); losRay.far = 90;
@@ -5758,13 +5975,10 @@ function enemyShoot(e, atPoint){
     if(remote && localMP?.isHost) localMP.damageRemoteFromAI(dmg);
     else damagePlayer(dmg, e.obj.position);
   } else if (hits.length){
+    bulletsPast(muzzle, [end]);
     const n = hits[0].face ? hits[0].face.normal.clone().transformDirection(hits[0].object.matrixWorld)
                            : new THREE.Vector3(0,1,0);
-    fxImpactWall(hits[0].point, n, hits[0].distance);
-    /* near-miss whip crack */
-    if (hits[0].point.distanceTo(camera.position) < 4.5 && Math.random()<0.6){
-      SFX.impactWall(clamp((hits[0].point.x-camera.position.x)/6,-1,1), 2);
-    }
+    fxImpactWall(hits[0].point, n, hits[0].distance, hits[0].object);
   }
 }
 
@@ -5902,7 +6116,7 @@ function updateEnemy(e, dt){
         p.gun.position.y = gy;
         if (Math.abs(e.gunVel.y)<0.7){ e.gunVel=null; p.gun.rotation.set(rand(-.1,.1),rand(0,7),PI/2+rand(-.3,.3)); }
         else { e.gunVel.y*=-0.32; e.gunVel.x*=0.55; e.gunVel.z*=0.55; e.gunAV.multiplyScalar(0.5);
-               SFX.shellDrop(clamp((p.gun.position.x-camera.position.x)/14,-1,1)); }
+               SFX.shellDrop(p.gun.position); }
       }
     }
     return;
@@ -6299,7 +6513,7 @@ function startMantle(target){
   player.vel.set(0,0,0);
   player.onGround = false;
   player.jumpsLeft = 0;
-  SFX.footstep(0.5, 0);
+  SFX.footstep(0.5);
 }
 
 function updatePlayer(dt){
@@ -6454,7 +6668,7 @@ function updatePlayer(dt){
     if (k>=1){
       player.mantleT = 0; player.mantleTilt = 0;
       player.onGround = true; player.jumpsLeft = 1;
-      SFX.footstep(0.7, 0);
+      SFX.footstep(0.7, surfaceUnder(player.pos));
     } else player.onGround = false;
   } else {
   /* ---- horizontal move + collide ---- */
@@ -6482,7 +6696,7 @@ function updatePlayer(dt){
       const f2 = clamp(-prevVy/16, 0, 1);
       player.landShake = f2*0.9;
       player.shake = Math.min(1.5, player.shake + f2*0.55);
-      SFX.landSound(f2);
+      SFX.landSound(f2, undefined, surfaceUnder(player.pos));
     }
     player.pos.y = floorY;
     player.vel.y = 0;
@@ -6512,7 +6726,7 @@ function updatePlayer(dt){
     player.stepPhase += dt*hSpeed*(player.crouch?1.05:1.42);
     if (Math.floor(prev/PI) !== Math.floor(player.stepPhase/PI)){
       const vol = player.crouch?0.35:(player.sprint?1.15:0.8);
-      SFX.footstep(vol, clamp(Math.sin(player.stepPhase)*0.35,-1,1));
+      SFX.footstep(vol, surfaceUnder(player.pos));
     }
   }
   player.bob = player.stepPhase;
@@ -6935,7 +7149,7 @@ const localMP = (() => {
   const transport=q.get('transport');
   const useMoQ=transport==='moq',useGateway=transport==='ws';
   if(!(useMoQ?window.IronholdMoQ:useGateway?window.IronholdLAN:window.BroadcastChannel)||!window.IronholdDuo||!window.IronholdHits||!window.IronholdAccuracy||!window.IronholdMapSeed||
-     !window.IronholdRepeat||!window.IronholdLink||!window.IronholdRemoteShots||!window.IronholdMapCollision||!window.IronholdHostMatch||!window.IronholdWorkerHost){
+     !window.IronholdRepeat||!window.IronholdLink||!window.IronholdRemoteShots||!window.IronholdFootfalls||!window.IronholdMapCollision||!window.IronholdHostMatch||!window.IronholdWorkerHost){
     console.error('[Ironhold] Missing duo/shot modules or BroadcastChannel');return null;
   }
   const isHost=role==='host',isClient=!isHost;
@@ -7021,7 +7235,7 @@ const localMP = (() => {
         if(h){
           kind='wall';end.copy(h.point);_hitN.set(0,1,0);
           if(h.face)_hitN.copy(h.face.normal).transformDirection(h.object.matrixWorld);
-          fxImpactWall(h.point,_hitN,h.point.distanceTo(camera.position));
+          fxImpactWall(h.point,_hitN,h.point.distanceTo(camera.position),h.object);
         }else end.copy(shotEye).addScaledVector(shotDir,w.range);
       }
       bullets.push({end,kind});
@@ -7742,6 +7956,8 @@ function frame(now){
   }
 
   /* always-running visual systems */
+  SFX.listen(camera);
+  hearFootfalls(dt);
   dustField.time.value = now*0.001;
   dustField.camPos.value.copy(camera.position);
   skyUniforms.uTime.value = now*0.001;
