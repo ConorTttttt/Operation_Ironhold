@@ -1,0 +1,214 @@
+'use strict';
+/* The Ironhold playtest app: serves the game to a browser on this PC, pairs
+ * with the other player, and runs the MoQ connection. The same code runs on
+ * Windows and Linux, packaged (main.cjs) or from the repository:
+ *   node launcher/app.cjs
+ */
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),crypto=require('node:crypto');
+const http=require('node:http'),net=require('node:net'),dgram=require('node:dgram'),cp=require('node:child_process');
+const {THREE,sourceFiles,fingerprint,sha256}=require('./files.cjs');
+const pairing=require('./pairing.cjs');
+const HOURS=4;
+const TYPES={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.cjs':'text/javascript; charset=utf-8'};
+
+/* ---- the connection, in its own process ---------------------------------- */
+function runSidecar(){
+  const {createSidecar}=require(process.env.IRONHOLD_SIDECAR),v=process.env;
+  const app=createSidecar({role:v.IRONHOLD_ROLE,room:v.IRONHOLD_ROOM,mode:v.IRONHOLD_MODE,port:+v.IRONHOLD_LOCAL_PORT,
+    token:v.IRONHOLD_LOCAL_TOKEN,driver:v.IRONHOLD_MOQ_DRIVER,driverSha256:v.IRONHOLD_MOQ_DRIVER_SHA256,
+    moqDialect:'moq-ietf-draft16',admissionType:'manual-pinned-lan'});
+  const stop=()=>app.close().finally(()=>process.exit(0));
+  // The app holds the other end of stdin, so this also fires if the app dies.
+  process.stdin.on('end',stop).on('error',stop).resume();
+  process.on('SIGINT',()=>{});
+  app.listen().then(()=>console.log('SIDECAR_LISTENING'),e=>{console.error(e.message);process.exit(1);});
+}
+
+/* ---- this PC ------------------------------------------------------------- */
+/** The address other PCs on the network use for this one, best guess first. */
+async function addresses(){
+  const route=await new Promise(r=>{ // asks the system which address it would use; sends nothing
+    const s=dgram.createSocket('udp4');s.on('error',()=>{s.close();r(null);});
+    s.connect(9,'192.0.2.1',()=>{const a=s.address().address;s.close();r(a);});});
+  const all=Object.entries(os.networkInterfaces()).flatMap(([name,list])=>list
+    .filter(a=>a.family==='IPv4'&&!a.internal&&!a.address.startsWith('169.254.')).map(a=>({name,ip:a.address})));
+  const rank=a=>(a.ip===route?0:4)+(/^(192\.168|10|172\.(1[6-9]|2\d|3[01]))\./.test(a.ip)?0:2)
+    +(/vethernet|wsl|virtualbox|vmware|docker|^br-|^veth|virbr|tailscale|zerotier|tun|tap/i.test(a.name)?8:0);
+  return all.sort((a,b)=>rank(a)-rank(b));
+}
+async function freePort(first,udp){
+  for(let p=first;p<first+20;p++){
+    const ok=await new Promise(r=>{
+      const s=udp?dgram.createSocket('udp4'):net.createServer();
+      s.once('error',()=>r(false));
+      const got=()=>s.close(()=>r(true));
+      udp?s.bind({port:p,address:'0.0.0.0',exclusive:true},got):s.listen({port:p,host:'127.0.0.1',exclusive:true},got);});
+    if(ok)return p;
+  }
+  throw Error(`no free port near ${first}`);
+}
+function openBrowser(url){
+  const [cmd,args]=process.platform==='win32'?['rundll32',['url.dll,FileProtocolHandler',url]]
+    :process.platform==='darwin'?['open',[url]]:['xdg-open',[url]];
+  try{const c=cp.spawn(cmd,args,{stdio:'ignore',detached:true});c.on('error',()=>{});c.unref();}catch{}
+}
+
+/* ---- the app ------------------------------------------------------------- */
+async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairing.PORT}){
+  const page=fs.readFileSync(path.join(__dirname,'page.html'),'utf8');
+  const contentSha=sha256(fs.readFileSync(path.join(game,'index.html'))),driverSha=sha256(fs.readFileSync(driver));
+  const apiToken=crypto.randomBytes(24).toString('base64url');
+  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'ironhold-')); // private to this user
+  const logFile=path.join(data,'ironhold.log');fs.mkdirSync(data,{recursive:true});
+  fs.writeFileSync(logFile,`Ironhold ${build} on ${process.platform} ${os.release()}, ${new Date().toISOString()}\n`);
+  const note=m=>{log(m);try{fs.appendFileSync(logFile,m+'\n');}catch{}};
+  let state={phase:'idle'},current=null,port=0;
+
+  function configFor({role,session,mine,peer,key}){
+    const file=path.join(temp,`config-${crypto.randomBytes(4).toString('hex')}.json`);
+    fs.writeFileSync(file,JSON.stringify({role,room:session.room,mode:session.mode,session_id:session.id,
+      local_agent:'ironhold_'+role,peer_agent:'ironhold_'+(role==='host'?'client':'host'),
+      peer_endpoint_id:peer?.endpointId||'PENDING',peer_ip:peer?`${peer.ip}:${peer.udpPort}`:'127.0.0.1:12345',
+      bind_ip:`0.0.0.0:${mine.udpPort}`,key_file:key,content_sha256:contentSha,expires_unix:session.expires}),{mode:0o600});
+    return file;
+  }
+  /** A fresh identity for one match. Also proves the driver can run on this PC. */
+  async function identity(udpPort){
+    const key=path.join(temp,`key-${crypto.randomBytes(4).toString('hex')}.bin`);
+    fs.writeFileSync(key,crypto.randomBytes(32),{mode:0o600});
+    const session={room:'setup',mode:'pvp',id:'setup',expires:Math.floor(Date.now()/1000)+600};
+    const file=configFor({role:'host',session,mine:{udpPort},key});
+    const id=await new Promise((ok,no)=>cp.execFile(driver,['identity'],{env:{...process.env,IRONHOLD_MOQ_CONFIG:file},timeout:20000,windowsHide:true},
+      (e,out,err)=>e?no(Error(`The network driver did not start. Antivirus software may have blocked ${driver}\n${err||e.message}`)):ok(out.trim())));
+    if(!/^[0-9a-f]{64}$/.test(id))throw Error('The network driver gave an unexpected answer.');
+    return {key,mine:{endpointId:id,udpPort}};
+  }
+  async function connect(run,role,session,{key,mine},peer){
+    // Follows the page's port, so two copies on one PC never pick the same one.
+    const sidecarPort=await freePort(9564+port-8123),token=crypto.randomBytes(27).toString('base64url');
+    if(run.cancelled)return;
+    const file=configFor({role,session,mine,peer,key});
+    // Packaged, process.execPath is this app, so the variable picks what it does.
+    const args=require('node:sea').isSea()?[]:[__filename];
+    const child=cp.spawn(process.execPath,args,{stdio:['pipe','pipe','pipe'],windowsHide:true,env:{...process.env,
+      IRONHOLD_RUN:'sidecar',IRONHOLD_SIDECAR:path.join(game,'network/moq/sidecar.cjs'),
+      IRONHOLD_LOCAL_PORT:String(sidecarPort),IRONHOLD_ROLE:role,IRONHOLD_ROOM:session.room,IRONHOLD_MODE:session.mode,
+      IRONHOLD_LOCAL_TOKEN:token,IRONHOLD_ALLOW_MANUAL_LAN:'1',IRONHOLD_MOQ_DRIVER:driver,
+      IRONHOLD_MOQ_DRIVER_SHA256:driverSha,IRONHOLD_MOQ_CONFIG:file}});
+    run.child=child;child.stdin.on('error',()=>{});
+    await new Promise((ok,no)=>{
+      child.stdout.on('data',b=>{if(String(b).includes('SIDECAR_LISTENING'))ok();});
+      child.stderr.on('data',b=>note(String(b).trimEnd()));
+      child.on('error',no);
+      child.on('exit',c=>{no(Error(`The connection stopped (code ${c}).`));
+        if(!run.cancelled)note(`The connection process stopped (code ${c}).`);});
+    });
+    if(run.cancelled)return;
+    const q=new URLSearchParams({localmp:role,mode:session.mode,room:session.room,transport:'moq',moqToken:token});
+    if(sidecarPort!==9564)q.set('sidecar',`ws://127.0.0.1:${sidecarPort}/game`);
+    state={phase:'ready',role,mode:session.mode,peer:peer.ip,url:`/index.html?${q}`};
+    note(`Paired with ${peer.ip}. Opening the game.`);
+  }
+  function stop(){
+    if(current){current.cancelled=true;current.pair?.close();current.abort?.abort();current.child?.stdin.end();}
+    current=null;state={phase:'idle'};
+  }
+  /** Runs one attempt; a newer attempt or Cancel makes this one's result irrelevant. */
+  function begin(work){
+    stop();const run=current={cancelled:false};
+    work(run).catch(e=>{if(run.cancelled)return;
+      if(!e.friendly)note(e.stack||e.message);
+      stop();state={phase:'error',message:e.message};});
+  }
+  const host=mode=>begin(async run=>{
+    state={phase:'starting'};
+    const ips=await addresses();
+    if(!ips.length)throw Error('This PC is not connected to a network.');
+    const me=await identity(await freePort(47443,true)),secret=pairing.newSecret();
+    const session={id:crypto.randomBytes(12).toString('hex'),room:'match-'+crypto.randomBytes(4).toString('hex'),
+      mode,expires:Math.floor(Date.now()/1000)+HOURS*3600};
+    if(run.cancelled)return;
+    run.pair=pairing.hostPairing({secret,build,session,mine:me.mine,port:pairPort});
+    await run.pair.listening.catch(e=>{throw e.code==='EADDRINUSE'?Error('Another copy of Ironhold is already hosting on this PC.'):e;});
+    if(run.cancelled){run.pair.close();return;}
+    state={phase:'waiting',mode,codes:ips.map(a=>({...a,code:pairing.makeCode(a.ip,secret)}))};
+    const peer=await run.pair.done;
+    if(!run.cancelled)await connect(run,'host',session,me,peer);
+  });
+  const join=code=>begin(async run=>{
+    pairing.readCode(code);state={phase:'joining'};
+    const me=await identity(await freePort(47443,true));
+    if(run.cancelled)return;
+    run.abort=new AbortController();
+    const peer=await pairing.joinPairing({code,build,mine:me.mine,port:pairPort,signal:run.abort.signal});
+    const now=Math.floor(Date.now()/1000);
+    if(peer.session.expires<=now||peer.session.expires>now+24*3600)
+      throw Error('The clocks on the two PCs are hours apart. Set both to the right time and try again.');
+    if(!run.cancelled)await connect(run,'client',peer.session,me,peer);
+  });
+
+  const files=new Map();
+  for(const f of ['index.html',...fs.readdirSync(path.join(game,'multiplayer')).filter(f=>/\.js$/.test(f)&&!/\.test\./.test(f)).map(f=>'multiplayer/'+f)])
+    files.set('/'+f,()=>fs.readFileSync(path.join(game,f)));
+  if(three){ // the copy in the app, so a match doesn't need the internet
+    files.set('/'+THREE.path,()=>fs.readFileSync(three));
+    files.set('/index.html',()=>fs.readFileSync(path.join(game,'index.html'),'utf8').replaceAll(THREE.url,'/'+THREE.path));
+  }
+  const server=http.createServer((req,res)=>{
+    const reply=(code,type,body)=>{res.writeHead(code,{'content-type':type,'cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY'});res.end(body);};
+    const json=(code,v)=>reply(code,'application/json',JSON.stringify(v));
+    // Only pages opened from this address, so another website can't reach in.
+    if(req.headers.host!==`127.0.0.1:${port}`){reply(403,'text/plain','');return;}
+    const {pathname}=new URL(req.url,'http://127.0.0.1');
+    if(pathname.startsWith('/api/')){
+      if(req.headers['x-ironhold']!==apiToken){json(403,{});return;}
+      if(req.method==='GET'&&pathname==='/api/state'){json(200,state);return;}
+      if(req.method!=='POST'){json(405,{});return;}
+      let body='';req.setEncoding('utf8');
+      req.on('data',d=>{body+=d;if(body.length>1000)req.destroy();});
+      req.on('end',()=>{let v;try{v=JSON.parse(body||'{}');}catch{json(400,{});return;}
+        if(pathname==='/api/host'&&['pvp','coop'].includes(v.mode))host(v.mode);
+        else if(pathname==='/api/join')join(v.code);
+        else if(pathname==='/api/stop')stop();
+        else{json(404,{});return;}
+        json(200,state);});
+      return;
+    }
+    if(req.method!=='GET'){reply(405,'text/plain','');return;}
+    if(pathname==='/'){reply(200,TYPES['.html'],page.replace('__TOKEN__',apiToken).replace('__BUILD__',build).replace('__LOG__',logFile.replace(/&/g,'&amp;').replace(/</g,'&lt;')));return;}
+    const file=files.get(pathname);
+    if(!file){reply(404,'text/plain','Not found');return;}
+    try{reply(200,TYPES[path.extname(pathname)]||'application/octet-stream',file());}catch{reply(500,'text/plain','');}
+  });
+  port=await freePort(8123);
+  await new Promise((a,b)=>{server.once('error',b);server.listen(port,'127.0.0.1',a);});
+  return {url:`http://127.0.0.1:${port}/`,logFile,state:()=>state,
+    close(){stop();server.close();server.closeAllConnections();try{fs.rmSync(temp,{recursive:true,force:true});}catch{}}};
+}
+
+/** Running from the repository instead of a packaged app. */
+function fromRepository(){
+  const root=path.resolve(__dirname,'..'),{GAME}=require('./files.cjs');
+  const name='ironhold-moq-driver'+(process.platform==='win32'?'.exe':'');
+  const driver=process.env.IRONHOLD_MOQ_DRIVER||path.join(root,'turbo-kart-main/target/release',name);
+  if(!fs.existsSync(driver))throw Error(`Network driver missing: ${driver}\nBuild it with RUN_NATIVE_MOQ_LOOPBACK_LINUX.sh`);
+  return {game:path.join(root,GAME),driver,build:fingerprint(sourceFiles(root).map(f=>({path:f.path,data:fs.readFileSync(f.from)}))),
+    data:path.join(os.tmpdir(),'ironhold-dev')};
+}
+async function main(options){
+  if(process.env.IRONHOLD_RUN==='sidecar'){runSidecar();return;}
+  try{
+    const opt=options||fromRepository();
+    const three=path.join(path.dirname(opt.game),THREE.path);
+    const app=await createApp({...opt,three:fs.existsSync(three)?three:null,log:m=>console.log(m)});
+    const quit=()=>{app.close();setTimeout(()=>process.exit(0),300);};
+    for(const s of ['SIGINT','SIGTERM','SIGHUP'])process.on(s,quit);
+    console.log(`\n  OPERATION IRONHOLD  playtest ${opt.build}\n\n  Open this in a browser on this PC:  ${app.url}\n\n  Keep this window open while you play. Close it to stop.\n`);
+    if(!process.argv.includes('--no-browser'))openBrowser(app.url);
+  }catch(e){
+    console.error('\nIronhold could not start:\n'+e.message);process.exitCode=1;
+    if(process.platform==='win32'&&options)setTimeout(()=>{},120000); // keep the window readable
+  }
+}
+module.exports={main,createApp,addresses,fromRepository};
+if(require.main===module)main();

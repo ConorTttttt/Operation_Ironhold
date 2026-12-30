@@ -1,0 +1,30 @@
+# Ironhold playtest app
+
+One file per PC: `Ironhold.exe` for Windows and `Ironhold-linux` for Linux. Players need nothing else installed except a browser. One player hosts and reads out a join code, the other types it, and the game opens on both screens over MoQ.
+
+**Hosting from Linux and joining from Windows is the easiest way round.** The joining PC only makes outgoing connections, so Windows Firewall has nothing to let in. If Windows hosts, it has to allow Ironhold through its firewall.
+
+## How it works
+
+- `main.cjs` unpacks the game, launcher and network driver to the player's app data folder and starts `app.cjs`.
+- `app.cjs` serves the game to this PC only, and runs the existing sidecar and native driver unchanged.
+- `pairing.cjs` replaces swapping session and offer files. The code holds the host's address and a one-off 40-bit secret. Both sides prove they know it before exchanging public keys. Private keys never leave a PC. Codes work for one match, and 10 wrong tries cancel one.
+- Both PCs must have the same build. The app compares versions and says so if they differ.
+- A connection lasts up to 4 hours. Only for a home network: there is no relay and no Holochain admission.
+
+Network use: TCP 47445 on the host while it waits for a player, and UDP from 47443 up on both PCs for the match.
+
+## Build
+
+On Ubuntu 24.04, with Rust and Node.js 22:
+
+```
+sudo apt install gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 nasm osslsigncode
+bash launcher/build.sh
+```
+
+The files land in `dist/`. Neither is signed. From the repository, with a driver built by `RUN_NATIVE_MOQ_LOOPBACK_LINUX.sh`, `node launcher/app.cjs` runs the same app without packaging it.
+
+## Test
+
+`node --test launcher/tests/*.test.cjs` checks pairing. `launcher/tests/two-player.cjs` plays a short match between two running copies. The `Playtest app` workflow builds both files and does this on a real Windows machine.

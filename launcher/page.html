@@ -1,0 +1,48 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Operation Ironhold</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#14171a;color:#e8e6df;font:18px/1.5 system-ui,sans-serif}
+main{width:min(620px,100%)}h1{font-size:30px;letter-spacing:.06em;margin:0 0 28px}h2{font-size:20px;margin:0 0 6px}
+section{background:#1e2327;border:1px solid #343b40;border-radius:8px;padding:22px;margin-bottom:16px}
+p{margin:0 0 14px;color:#b9bdb9}button{font:600 17px system-ui,sans-serif;padding:11px 20px;border-radius:6px;border:1px solid #d9a441;background:#d9a441;color:#14171a;cursor:pointer}
+button.plain{background:none;color:#e8e6df;border-color:#59636a}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #8fc7ff;outline-offset:2px}
+input,select{font:18px system-ui,sans-serif;padding:10px 12px;border-radius:6px;border:1px solid #59636a;background:#14171a;color:inherit}
+#code{width:100%;margin-bottom:12px;font:22px ui-monospace,Consolas,monospace;text-transform:uppercase}
+#show{font:700 clamp(24px,6.5vw,38px) ui-monospace,Consolas,monospace;color:#f0c674;margin:6px 0 14px;white-space:nowrap;user-select:all}
+.row{display:flex;gap:12px;flex-wrap:wrap}small{color:#8d9592;overflow-wrap:anywhere}#error{color:#ff9d8a}[hidden]{display:none!important}
+</style>
+<main><h1>OPERATION IRONHOLD</h1>
+<p id="error" role="alert" hidden></p>
+<div id="idle">
+<section><h2>Host a match</h2><p>You get a code to read out to the other player.</p>
+<div class="row"><button id="pvp">Host 1v1</button><button id="coop" class="plain">Host co-op</button></div></section>
+<section><h2>Join a match</h2><p>Type the code from the host's screen.</p>
+<form id="join"><input id="code" aria-label="Join code" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false"><button>Join</button></form></section>
+</div>
+<section id="waiting" hidden><h2>Join code</h2><div id="show"></div>
+<p>On the other PC, open Ironhold, type this code and click Join. The game then opens on both screens.</p>
+<p id="nets" hidden><label>If the other PC can't connect, try another network: <select id="net"></select></label></p>
+<button class="plain stop">Cancel</button></section>
+<section id="busy" hidden><h2 id="busyText"></h2><p>If your firewall asks, allow Ironhold on private networks.</p><button class="plain stop">Cancel</button></section>
+<small>Version __BUILD__. Both PCs need the same one. Log: __LOG__</small></main>
+<script>
+const $=id=>document.getElementById(id),headers={'x-ironhold':'__TOKEN__'};let codes='',leaving=false;
+const call=(path,body)=>fetch('/api/'+path,{method:'POST',headers,body:JSON.stringify(body||{})}).then(r=>r.json()).then(draw).catch(lost);
+const lost=()=>{$('error').hidden=false;$('error').textContent='Ironhold is not running. Start it again, then reload this page.';};
+function draw(s){
+  if(leaving)return;
+  if(s.phase==='ready'){leaving=true;location.href=s.url;return;}
+  $('idle').hidden=!['idle','error'].includes(s.phase);$('waiting').hidden=s.phase!=='waiting';
+  $('busy').hidden=!['starting','joining'].includes(s.phase);$('busyText').textContent=s.phase==='joining'?'Connecting to the host…':'Getting ready…';
+  $('error').hidden=s.phase!=='error';$('error').textContent=s.message||'';
+  if(s.phase==='waiting'&&codes!==JSON.stringify(s.codes)){codes=JSON.stringify(s.codes);
+    $('net').replaceChildren(...s.codes.map(c=>new Option(`${c.name} (${c.ip})`,c.code)));
+    $('nets').hidden=s.codes.length<2;$('show').textContent=s.codes[0].code;}
+}
+$('net').onchange=()=>$('show').textContent=$('net').value;
+$('pvp').onclick=()=>call('host',{mode:'pvp'});$('coop').onclick=()=>call('host',{mode:'coop'});
+$('join').onsubmit=e=>{e.preventDefault();call('join',{code:$('code').value});};
+document.querySelectorAll('.stop').forEach(b=>b.onclick=()=>call('stop'));
+// Coming back here from a match ends that match's connection.
+call('stop').then(()=>setInterval(()=>leaving||fetch('/api/state',{headers}).then(r=>r.json()).then(draw).catch(lost),700));
+</script></html>

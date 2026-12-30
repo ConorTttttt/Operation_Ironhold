@@ -1,0 +1,56 @@
+name: Playtest app
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/windows-playtest-app]
+    paths: [launcher/**, operation-ironhold-phase4-4/**, turbo-kart-main/**, .github/workflows/playtest-app.yml]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: {node-version: 22.24.0}
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            /tmp/work/target
+          key: driver-${{ hashFiles('turbo-kart-main/**', 'operation-ironhold-phase4-4/turbo-kart-overlay/**') }}
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 nasm osslsigncode
+      - run: node --test launcher/tests/*.test.cjs
+      - run: bash launcher/build.sh dist
+        env: {IRONHOLD_WORK: /tmp/work}
+      - uses: actions/upload-artifact@v7
+        with: {name: ironhold-windows, path: dist/Ironhold.exe}
+      - uses: actions/upload-artifact@v7
+        with: {name: ironhold-linux, path: dist/Ironhold-linux}
+  windows:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: {node-version: 22.24.0}
+      - uses: actions/download-artifact@v8
+        with: {name: ironhold-windows, path: app}
+      - run: npm install --no-save --prefix launcher/tests playwright-core
+      - shell: bash
+        run: |
+          ./app/Ironhold.exe --no-browser > one.log 2>&1 &
+          for i in $(seq 60); do grep -q 'http://' one.log && break; sleep 1; done
+          ./app/Ironhold.exe --no-browser > two.log 2>&1 &
+          for i in $(seq 60); do grep -q 'http://' two.log && break; sleep 1; done
+          one=$(grep -o 'http://127[^ ]*' one.log | head -1); two=$(grep -o 'http://127[^ ]*' two.log | head -1)
+          status=0
+          for mode in pvp coop; do
+            result=$(node launcher/tests/two-player.cjs "$one" "$two" "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" $mode) || status=1
+            echo "::notice title=Windows match::$result"
+          done
+          cat one.log two.log
+          if [ $status != 0 ]; then echo "::error title=Logs::$(cat one.log two.log | tail -c 3000 | sed ':a;N;$!ba;s/\n/%0A/g')"; fi
+          exit $status
