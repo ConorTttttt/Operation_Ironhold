@@ -6,6 +6,9 @@ on:
     paths: [launcher/**, operation-ironhold-phase4-4/**, turbo-kart-main/**, .github/workflows/playtest-app.yml]
 permissions:
   contents: read
+concurrency:
+  group: playtest-app-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -21,7 +24,8 @@ jobs:
             /tmp/work/target
           key: driver-${{ hashFiles('turbo-kart-main/**', 'operation-ironhold-phase4-4/turbo-kart-overlay/**') }}
           restore-keys: driver-
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 nasm osslsigncode
+      - timeout-minutes: 5
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 nasm osslsigncode
       - run: node --test launcher/tests/*.test.cjs
       - run: bash launcher/build.sh dist
         env: {IRONHOLD_WORK: /tmp/work}
