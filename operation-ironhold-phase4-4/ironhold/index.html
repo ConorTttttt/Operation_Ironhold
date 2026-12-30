@@ -469,6 +469,9 @@
 <script src="multiplayer/worker-host.js"></script>
 <script src="multiplayer/ws-bridge.js"></script>
 <script src="multiplayer/moq-bridge.js"></script>
+<script src="multiplayer/compact-codec.js"></script>
+<script src="multiplayer/message-rules.js"></script>
+<script src="multiplayer/hub-bridge.js"></script>
 <script>
 "use strict";
 /* =========================================================================
@@ -6777,15 +6780,15 @@ const localMP = (() => {
   const q=new URLSearchParams(location.search),role=q.get('localmp');
   if(!['host','client'].includes(role))return null;
   const transport=q.get('transport');
-  const useMoQ=transport==='moq',useGateway=transport==='ws';
-  if(!(useMoQ?window.IronholdMoQ:useGateway?window.IronholdLAN:window.BroadcastChannel)||!window.IronholdDuo||!window.IronholdHits||!window.IronholdAccuracy||!window.IronholdMapSeed||
+  const useHub=transport==='hub',useMoQ=transport==='moq',useGateway=transport==='ws';
+  if(!(useHub?window.IronholdHub&&window.parent.ironholdHubPort:useMoQ?window.IronholdMoQ:useGateway?window.IronholdLAN:window.BroadcastChannel)||!window.IronholdDuo||!window.IronholdHits||!window.IronholdAccuracy||!window.IronholdMapSeed||
      !window.IronholdRepeat||!window.IronholdLink||!window.IronholdMapCollision||!window.IronholdHostMatch||!window.IronholdWorkerHost){
     console.error('[Ironhold] Missing duo/shot modules or BroadcastChannel');return null;
   }
   const isHost=role==='host',isClient=!isHost;
   const mode=q.get('mode')==='pvp'?'pvp':'coop';
   const room=(q.get('room')||'ironhold-demo').replace(/[^A-Za-z0-9_-]/g,'').slice(0,32)||'ironhold-demo';
-  const openChannel=()=>useMoQ?window.IronholdMoQ.connect({
+  const openChannel=()=>useHub?window.IronholdHub.connect({role,room,mode,port:window.parent.ironholdHubPort()}):useMoQ?window.IronholdMoQ.connect({
     role,room,mode,token:q.get('moqToken')||'',
     url:q.get('sidecar')||'ws://127.0.0.1:9564/game'
   }):useGateway?window.IronholdLAN.connect({
@@ -6873,7 +6876,7 @@ const localMP = (() => {
     if(!perfEnabled||now-lastPerfPaint<500)return;
     lastPerfPaint=now;
     const round=n=>Number.isFinite(n)?n.toFixed(1):'–';
-    perfUI.textContent=`IRONHOLD 4.7.1 [F8 TO HIDE]\n${role.toUpperCase()} | ${mode.toUpperCase()} | ${useMoQ?'MoQ':useGateway?'WS':'LOCAL'}\n`+
+    perfUI.textContent=`IRONHOLD 4.7.1 [F8 TO HIDE]\n${role.toUpperCase()} | ${mode.toUpperCase()} | ${useHub||useMoQ?'MoQ':useGateway?'WS':'LOCAL'}\n`+
       `Link: ${connected?'CONNECTED':'WAITING'}\n`+
       `Render frame p95: ${round(frameMs.percentile(.95))} ms\n`+
       `Sim step p95: ${round(tickMs.percentile(.95))} ms\n`+
@@ -6909,7 +6912,7 @@ const localMP = (() => {
   const status=document.createElement('div');
   status.style.cssText='position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:50;padding:9px 15px;color:#e5f6ff;background:rgba(0,14,21,.88);border:1px solid #3d7888;border-radius:5px;font:12px/1.4 monospace;pointer-events:none;text-align:center';
   document.body.appendChild(status);
-  const showStatus=s=>status.textContent=`${useMoQ?'MoQ NATIVE (EXPERIMENTAL)':useGateway?'PHASE 4 LAN DIAGNOSTIC':'PHASE 3.5'} ${mode.toUpperCase()} | ${role.toUpperCase()} | ${s} | ${useMoQ?'REQUIRES VERIFIED NATIVE DRIVER':useGateway?'WS TEST, NOT MOQ':'LOCAL TABS ONLY'}`;
+  const showStatus=s=>status.textContent=useHub?`${mode.toUpperCase()} | ${role.toUpperCase()} | ${s}`:`${useMoQ?'MoQ NATIVE (EXPERIMENTAL)':useGateway?'PHASE 4 LAN DIAGNOSTIC':'PHASE 3.5'} ${mode.toUpperCase()} | ${role.toUpperCase()} | ${s} | ${useMoQ?'REQUIRES VERIFIED NATIVE DRIVER':useGateway?'WS TEST, NOT MOQ':'LOCAL TABS ONLY'}`;
   showStatus('WAITING FOR BOTH PLAYERS');
   let link=new window.IronholdLink.LinkHealth(); // the host's is kept by its match
   /** Freeze the match while the other computer is silent, and carry on when it is back. */
@@ -7044,6 +7047,8 @@ const localMP = (() => {
     // Plain numbers and text only: a weapon also holds its drawn model.
     const weapons=WEAPONS.map(w=>Object.fromEntries(Object.entries(w).filter(([,v])=>['number','string','boolean'].includes(typeof v))));
     workerLink=window.IronholdWorkerHost.connect({url:'multiplayer/host-worker.js',onmessage:fromWorker,onfail:workerFailed,
+      
+      transfer:useHub?[window.parent.ironholdHubPort()]:[],
       setup:{three:document.querySelector('script[src*="three"]').src,weapons,body,
         map:window.IronholdMapCollision.describe({THREE,colliders,worldSolid,groundMesh,ceilMesh}),
         config:{role,mode,room,transport,moqToken:q.get('moqToken')||'',sidecar:q.get('sidecar')||'ws://127.0.0.1:9564/game',
@@ -7066,6 +7071,8 @@ const localMP = (() => {
     console.error('[Ironhold] Background match unavailable:',error);
     const inMatch=G.started&&hostCore.state!=='lobby';
     if(inMatch){showStatus('MATCH STOPPED — RESTART REQUIRED');hostFinished(false);}
+    // The worker took the hub's connection with it, so there is nothing to carry on with.
+    if(useHub){showStatus('MATCH STOPPED — LEAVE AND START A NEW ONE');return;}
     // Carry on in the drawing loop, as before the worker existed.
     inWorker=false;workerLink=null;hostView=null;prediction=null;attachChannel(openChannel());startPageHost();
     if(G.started){match.reset({matchId,matchRevision});hostCore=match.core;if(localReady)match.setReady();}
@@ -7213,18 +7220,18 @@ const localMP = (() => {
   // readiness. Never continue presenting a connected lobby after sidecar
   // loss; there is deliberately no WebSocket gameplay fallback.
   function linkStatus(event){
-    if(event.state==='ready')showStatus('NATIVE MOQ VERIFIED — WAITING FOR MATCH');
+    if(event.state==='ready')showStatus(useHub?'CONNECTED — WAITING FOR MATCH':'NATIVE MOQ VERIFIED — WAITING FOR MATCH');
     else {
       linkLost();
       showStatus('NATIVE MOQ '+String(event.state||'UNAVAILABLE').toUpperCase()+
         (event.reason?' — '+String(event.reason).slice(0,80):''));
     }
   }
-  function linkClosed(){linkLost();showStatus('LOCAL MOQ SIDECAR DISCONNECTED — RESTART REQUIRED');}
+  function linkClosed(){linkLost();showStatus(useHub?'CONNECTION CLOSED — LEAVE AND START A NEW MATCH':'LOCAL MOQ SIDECAR DISCONNECTED — RESTART REQUIRED');}
   function linkLost(){connected=false;clientMatchReady=false;if(match)match.connected=false;refreshLifeNotice();}
   function attachChannel(c){
     channel=c;channel.onmessage=receive;
-    if(useMoQ){channel.onstatus=linkStatus;channel.onclose=linkClosed;}
+    if(useHub||useMoQ){channel.onstatus=linkStatus;channel.onclose=linkClosed;}
   }
   if(inWorker)startWorkerHost();
   else{attachChannel(channel);if(isHost)startPageHost();}
@@ -7338,7 +7345,7 @@ const localMP = (() => {
     timeoutWin:()=>isHost&&hostCore.score.p1>hostCore.score.p2,
     matchReason:()=>isHost?hostCore?.reason:snap?.reason,
     localScore:()=>isHost?hostCore.score.p1:(snap?.score?.p2||0),
-    stats:()=>({role,mode,room,transport:useMoQ?'moq-sidecar':useGateway?'websocket-test':'broadcast-channel',connected,hostTick:hostCore?.tick??null,
+    stats:()=>({role,mode,room,transport:useHub?'moq-hub':useMoQ?'moq-sidecar':useGateway?'websocket-test':'broadcast-channel',connected,hostTick:hostCore?.tick??null,
       state:hostCore?.state??snap?.state,snapshotTick:lastSnapshotTick,
       matchLoop:isHost?(inWorker?'worker':'page'):null,shotsQueued:match?.shotQueue.length??0,rttMs:rtt||null,clockDroppedSeconds:droppedClock(),
       frameP95Ms:frameMs.percentile(.95),simP95Ms:tickMs.percentile(.95),

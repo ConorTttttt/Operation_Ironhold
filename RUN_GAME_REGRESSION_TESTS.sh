@@ -36,7 +36,7 @@ run_with_limit() {
 }
 
 (cd "$GAME" && run_with_limit 'Ironhold JavaScript regression suite (up to 120 seconds)' \
-  node --test multiplayer/*.test.js tools/*.test.mjs network/*.test.cjs network/moq/*.test.cjs)
+  node --test multiplayer/*.test.js tools/*.test.mjs hub/*.test.mjs network/*.test.cjs network/moq/*.test.cjs)
 (cd "$P4" && run_with_limit 'Ironhold Python regression suite (up to 120 seconds)' \
   python3 -m unittest discover -s tests -p 'test_*.py' -v)
 

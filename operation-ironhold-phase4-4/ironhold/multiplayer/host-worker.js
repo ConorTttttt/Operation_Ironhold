@@ -8,14 +8,16 @@ const DT=1000/60,MAX_BEHIND=5;
 const now=()=>performance.now();
 const post=(type,data)=>self.postMessage({type,...data});
 
-function start({three,config,weapons,map,body}){
+function start({three,config,weapons,map,body,ports}){
   importScripts(three);
   self.window=self; // the shared modules publish themselves on window
   importScripts('duo-core.js','hit-authority.js','weapon-accuracy.js','net-snapshot.js','shot-repeat.js','link-health.js',
-    'map-collision.js','host-match.js','ws-bridge.js','moq-bridge.js');
+    'map-collision.js','host-match.js','ws-bridge.js','moq-bridge.js',
+    'compact-codec.js','message-rules.js','hub-bridge.js');
   const {role,mode,room,transport}=config;
   const world=IronholdMapCollision.fromData(THREE,map);
-  channel=transport==='moq'?IronholdMoQ.connect({role,room,mode,token:config.moqToken,url:config.sidecar}):
+  channel=transport==='hub'?IronholdHub.connect({role,room,mode,port:ports[0]}):
+    transport==='moq'?IronholdMoQ.connect({role,room,mode,token:config.moqToken,url:config.sidecar}):
     transport==='ws'?IronholdLAN.connect({role,room,mode,ticket:config.ticket,url:config.gateway}):
     new BroadcastChannel('ironhold-phase35-'+room);
   match=new IronholdHostMatch.HostMatch({mode,bufferHost:true,weapons,worldRayDistance:world.worldRayDistance,
@@ -29,7 +31,7 @@ function start({three,config,weapons,map,body}){
       const was=match.connected;match.receive(m,now());
       if(match.connected!==was)publish();
     }};
-  if(transport==='moq'){
+  if(transport==='moq'||transport==='hub'){
     channel.onstatus=event=>{if(event.state!=='ready')match.connected=false;post('link',{event});};
     channel.onclose=()=>{match.connected=false;post('closed');};
   }
