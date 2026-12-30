@@ -3,7 +3,7 @@
  * doing and draws what comes back; see worker-host.js for the page's side.
  */
 'use strict';
-let match=null,channel=null,timer=0,running=false,tickAt=0,dropped=0,stepMs;
+let match=null,channel=null,timer=0,running=false,tickAt=0,servedAt=0,dropped=0,stepMs;
 const DT=1000/60,MAX_BEHIND=5;
 const now=()=>performance.now();
 const post=(type,data)=>self.postMessage({type,...data});
@@ -11,7 +11,7 @@ const post=(type,data)=>self.postMessage({type,...data});
 function start({three,config,weapons,map,body}){
   importScripts(three);
   self.window=self; // the shared modules publish themselves on window
-  importScripts('duo-core.js','hit-authority.js','weapon-accuracy.js','net-snapshot.js','shot-repeat.js',
+  importScripts('duo-core.js','hit-authority.js','weapon-accuracy.js','net-snapshot.js','shot-repeat.js','link-health.js',
     'map-collision.js','host-match.js','ws-bridge.js','moq-bridge.js');
   const {role,mode,room,transport}=config;
   const world=IronholdMapCollision.fromData(THREE,map);
@@ -37,7 +37,7 @@ function start({three,config,weapons,map,body}){
 }
 function publish(){
   const c=match.core;
-  post('tick',{at:tickAt,stepMs,dropped,connected:match.connected,rtt:match.rtt,shotSeq:match.localShotSeq,
+  post('tick',{at:tickAt,stepMs,link:{waiting:match.link.waiting,leftMs:match.link.leftMs},dropped,connected:match.connected,rtt:match.rtt,shotSeq:match.localShotSeq,
     matchId:match.matchId,core:{tick:c.tick,state:c.state,reason:c.reason,countdownTicks:c.countdownTicks,
       matchTicks:c.matchTicks,score:c.score,players:c.players,ackSeq:c.lastConsumedSeq.p1}});
 }
@@ -45,10 +45,14 @@ function loop(){
   if(!running)return;
   const behind=now()-tickAt-MAX_BEHIND*DT;
   if(behind>0){tickAt+=behind;dropped+=behind/1000;} // skip lost time, never race to catch up
+  const change=match.service(now(),now()-servedAt);servedAt=now();
+  if(change)post('change',{change});
   while(running&&tickAt+DT<=now()){
-    const from=now();tickAt+=DT;match.tick();stepMs=now()-from;if(running)publish();
+    const from=now();tickAt+=DT;
+    if(!match.link.waiting)match.tick(); // frozen until the other player is back
+    stepMs=now()-from;if(running)publish();
   }
-  if(running){if(match.service(now()))post('lost');timer=setTimeout(loop,Math.max(0,tickAt+DT-now()));}
+  if(running)timer=setTimeout(loop,Math.max(0,tickAt+DT-now()));
 }
 self.onmessage=({data:m})=>{
   if(m.type==='start')start(m);
@@ -56,6 +60,6 @@ self.onmessage=({data:m})=>{
   else if(m.type==='shot')match.fire(m);
   else if(m.type==='ready')match.setReady();
   else if(m.type==='reset'){
-    clearTimeout(timer);match.reset(m);tickAt=now();running=true;loop();
+    clearTimeout(timer);match.reset(m);tickAt=servedAt=now();running=true;loop();
   }
 };

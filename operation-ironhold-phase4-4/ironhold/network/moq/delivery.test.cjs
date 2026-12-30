@@ -35,8 +35,10 @@ test('sender resends unacknowledged critical events and stops when receipt arriv
 });
 test('timeout causes explicit failure, no unbounded accumulation or retries',()=>{
  let t=0,errors=[];const sent=[];const d=make({now:()=>t,error:e=>errors.push(e),send:p=>{sent.push(p);return true;}});
- d.queue(p());for(let i=0;i<9;i++){t+=300;d.tick();}
- assert.equal(sent.length,7);assert.equal(errors.length,1);assert.equal(d.pending.size,0);
+ d.queue(p());for(let i=0;i<40;i++){t+=300;d.tick();}
+ assert.equal(errors.length,0,'a 12 s dropout must not close the session');
+ for(let i=0;i<60;i++){t+=300;d.tick();}
+ assert.ok(sent.length<20,`${sent.length} sends`);assert.equal(errors.length,1);assert.equal(d.pending.size,0);
 });
 test('peer cannot spoof receipts from other match or session',()=>{
  const sent=[];const d=make({send:p=>{sent.push(p);return true;}});d.queue(p());

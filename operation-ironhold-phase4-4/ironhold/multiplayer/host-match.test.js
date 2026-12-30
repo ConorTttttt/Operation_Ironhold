@@ -53,10 +53,17 @@ test('a repeated shot from the joining player fires once',()=>{
   for(let s=1;s<=20;s++){m.receive({type:'input',matchId:'m1',input:cmd({seq:s}),shots:[shot]},0);m.tick(cmd());}
   assert.equal(hurt,1);assert.equal(p2.mag,29);
 });
-test('a lost player ends the match once, and a finished match stops',()=>{
-  let ends=0;const {m}=playing({hooks:{finished:()=>ends++}});
-  assert.equal(m.service(4000),false);assert.equal(m.service(5000),true);
-  m.tick(cmd());m.tick(cmd());assert.equal(ends,1);assert.equal(m.core.reason,'peer-disconnected');assert.equal(m.service(9000),false);
+test('a silent player freezes the match, and staying away ends it once',()=>{
+  let ends=0;const {m,sent}=playing({hooks:{finished:()=>ends++}});
+  assert.equal(m.service(500,20),'');assert.equal(m.link.waiting,false);
+  assert.equal(m.service(1000,20),'');assert.equal(m.link.waiting,true);
+  const pings=()=>sent.filter(s=>s.type==='ping').length,before=pings();
+  for(let t=1020;t<3000;t+=20)m.service(t,20);assert.ok(pings()-before>=7,'keeps asking');
+  m.receive({type:'pong',nonce:-1},3000);m.receive({type:'ping',nonce:1},3000);
+  assert.equal(m.service(3020,20),'resumed');assert.equal(m.link.waiting,false);
+  let lost=0;for(let t=3040;t<30000;t+=20)if(m.service(t,20)==='lost')lost++;
+  assert.equal(lost,1);m.tick(cmd());m.tick(cmd());
+  assert.equal(ends,1);assert.equal(m.core.reason,'peer-disconnected');
 });
 test('co-op enemies step before hits are judged, and only they can be shot',()=>{
   const order=[];const enemy={id:'ai-3',kind:'ai',team:'ai',alive:true,lifeId:0,eye:{x:0,y:1.6,z:10},

@@ -6,10 +6,10 @@
   const dep=(name,file)=>typeof module==='object'&&module.exports?require(file):root[name];
   const api=factory(dep('IronholdDuo','./duo-core.js'),dep('IronholdHits','./hit-authority.js'),
     dep('IronholdAccuracy','./weapon-accuracy.js'),dep('IronholdNetSnapshot','./net-snapshot.js'),
-    dep('IronholdRepeat','./shot-repeat.js'));
+    dep('IronholdRepeat','./shot-repeat.js'),dep('IronholdLink','./link-health.js'));
   if(typeof module==='object'&&module.exports)module.exports=api;
   if(typeof window!=='undefined')window.IronholdHostMatch=api;
-})(typeof globalThis!=='undefined'?globalThis:this,function(Duo,Hits,Accuracy,NetSnapshot,Repeat){
+})(typeof globalThis!=='undefined'?globalThis:this,function(Duo,Hits,Accuracy,NetSnapshot,Repeat,Link){
   'use strict';
   const IDS=['p1','p2'],LAG=Hits?.LAG_COMPENSATION;
   function playerActor(id,p,team){const height=p.crouch?1.08:1.72;
@@ -32,11 +32,12 @@
   class HostMatch{
     constructor({mode,env,weapons,worldRayDistance,send,hooks={},bufferHost=false}){
       Object.assign(this,{bufferHost,mode,env,weapons,worldRayDistance,send,hooks});
+      this.link=new Link.LinkHealth();
       this.connected=false;this.lastReceived=0;this.lastPing=0;this.pingSeq=0;this.rtt=0;
       this.reset({matchId:null,matchRevision:0,announce:false});this.ready=false;
     }
     reset({matchId,matchRevision,announce=true}){
-      this.ready=true;this.connected=false;this.ended=false;this.lastState='lobby';this.localSeq=0;
+      this.link.clear();this.ready=true;this.connected=false;this.ended=false;this.lastState='lobby';this.localSeq=0;
       this.shotQueue=[];this.shotInbox=new Repeat.Inbox();this.localShotSeq=0;this.matchId=matchId;this.matchRevision=matchRevision;
       this.core=new Duo.DuoHost({mode:this.mode,bufferInputs:true,bufferHost:this.bufferHost,...this.env});
       this.history=new Hits.HitHistory({maxHistoryTicks:LAG.maxHistoryTicks});
@@ -90,18 +91,23 @@
     receiveShot(m){
       const {core}=this;
       if(this.shotQueue.length>=64||!this.weapons.some(w=>w.id===m.weapon)||!this.shotInbox.isNew(m.seq))return;
+      // A shot held up by a dropout is too old to be fair.
+      if(m.after<core.lastConsumedSeq.p2-30)return;
       // Wait for the movement sent before the shot, but not for a made-up later one.
       const afterSeq=Number.isSafeInteger(m.after)?Math.min(m.after,core.lastSeq.p2+4):core.lastSeq.p2;
       this.shotQueue.push({id:'p2',seq:m.seq,weapon:m.weapon,aim:m.aim,
         receivedTick:core.tick,afterSeq,lifeId:core.players.p2.lifeId});
     }
-    /** Pings and disconnects. Returns true if the joining player was just lost. */
-    service(now){
-      if(this.connected&&now-this.lastPing>1000){this.lastPing=now;this.send('ping',{nonce:++this.pingSeq});}
-      if(this.connected&&this.core.state==='playing'&&now-this.lastReceived>4500&&!this.ended){
-        this.core.finish('peer-disconnected');return true;
-      }
-      return false;
+    /** Pings and dropouts, called often. Returns 'lost', 'resumed' or ''. While
+     *  link.waiting, call this but not tick(): the match is frozen. */
+    service(now,elapsedMs){
+      const {core,link}=this;
+      const change=link.update({active:!this.ended&&core.state==='playing',quietMs:now-this.lastReceived,frameMs:elapsedMs});
+      if(change==='lost')core.finish('peer-disconnected');
+      // The joining player sends nothing else during the countdown.
+      const every=link.waiting||core.state==='countdown'?Link.LINK.pingMs:1000;
+      if(this.connected&&now-this.lastPing>every){this.lastPing=now;this.send('ping',{nonce:++this.pingSeq});}
+      return change;
     }
     /** A numbered command from a page that predicts the host player's movement. */
     hostInput(input){if(this.core.state==='playing')this.core.accept(input,'p1');}

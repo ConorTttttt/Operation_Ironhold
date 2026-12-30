@@ -462,6 +462,7 @@
 <script src="multiplayer/stability.js"></script>
 <script src="multiplayer/net-snapshot.js"></script>
 <script src="multiplayer/shot-repeat.js"></script>
+<script src="multiplayer/link-health.js"></script>
 <script src="multiplayer/map-seed.js"></script>
 <script src="multiplayer/map-collision.js"></script>
 <script src="multiplayer/host-match.js"></script>
@@ -6737,7 +6738,7 @@ const localMP = (() => {
   const transport=q.get('transport');
   const useMoQ=transport==='moq',useGateway=transport==='ws';
   if(!(useMoQ?window.IronholdMoQ:useGateway?window.IronholdLAN:window.BroadcastChannel)||!window.IronholdDuo||!window.IronholdHits||!window.IronholdAccuracy||!window.IronholdMapSeed||
-     !window.IronholdRepeat||!window.IronholdMapCollision||!window.IronholdHostMatch||!window.IronholdWorkerHost){
+     !window.IronholdRepeat||!window.IronholdLink||!window.IronholdMapCollision||!window.IronholdHostMatch||!window.IronholdWorkerHost){
     console.error('[Ironhold] Missing duo/shot modules or BroadcastChannel');return null;
   }
   const isHost=role==='host',isClient=!isHost;
@@ -6813,6 +6814,8 @@ const localMP = (() => {
     const ns=stability.notice({mode,state,alive:p?.alive!==false,respawnAt:p?.respawnAt||0,
       tick:latestTick,reason:isHost?hostCore?.reason:snap?.reason,
       connected,hadSnapshot:!!snap,snapshotAgeMs:snap?now-snap.arrival:0});
+    if(link.waiting)Object.assign(ns,{code:'disconnected',title:'CONNECTION LOST — MATCH PAUSED',
+      detail:`Reconnecting to the other player. ${Math.ceil(link.leftMs/1000)}s left.`});
     const ui=document.getElementById('mpLife');
     if(ns.code==='hidden'||ns.code==='finished'){
       ui.classList.remove('on');lastLifeNotice='';return;
@@ -6863,6 +6866,21 @@ const localMP = (() => {
   document.body.appendChild(status);
   const showStatus=s=>status.textContent=`${useMoQ?'MoQ NATIVE (EXPERIMENTAL)':useGateway?'PHASE 4 LAN DIAGNOSTIC':'PHASE 3.5'} ${mode.toUpperCase()} | ${role.toUpperCase()} | ${s} | ${useMoQ?'REQUIRES VERIFIED NATIVE DRIVER':useGateway?'WS TEST, NOT MOQ':'LOCAL TABS ONLY'}`;
   showStatus('WAITING FOR BOTH PLAYERS');
+  let link=new window.IronholdLink.LinkHealth(); // the host's is kept by its match
+  /** Freeze the match while the other computer is silent, and carry on when it is back. */
+  function watchLink(now,frameMs){
+    if(isHost){linkChanged(match.service(now,frameMs));connected=match.connected;rtt=match.rtt;return;}
+    linkChanged(link.update({active:!ended&&snap?.state==='playing',quietMs:now-(snap?.arrival??now),frameMs}));
+  }
+  function linkChanged(change){
+    if(change==='resumed'){
+      // Don't draw anyone sliding across the gap.
+      remoteTimeline.clear();aiTimelines.forEach(t=>t.clear());showStatus('RECONNECTED');
+    }else if(change==='lost'){
+      if(isHost)showStatus('PEER DISCONNECTED');
+      else{connected=false;clientMatchReady=false;showStatus('HOST TIMEOUT');}
+    }
+  }
   const outbox=new window.IronholdRepeat.Outbox();
   const send=(type,payload={})=>channel.postMessage({type,role,mode,room,...payload});
   /* Crouching drops the hitboxes 0.70 at once, so the drawn body has to follow:
@@ -6968,7 +6986,7 @@ const localMP = (() => {
       worldRayDistance:mapCollision.worldRayDistance,hooks:{...enemyHooks,hit:hostHit,hurt:hostHurt,
         ticked(core){showAvatar(core.players.p2);localView.tick(core.players.p1);showHost(core.players.p1);},
         finished:core=>hostFinished(mode==='coop'?G.kills>=10:core.score.p1>core.score.p2)}});
-    hostCore=match.core;
+    hostCore=match.core;link=match.link;
   }
   /* ---- the match in a background worker ---- */
   function startWorkerHost(){
@@ -6983,13 +7001,13 @@ const localMP = (() => {
   function fromWorker(m){
     if(m.type==='tick'){
       if(m.matchId!==matchId)return;           // still in flight from before a restart
-      workerTick=m;hostCore=m.core;connected=m.connected;rtt=m.rtt;workerDropped=m.dropped;
+      workerTick=m;hostCore=m.core;link=m.link;connected=m.connected;rtt=m.rtt;workerDropped=m.dropped;
       if(m.stepMs!==undefined)tickMs.add(m.stepMs);
       if(G.started&&!G.over)tickView.push(m.at,performance.now(),m.core.tick,m.core.players.p2);
     }else if(m.type==='hit')hostHit(m);
     else if(m.type==='hurt')hostHurt();
     else if(m.type==='finished'){if(G.started)hostFinished(m.win);}
-    else if(m.type==='lost')showStatus('PEER DISCONNECTED');
+    else if(m.type==='change')linkChanged(m.change);
     else if(m.type==='link')linkStatus(m.event);
     else if(m.type==='closed')linkClosed();
   }
@@ -7039,22 +7057,21 @@ const localMP = (() => {
   function step(dt){
     // Network/lobby and host clock MUST continue during pause; movement inputs go neutral.
     if(!G.started||G.over)return;
-    if(inWorker){followWorker();fixedClock.advance(dt,tickWorkerHost);refreshLifeNotice();return;}
+    if(inWorker){followWorker();fixedClock.advance(dt,link.waiting?()=>{}:tickWorkerHost);refreshLifeNotice();return;}
     const cpuStart=performance.now();
-    fixedClock.advance(dt,()=>isHost?match.tick(makeInput(0)):tickClient());
+    watchLink(cpuStart,dt*1000);
+    fixedClock.advance(dt,link.waiting?()=>{}:()=>isHost?match.tick(makeInput(0)):tickClient());
     tickMs.add(performance.now()-cpuStart);
-    const now=performance.now();
+    const now=performance.now(),
+      // The joining player sends nothing else during the countdown.
+      pingEvery=link.waiting||snap?.state==='countdown'?window.IronholdLink.LINK.pingMs:1000;
     if(isClient){
       if(!connected&&now-lastReceived>350){send(localReady?'ready':'hello');lastReceived=now;}
       if(localReady&&!readyAcked&&matchId&&now-lastReadyRequest>700){
         lastReadyRequest=now;send('ready',{matchId,revision:readyRevision});
       }
-      if(connected&&now-lastPing>1000){lastPing=now;send('ping',{nonce:++pingSeq});}
-      if(connected&&snap&&now-snap.arrival>3500){connected=false;clientMatchReady=false;showStatus('HOST TIMEOUT');}
+      if(connected&&now-lastPing>pingEvery){lastPing=now;send('ping',{nonce:++pingSeq});}
       refreshLifeNotice(now);
-    }else{
-      if(match.service(now))showStatus('PEER DISCONNECTED');
-      connected=match.connected;rtt=match.rtt;
     }
   }
   /** Settle predicted player p on the host's answer a, which had played inputs up to ackSeq. */
@@ -7164,14 +7181,14 @@ const localMP = (() => {
     ready=true;localReady=false;reloadRequest=false;ended=false;enteredMatch=false;fireSeq=0;lastSnapshotTick=-1;previousLifeId=-1;
     snap=null;lastSnapshotArrival=0;lastLifeNotice='';lastInputAck=-1;unackedInputs=[];
     readyAcked=false;readyRevision=0;hostTickOffset=0;jumpPressCounter=0;reloadPressCounter=0;
-    outbox.clear();localView.clear();remoteTimeline.clear();aiTimelines.forEach(t=>t.clear());
+    if(isClient)link.clear();outbox.clear();localView.clear();remoteTimeline.clear();aiTimelines.forEach(t=>t.clear());
     correctionCount=0;document.getElementById('mpLife').classList.remove('on');
     if(isHost){connected=false;
       matchId=(typeof crypto!=='undefined'&&crypto.randomUUID)?crypto.randomUUID():String(performance.now());
       matchRevision++;
       try{sessionStorage.setItem(epochKey,String(matchRevision));}catch{}
       if(inWorker){tickView.clear();workerTick=null;hostView=null;hostCore=buildCore();
-        prediction=buildCore();prediction.startImmediately();inputSeq=0;
+        prediction=buildCore();prediction.startImmediately();inputSeq=0;link={waiting:false,leftMs:0};
         workerLink.post('reset',{matchId,matchRevision});
       }else{match.reset({matchId,matchRevision});hostCore=match.core;}
     }else{prediction=buildCore();prediction.startImmediately();inputSeq=0;
@@ -7182,7 +7199,7 @@ const localMP = (() => {
   }
   const lobby=document.getElementById('mpLobby'),lobbyText=document.getElementById('mpLobbyText');
   const readyButton=document.getElementById('mpReady');
-  const isPlaying=()=>isHost?hostCore?.state==='playing':clientMatchReady;
+  const isPlaying=()=>!link.waiting&&(isHost?hostCore?.state==='playing':clientMatchReady);
   function updateLobby(state,countdown=0){
     if(!G.started||G.over)return;
     if(state==='playing'){
