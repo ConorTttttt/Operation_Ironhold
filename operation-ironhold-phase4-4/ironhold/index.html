@@ -462,6 +462,7 @@
 <script src="multiplayer/stability.js"></script>
 <script src="multiplayer/net-snapshot.js"></script>
 <script src="multiplayer/shot-repeat.js"></script>
+<script src="multiplayer/link-health.js"></script>
 <script src="multiplayer/map-seed.js"></script>
 <script src="multiplayer/ws-bridge.js"></script>
 <script src="multiplayer/moq-bridge.js"></script>
@@ -6826,6 +6827,8 @@ const localMP = (() => {
     const ns=stability.notice({mode,state,alive:p?.alive!==false,respawnAt:p?.respawnAt||0,
       tick:latestTick,reason:isHost?hostCore?.reason:snap?.reason,
       connected,hadSnapshot:!!snap,snapshotAgeMs:snap?now-snap.arrival:0});
+    if(link.waiting)Object.assign(ns,{code:'disconnected',title:'CONNECTION LOST — MATCH PAUSED',
+      detail:`Reconnecting to the other player. ${Math.ceil(link.leftMs/1000)}s left.`});
     const ui=document.getElementById('mpLife');
     if(ns.code==='hidden'||ns.code==='finished'){
       ui.classList.remove('on');lastLifeNotice='';return;
@@ -6870,10 +6873,26 @@ const localMP = (() => {
   document.body.appendChild(status);
   const showStatus=s=>status.textContent=`${useMoQ?'MoQ NATIVE (EXPERIMENTAL)':useGateway?'PHASE 4 LAN DIAGNOSTIC':'PHASE 3.5'} ${mode.toUpperCase()} | ${role.toUpperCase()} | ${s} | ${useMoQ?'REQUIRES VERIFIED NATIVE DRIVER':useGateway?'WS TEST, NOT MOQ':'LOCAL TABS ONLY'}`;
   showStatus('WAITING FOR BOTH PLAYERS');
+  const link=new IronholdLink.LinkHealth();
+  /** Freeze the match while the other computer is silent, and carry on when it is back. */
+  function watchLink(now,frameMs){
+    const state=isHost?hostCore.state:snap?.state;
+    const change=link.update({active:!ended&&state==='playing',
+      quietMs:now-(isHost?lastReceived:snap?.arrival??now),frameMs});
+    if(change==='resumed'){
+      // Don't draw anyone sliding across the gap.
+      remoteTimeline.clear();aiTimelines.forEach(t=>t.clear());showStatus('RECONNECTED');
+    }else if(change==='lost'){
+      if(isHost){connectionTimedOut=true;hostCore.finish('peer-disconnected');showStatus('PEER DISCONNECTED');}
+      else{connected=false;clientMatchReady=false;showStatus('HOST TIMEOUT');}
+    }
+  }
   const outbox=new IronholdRepeat.Outbox(),shotInbox=new IronholdRepeat.Inbox();
   /** Host: queue a shot from the joining player, once however many copies arrive. */
   function receiveShot(m){
     if(shotQueue.length>=64||!WEAPONS.some(w=>w.id===m.weapon)||!shotInbox.isNew(m.seq))return;
+    // A shot held up by a dropout is too old to be fair.
+    if(m.after<hostCore.lastConsumedSeq.p2-30)return;
     // Wait for the movement sent before the shot, but not for a made-up later one.
     const afterSeq=Number.isSafeInteger(m.after)?Math.min(m.after,hostCore.lastSeq.p2+4):hostCore.lastSeq.p2;
     shotQueue.push({id:'p2',seq:m.seq,weapon:m.weapon,aim:m.aim,
@@ -7078,22 +7097,21 @@ const localMP = (() => {
     // Network/lobby and host clock MUST continue during pause; movement inputs go neutral.
     if(!G.started||G.over)return;
     const cpuStart=performance.now();
-    fixedClock.advance(dt,()=>isHost?tickHost():tickClient());
+    watchLink(cpuStart,dt*1000);
+    fixedClock.advance(dt,link.waiting?()=>{}:()=>isHost?tickHost():tickClient());
     tickMs.add(performance.now()-cpuStart);
-    const now=performance.now();
+    const now=performance.now(),
+      // The joining player sends nothing else during the countdown.
+      pingEvery=link.waiting||(isHost?hostCore.state:snap?.state)==='countdown'?IronholdLink.LINK.pingMs:1000;
     if(isClient){
       if(!connected&&now-lastReceived>350){send(localReady?'ready':'hello');lastReceived=now;}
       if(localReady&&!readyAcked&&matchId&&now-lastReadyRequest>700){
         lastReadyRequest=now;send('ready',{matchId,revision:readyRevision});
       }
-      if(connected&&now-lastPing>1000){lastPing=now;send('ping',{nonce:++pingSeq});}
-      if(connected&&snap&&now-snap.arrival>3500){connected=false;clientMatchReady=false;showStatus('HOST TIMEOUT');}
+      if(connected&&now-lastPing>pingEvery){lastPing=now;send('ping',{nonce:++pingSeq});}
       refreshLifeNotice(now);
     }else{
-      if(connected&&now-lastPing>1000){lastPing=now;send('ping',{nonce:++pingSeq});}
-      if(connected&&hostCore.state==='playing'&&now-lastReceived>4500&&!ended){
-        connectionTimedOut=true;hostCore.finish('peer-disconnected');showStatus('PEER DISCONNECTED');
-      }
+      if(connected&&now-lastPing>pingEvery){lastPing=now;send('ping',{nonce:++pingSeq});}
     }
   }
   function applySnapshot(s){
@@ -7219,7 +7237,7 @@ const localMP = (() => {
     ready=true;localReady=false;reloadRequest=false;ended=false;enteredMatch=false;fireSeq=0;shotQueue=[];lastSnapshotTick=-1;previousLifeId=-1;
     snap=null;lastSnapshotArrival=0;lastLifeNotice='';lastInputAck=-1;unackedInputs=[];
     readyAcked=false;readyRevision=0;hostTickOffset=0;jumpPressCounter=0;reloadPressCounter=0;
-    outbox.clear();shotInbox.clear();localView.clear();remoteTimeline.clear();aiTimelines.forEach(t=>t.clear());
+    link.clear();outbox.clear();shotInbox.clear();localView.clear();remoteTimeline.clear();aiTimelines.forEach(t=>t.clear());
     correctionCount=0;document.getElementById('mpLife').classList.remove('on');
     if(isHost){connected=false;hostCore=buildCore();initHitAuthority();localSeq=0;
       matchId=(typeof crypto!=='undefined'&&crypto.randomUUID)?crypto.randomUUID():String(performance.now());
@@ -7234,7 +7252,7 @@ const localMP = (() => {
   }
   const lobby=document.getElementById('mpLobby'),lobbyText=document.getElementById('mpLobbyText');
   const readyButton=document.getElementById('mpReady');
-  const isPlaying=()=>isHost?hostCore?.state==='playing':clientMatchReady;
+  const isPlaying=()=>!link.waiting&&(isHost?hostCore?.state==='playing':clientMatchReady);
   function updateLobby(state,countdown=0){
     if(!G.started||G.over)return;
     if(state==='playing'){

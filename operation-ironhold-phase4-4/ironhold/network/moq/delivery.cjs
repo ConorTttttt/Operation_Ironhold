@@ -9,7 +9,9 @@ const {track,group,VERSION}=require('./contract.cjs');
 const GAME='operation-ironhold';
 const EVENT_ID=/^[a-f0-9]{32}$/;
 const MAX_PENDING=64, MAX_SEEN=1024;
-const RETRY_MS=300, MAX_ATTEMPTS=7, SEEN_TTL=30000;
+// Retries slow down and outlast a dropout: giving up closes the session, and the
+// game itself decides when a silent player has been gone too long (link-health.js).
+const RETRY_MS=300, MAX_RETRY_MS=2000, GIVE_UP_MS=25000, SEEN_TTL=30000;
 function eventPacket(packet,session){
  if(group(JSON.parse(packet.payload).type)!=='event')throw Error('not an event');
  if(!session||typeof session!=='string')throw Error('session missing');
@@ -37,7 +39,7 @@ class ReliableEvents {
   if(this.pending.size>=MAX_PENDING) return false;
   const p=eventPacket(packet,this.session);
   if(!this.send(p))return false;
-  this.pending.set(p.event_id,{packet:p,attempts:1,next:this.now()+RETRY_MS});
+  this.pending.set(p.event_id,{packet:p,since:this.now(),wait:RETRY_MS,next:this.now()+RETRY_MS});
   return true;
  }
  receive(packet,remoteRole){
@@ -62,8 +64,8 @@ class ReliableEvents {
   const now=this.now();this.prune(now);
   for(const [id,p] of this.pending){
    if(now<p.next)continue;
-   if(p.attempts>=MAX_ATTEMPTS){this.pending.delete(id);this.error('MoQ event receipt timed out');continue;}
-   if(this.send(p.packet)){p.attempts++;p.next=now+RETRY_MS;}
+   if(now-p.since>=GIVE_UP_MS){this.pending.delete(id);this.error('MoQ event receipt timed out');continue;}
+   if(this.send(p.packet)){p.wait=Math.min(MAX_RETRY_MS,p.wait*2);p.next=now+p.wait;}
   }
  }
  clear(){this.pending.clear();this.seen.clear();}
