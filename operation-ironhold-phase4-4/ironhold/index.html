@@ -4099,7 +4099,7 @@ function buildRifle(){
   const lh = makeHand(true);  lh.position.set(-0.010,-0.072,-0.315); lh.rotation.set(0.05,0.0,-0.18);
   hands.add(lh);
 
-  return { group:G, muzzle, eject, dot, hands,
+  return { group:G, muzzle, eject, dot, dotGlow, hands,
            /* held low and canted, so the buttstock falls past the bottom of the
               frame the way it does over a real shoulder instead of parking a
               slab of polymer in the middle of the screen */
@@ -4363,6 +4363,74 @@ WEAPONS.forEach(w=>{
   w.res = w.reserve;
   w.semi = false;
   w.spread = w.spreadBase;
+});
+
+/* The rifle is a real model, which takes the place of the built one when it has
+   loaded. Its clips are posed from the game's own timers rather than played, so
+   ammo, reload and fire timing stay exactly where they were. */
+loadModel('assets/weapons/m4_carbine_fp.glb', gltf => {
+  const vm = WEAPONS[0].vm, root = gltf.scene.getObjectByName('Weapon_M4_Root');
+  const at = name => root.getObjectByName(name);
+  const mag = at('Magazine_Animated');
+
+  gltf.scene.traverse(o => {
+    if (!o.isMesh) return;
+    const m = o.material;
+    for (const k of ['map','normalMap','roughnessMap','metalnessMap','aoMap'])
+      if (m[k]) m[k].anisotropy = Math.min(8, MAXANISO);
+    if (m.name === 'M_M4_Atlas'){ m.roughness = 1.35; m.metalness = 0.6; }   // the flat light here burns out the worn edges
+    if (m.name === 'M_OpticGlass'){ m.depthWrite = false; o.renderOrder = 1; }
+    if (m.name === 'M_Reticle'){ m.depthWrite = false; o.renderOrder = 2; }
+  });
+  const glow = vm.dotGlow;
+  glow.scale.set(0.006, 0.006, 1); glow.position.set(0, 0, -0.0285); glow.renderOrder = 3;
+  at('Socket_ADS').add(glow);
+
+  /* hands ride on the gun, and the left one works the magazine and the bolt catch */
+  const [rh, lh] = vm.hands.children;
+  rh.position.set(0.004, -0.112, 0.082);
+  root.add(vm.hands);
+  const HOLD = new THREE.Vector3(-0.006, -0.058, -0.235);
+
+  const mixer = new THREE.AnimationMixer(gltf.scene), act = {};
+  for (const clip of gltf.animations){
+    /* the game has its own recoil, so firing only takes the bolt's movement */
+    if (clip.name === 'Fire') clip.tracks = clip.tracks.filter(t => !/^Weapon_M4_Root/.test(t.name));
+    act[clip.name] = mixer.clipAction(clip);
+  }
+  const pose = (name, t, weight) => {
+    const a = act[name];
+    if (!a.isScheduled()){ a.reset(); a.play(); }
+    a.paused = true; a.time = clamp(t, 0, a.getClip().duration); a.setEffectiveWeight(weight);
+  };
+  const span = (t, a, b) => { const k = clamp((t-a)/(b-a), 0, 1); return k*k*(3-2*k); };
+  const toMag = new THREE.Vector3(), CATCH = new THREE.Vector3(-0.062, -0.050, -0.050);
+
+  /* reload and draw run 0..1, or are -1 when they aren't happening */
+  vm.animate = (reload, draw, sinceShot, ads) => {
+    const now = reload >= 0 ? 'Reload' : draw >= 0 ? 'Draw' : 'Idle';
+    for (const n of ['Reload','Draw','Idle']) if (n !== now) act[n].stop();
+    if (now === 'Reload') pose('Reload', reload*act.Reload.getClip().duration, 1);
+    else if (now === 'Draw') pose('Draw', draw*act.Draw.getClip().duration, 1);
+    else pose('Idle', (perfNow/1000) % act.Idle.getClip().duration, 1-ads);
+    pose('Fire', sinceShot, 1);
+    mixer.update(0);
+
+    lh.position.copy(HOLD);
+    if (reload >= 0){
+      const t = reload*act.Reload.getClip().duration;
+      toMag.set(-0.012, -0.155, 0.01).add(mag.position);
+      lh.position.lerp(toMag, span(t,0.08,0.26) * (1-span(t,1.56,1.74)))
+                 .lerp(CATCH, span(t,1.60,1.76) * (1-span(t,1.86,2.10)));
+    }
+  };
+
+  for (const o of vm.group.children.slice()) vm.group.remove(o);
+  vm.group.add(gltf.scene);
+  vm.muzzle = at('Socket_Muzzle');
+  vm.basePos.set(0.150, -0.170, -0.560); vm.baseRot.set(-0.030, 0.150, 0.060);
+  vm.adsPos.set(0, -at('Socket_ADS').position.y*VM_SCALE, -0.50);
+  vm.adsRef = 0.50 - at('Socket_ADS').position.z*VM_SCALE;
 });
 
 /* weapon HUD icons (tiny inline SVG silhouettes) */
@@ -6634,8 +6702,8 @@ function updateViewmodel(dt, mdx, mdy){
   vm._crouchK = crouchK;
   px -= crouchK*0.018; py += crouchK*0.012; pz += crouchK*0.020;
 
-  /* reload: dip out of frame and back */
-  if (player.reloadT>0){
+  /* reload: dip out of frame and back, unless the model shows it */
+  if (player.reloadT>0 && !vm.animate){
     const total = w.reloadTime;
     const t = 1 - player.reloadT/total;
     const dip = t<0.22 ? easeOutCubic(t/0.22)
@@ -6650,6 +6718,7 @@ function updateViewmodel(dt, mdx, mdy){
     }
   }
   /* draw/holster */
+  let drawn = -1;
   if (player.switching>0){
     const w2 = WEAPONS[player.switchTo>=0?player.switchTo:player.weapon];
     let k;
@@ -6659,9 +6728,19 @@ function updateViewmodel(dt, mdx, mdy){
       k = clamp(player.switching / w.drawTime, 0, 1);             // drawing
     }
     const e2 = easeOutCubic(k);
-    py -= e2*0.40; pz += e2*0.10;
-    rx += e2*1.05; rz += e2*0.45;
+    if (vm.animate) drawn = player.switchTo>=0 ? 1-e2 : 0.3+0.7*(1-k);   // its first third is below the screen
+    else {
+      py -= e2*0.40; pz += e2*0.10;
+      rx += e2*1.05; rz += e2*0.45;
+    }
   }
+  if (vm.animate && player.reloadT>0){           // lift it so the magazine is in view
+    const t = 1 - player.reloadT/w.reloadTime;
+    const up = easeInOutCubic(clamp(t/0.14,0,1)) * (1-easeInOutCubic(clamp((t-0.80)/0.20,0,1)));
+    px -= up*0.030; py += up*0.105; pz -= up*0.060; rz += up*0.10; ry += up*0.12;
+  }
+  if (vm.animate) vm.animate(player.reloadT>0 ? 1-player.reloadT/w.reloadTime : -1, drawn,
+                             60/w.rpm - player.fireCooldown, player.adsEase);
   /* pump action */
   if (vm.forend){
     let slide = 0;
