@@ -36,7 +36,7 @@ Build and test native Rust MoQ driver (first build requires network access to cr
 bash RUN_NATIVE_MOQ_LOOPBACK_LINUX.sh
 ```
 
-This should run Rust unit tests and the existing two-native-process MoQ loopback checks for **both** co-op and PvP. The executable is `turbo-kart-main/target/debug/ironhold-moq-driver`.
+This should run Rust unit tests and the existing two-native-process MoQ loopback checks for **both** co-op and PvP. The executable is `turbo-kart-main/target/release/ironhold-moq-driver`.
 
 Next, run the *new full-sidecar* acceptance test:
 

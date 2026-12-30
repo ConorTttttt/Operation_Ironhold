@@ -14,10 +14,11 @@ import re
 import secrets
 import subprocess
 import time
+from driver_path import driver_path
 
 ROOT=Path(__file__).resolve().parents[1]
 INDEX=ROOT/'operation-ironhold-phase4-4/ironhold/index.html'
-DRIVER=ROOT/'turbo-kart-main/target/debug/ironhold-moq-driver'
+DRIVER=driver_path()
 SAFE=re.compile(r'^[a-zA-Z0-9_-]{1,32}$')
 
 

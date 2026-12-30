@@ -39,10 +39,10 @@ python3 turbo-kart-overlay/INSTALL_DRIVER.py /absolute/path/to/turbo-kart-main -
 python3 turbo-kart-overlay/INSTALL_DRIVER.py /absolute/path/to/turbo-kart-main
 cd /absolute/path/to/turbo-kart-main
 cargo test -p ironhold-moq-driver
-cargo build -p ironhold-moq-driver
+cargo build --release -p ironhold-moq-driver
 cd /path/to/phase4-4
-python3 tests/moq_two_process.py --driver /absolute/path/to/turbo-kart-main/target/debug/ironhold-moq-driver --index ironhold/index.html --mode coop
-python3 tests/moq_two_process.py --driver /absolute/path/to/turbo-kart-main/target/debug/ironhold-moq-driver --index ironhold/index.html --mode pvp
+python3 tests/moq_two_process.py --driver /absolute/path/to/turbo-kart-main/target/release/ironhold-moq-driver --index ironhold/index.html --mode coop
+python3 tests/moq_two_process.py --driver /absolute/path/to/turbo-kart-main/target/release/ironhold-moq-driver --index ironhold/index.html --mode pvp
 ```
 
 A PASS here demonstrates actual loopback QUIC/MoQ packet exchange between two processes. It **does not prove Internet connectivity, graphics rendering, correct combat mechanics, Holochain admission or a physical-device match**.
