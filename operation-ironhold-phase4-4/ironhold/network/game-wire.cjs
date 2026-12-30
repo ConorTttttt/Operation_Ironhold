@@ -20,6 +20,9 @@ const goodView=v=>goodNum(v,Number.MAX_SAFE_INTEGER)&&v>=0;
 // Recent inputs and shots are repeated in later input packets in case one is lost.
 const goodShot=(s,before)=>isObj(s)&&Object.keys(s).length===(s.view===undefined?4:5)&&(s.view===undefined||goodView(s.view))&&goodInt(s.seq)&&goodInt(s.after)&&s.after<=before&&
  ['rifle','shotgun','pistol','sniper'].includes(s.weapon)&&goodAim(s.aim);
+// The host player's shots, for the joining player's screen. See multiplayer/remote-shots.js.
+const goodSeenShot=s=>isObj(s)&&goodInt(s.tick)&&goodInt(s.seq)&&['rifle','shotgun','pistol','sniper'].includes(s.weapon)&&goodAim(s.aim)&&
+ isObj(s.from)&&['x','y','z'].every(k=>goodNum(s.from[k]))&&goodNum(s.spread,.5)&&s.spread>=0&&Array.isArray(s.hits)&&s.hits.length<=32&&s.hits.every(d=>goodNum(d,1000)&&d>=0);
 function validateMessage(m,source){
  if(!isObj(m)||!['host','client'].includes(source)||!ID.test(m.room||'')||!['pvp','coop'].includes(m.mode)||!ID.test(m.type||''))return false;
  if(m.role!==source || !(source==='client'?FROM_CLIENT:FROM_HOST).has(m.type))return false;
@@ -33,6 +36,7 @@ function validateMessage(m,source){
  if(m.type==='snapshot'){
    const s=m.snapshot;
    if(!isObj(s)||!goodInt(s.tick)||!ID.test(s.matchId||'')||!['lobby','countdown','playing','finished'].includes(s.state)||!isObj(s.players)||!isObj(s.players.p1)||!isObj(s.players.p2)||!Array.isArray(s.ai)||s.ai.length>64)return false;
+   if(s.shots!==undefined&&!(Array.isArray(s.shots)&&s.shots.length<=8&&s.shots.every(goodSeenShot)))return false;
  }
  if(m.type==='ready'&&(!ID.test(m.matchId||'')||!goodInt(m.revision)))return false;
  if(m.type==='ack'&&(!ID.test(m.matchId||'')||!goodInt(m.matchRevision)||

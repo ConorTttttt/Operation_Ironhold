@@ -11,7 +11,7 @@ const post=(type,data)=>self.postMessage({type,...data});
 function start({three,config,weapons,map,body}){
   importScripts(three);
   self.window=self; // the shared modules publish themselves on window
-  importScripts('duo-core.js','hit-authority.js','weapon-accuracy.js','net-snapshot.js','shot-repeat.js','link-health.js',
+  importScripts('duo-core.js','hit-authority.js','weapon-accuracy.js','net-snapshot.js','shot-repeat.js','link-health.js','remote-shots.js',
     'map-collision.js','host-match.js','ws-bridge.js','moq-bridge.js');
   const {role,mode,room,transport}=config;
   const world=IronholdMapCollision.fromData(THREE,map);
@@ -21,7 +21,7 @@ function start({three,config,weapons,map,body}){
   match=new IronholdHostMatch.HostMatch({mode,bufferHost:true,weapons,worldRayDistance:world.worldRayDistance,
     env:IronholdMapCollision.motorEnv(world,body),
     send:(type,payload)=>channel.postMessage({type,role,mode,room,...payload}),
-    hooks:{hit:e=>post('hit',e),hurt:()=>post('hurt'),
+    hooks:{hit:e=>post('hit',e),hurt:e=>post('hurt',e),shot:shot=>post('remote-shot',{shot}),
       finished:core=>{const win=core.score.p1>core.score.p2;match.end(win);
         publish();running=false;post('finished',{win});}}});
   channel.onmessage=ev=>{const m=ev.data;
