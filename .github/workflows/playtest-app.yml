@@ -47,10 +47,7 @@ jobs:
         run: |
           (./app/Ironhold.exe --no-browser > /dev/null 2>&1 &) ; sleep 20
           driver=$(ls "$LOCALAPPDATA"/Ironhold/*/driver/ironhold-moq-driver.exe | head -1)
-          for i in 1 2; do
-            echo "::notice title=Driver delay, 1 ms timers::$(node launcher/tests/driver-delay.cjs "$driver")"
-            echo "::notice title=Driver delay, default timers::$(IRONHOLD_COARSE_TIMERS=1 node launcher/tests/driver-delay.cjs "$driver")"
-          done
+          echo "::notice title=Driver delay::$(node launcher/tests/driver-delay.cjs "$driver")"
           taskkill //F //IM Ironhold.exe || true
       - run: npm install --no-save --prefix launcher/tests playwright-core
       - shell: bash
