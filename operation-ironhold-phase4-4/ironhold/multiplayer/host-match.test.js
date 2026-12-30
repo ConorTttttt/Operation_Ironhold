@@ -117,6 +117,6 @@ test('the shooter is told which hit killed, whoever fired it',()=>{
   m.fire({seq:1,aim:at(eye(p1),chest(p2)),weapon:'rifle'});m.tick(cmd());
   p1.hp=p2.hp=1;p1.armor=p2.armor=0;
   m.receive({type:'shot',matchId:'m1',seq:1,weapon:'rifle',aim:at(eye(p2),chest(p1))},0);m.tick(cmd());
-  assert.deepEqual(seen,[{part:'body',seq:1,killed:false}]);
+  assert.deepEqual(seen,[{part:'body',seq:1,killed:false,target:'p2'}]);
   assert.deepEqual(sent.filter(s=>s.type==='hit-confirmed').map(s=>[s.shooter,s.killed]),[['p1',false],['p2',true]]);
 });

@@ -43,7 +43,8 @@ function createSidecar({host='127.0.0.1',port=9564,role,room,mode,token,driver,d
  let browser=null,driverReady=false,peerVerified=false,session=null,lines=Buffer.alloc(0);
  let child=null,closed=false,seen=makeSeen(),received=0,rejected=0,oversizeSnapshots=0,events=null,eventsQueued=0,eventsAcked=0,eventsLost=0;
  let prevInput=-1,prevInputMatch=null;
- const maxPerSecond={input:100,shot:35,snapshot:45,other:50};
+ // The host sends 60 snapshots a second (hit-authority.js); leave room for bunching.
+ const maxPerSecond={input:100,shot:35,snapshot:100,other:50};
  const stamp={start:Date.now(),counts:{}};
  function rate(type){const now=Date.now();if(now-stamp.start>=1000){stamp.start=now;stamp.counts={};}
   const key=Object.hasOwn(maxPerSecond,type)?type:'other';

@@ -63,20 +63,25 @@ function putSnapshot(w,s){
  w.uint(s.tick);w.int(s.ackSeq);w.uint(s.matchRevision);w.text(s.matchId);
  w.uint(STATES.indexOf(s.state)+1);w.uint(s.remainingTicks);w.uint(s.countdownTicks);w.milli(s.time);
  w.uint(s.kills);w.uint(s.score.p1);w.uint(s.score.p2);
- w.flags(s.over,s.win,s.mode==='pvp',s.reason!==undefined);
+ w.flags(s.over,s.win,s.mode==='pvp',s.reason!==undefined,s.shots);
  if(s.reason!==undefined)w.text(s.reason);
  putPlayer(w,s.players.p1);putPlayer(w,s.players.p2);
  w.uint(s.ai.length);
  for(const a of s.ai){w.flags(a.dead);point(w,a);w.milli(a.yaw);w.milli(a.hp);}
+ if(s.shots){w.uint(s.shots.length);for(const x of s.shots){w.uint(x.tick);w.uint(x.seq);w.uint(WEAPONS.indexOf(x.weapon));
+  point(w,x.from);point(w,x.aim);w.milli(x.spread);w.uint(x.hits.length);for(const d of x.hits)w.milli(d);}}
 }
 function getSnapshot(r){
  const s={tick:r.uint(),ackSeq:r.int(),matchRevision:r.uint(),matchId:r.text(),state:STATES[r.uint()-1],
   remainingTicks:r.uint(),countdownTicks:r.uint(),time:r.milli(),kills:r.uint(),score:{p1:r.uint(),p2:r.uint()}};
- const [over,win,pvp,reason]=r.flags(4);Object.assign(s,{over,win,mode:pvp?'pvp':'coop'});
+ const [over,win,pvp,reason,shots]=r.flags(5);Object.assign(s,{over,win,mode:pvp?'pvp':'coop'});
  if(reason)s.reason=r.text();
  s.players={p1:getPlayer(r),p2:getPlayer(r)};
  const n=r.uint();if(n>64)throw Error('too many enemies');
  s.ai=Array.from({length:n},()=>{const [dead]=r.flags(1);return {...readPoint(r),yaw:r.milli(),hp:r.milli(),dead};});
+ if(shots){const n=r.uint();if(n>8)throw Error('too many shots');
+  s.shots=Array.from({length:n},()=>{const x={tick:r.uint(),seq:r.uint(),weapon:WEAPONS[r.uint()],from:readPoint(r),aim:readPoint(r),spread:r.milli()},hits=r.uint();
+   if(hits>32)throw Error('too many bullets');x.hits=Array.from({length:hits},()=>r.milli());return x;});}
  return s;
 }
 // Look angles stay exact: both computers must play an input identically.

@@ -15,7 +15,8 @@ function createGateway({host='127.0.0.1',port=9443,ticket=process.env.IRONHOLD_D
  const server=tls?https.createServer({cert:fs.readFileSync(cert),key:fs.readFileSync(key)},(req,res)=>{res.writeHead(404).end();})
    :http.createServer((req,res)=>{res.writeHead(404).end();});
  const rooms=new Map();let nextPeer=0;
- const maxPerSecond={input:100,shot:35,snapshot:45,other:50};
+ // The host sends 60 snapshots a second (hit-authority.js); leave room for bunching.
+ const maxPerSecond={input:100,shot:35,snapshot:100,other:50};
  const safeClose=(peer)=>{if(peer.closed)return;peer.closed=true;
    const r=rooms.get(peer.room);if(r&&r[peer.role]===peer){r[peer.role]=null;if(!r.host&&!r.client)rooms.delete(peer.room);}
    peer.socket.destroy();};

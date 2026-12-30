@@ -6,10 +6,11 @@
   const dep=(name,file)=>typeof module==='object'&&module.exports?require(file):root[name];
   const api=factory(dep('IronholdDuo','./duo-core.js'),dep('IronholdHits','./hit-authority.js'),
     dep('IronholdAccuracy','./weapon-accuracy.js'),dep('IronholdNetSnapshot','./net-snapshot.js'),
-    dep('IronholdRepeat','./shot-repeat.js'),dep('IronholdLink','./link-health.js'));
+    dep('IronholdRepeat','./shot-repeat.js'),dep('IronholdLink','./link-health.js'),
+    dep('IronholdRemoteShots','./remote-shots.js'));
   if(typeof module==='object'&&module.exports)module.exports=api;
   if(typeof window!=='undefined')window.IronholdHostMatch=api;
-})(typeof globalThis!=='undefined'?globalThis:this,function(Duo,Hits,Accuracy,NetSnapshot,Repeat,Link){
+})(typeof globalThis!=='undefined'?globalThis:this,function(Duo,Hits,Accuracy,NetSnapshot,Repeat,Link,RemoteShots){
   'use strict';
   const IDS=['p1','p2'],LAG=Hits?.LAG_COMPENSATION;
   function playerActor(id,p,team){const height=p.crouch?1.08:1.72;
@@ -23,8 +24,9 @@
    *   stepWorld()               advance the enemies, once per tick
    *   actors()                  enemies' hitboxes
    *   hitActor(id,pellet,aim)   damage an enemy; true if it counted
-   *   hit({part,seq})           the host player's shot landed
-   *   hurt()                    the host player was hit
+   *   hit({part,seq,killed,target}) the host player's shot landed
+   *   hurt({part,seq,killed,from}) the host player was hit, from that spot
+   *   shot(shot)                the joining player fired; see remote-shots.js
    *   world(core)               extra snapshot fields
    *   ticked(core)              after each tick, before its snapshot is sent
    *   state(core)               the match changed state
@@ -38,7 +40,7 @@
     }
     reset({matchId,matchRevision,announce=true}){
       this.link.clear();this.ready=true;this.connected=false;this.ended=false;this.lastState='lobby';this.localSeq=0;
-      this.shotQueue=[];this.shotInbox=new Repeat.Inbox();this.localShotSeq=0;this.matchId=matchId;this.matchRevision=matchRevision;
+      this.shotQueue=[];this.shotInbox=new Repeat.Inbox();this.recentShots=new RemoteShots.Recent();this.localShotSeq=0;this.matchId=matchId;this.matchRevision=matchRevision;
       this.core=new Duo.DuoHost({mode:this.mode,bufferInputs:true,bufferHost:this.bufferHost,...this.env});
       this.history=new Hits.HitHistory({maxHistoryTicks:LAG.maxHistoryTicks});
       this.shots=new Hits.ShotAuthority({history:this.history,mode:this.mode,tickRate:60,maxRewindTicks:LAG.maxRewindTicks,
@@ -161,20 +163,24 @@
             {trustMs:id==='p1'?250:LAG.viewTrustMs})),
             spreadRadians:this.accuracy[id].spread(p)});
         if(shot.status!=='fired')continue;
+        const spread=this.accuracy[id].spread(p);
         this.accuracy[id].fired(p);
         p.mag=shot.remainingMag;p.inventory[p.weapon].mag=p.mag;
+        const from=playerActor(id,p).eye;
+        const seen=RemoteShots.describe({tick:core.tick,seq:req.seq,weapon:req.weapon,from,aim,spread,pellets:shot.pellets});
+        if(id==='p1')this.recentShots.add(seen);else hooks.shot?.(seen);
         for(const pellet of shot.pellets){
           if(pellet.status!=='hit')continue;
           const target=pellet.targetId;let hit=false,killed=false;
           if(mode==='pvp'&&IDS.includes(target)){
             hit=core.damage(target,pellet.damage,id);killed=hit&&!core.players[target].alive;
-            if(hit&&target==='p1')hooks.hurt?.();
+            if(hit&&target==='p1')hooks.hurt?.({part:pellet.part,seq:req.seq,killed,from});
           }else if(mode==='coop'&&target.startsWith('ai-')){
             const result=hooks.hitActor?.(target,pellet,aim);hit=!!result;killed=!!result?.killed;
           }
           if(!hit)continue;
           this.send('hit-confirmed',{seq:req.seq,shooter:id,part:pellet.part,target,killed});
-          if(id==='p1')hooks.hit?.({part:pellet.part,seq:req.seq,killed});
+          if(id==='p1')hooks.hit?.({part:pellet.part,seq:req.seq,killed,target});
         }
       }
     }
@@ -182,10 +188,10 @@
       // Transport-only quantization: authoritative simulation and hitboxes retain
       // full precision. MoQ Latest has a strict 1024-byte compressed object cap.
       // `remote` duplicates players.p2; dropping it pays for p2's exact motion.
-      const {core}=this,{remote,...world}=core.snapshot();
+      const {core}=this,{remote,...world}=core.snapshot(),shots=this.recentShots.at(core.tick);
       return NetSnapshot.compact({...world,ackSeq:core.lastConsumedSeq.p2,matchRevision:this.matchRevision,
         time:core.matchTicks/60,kills:0,ai:[],matchId:this.matchId,over:core.state==='finished',
-        win:core.score.p1>core.score.p2,...this.hooks.world?.(core)},{exactPlayer:'p2'});
+        win:core.score.p1>core.score.p2,...(shots.length?{shots}:{}),...this.hooks.world?.(core)},{exactPlayer:'p2'});
     }
   }
   return Object.freeze({HostMatch,playerActor});
