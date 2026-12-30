@@ -57,11 +57,18 @@ jobs:
           ./app/Ironhold.exe --no-browser > two.log 2>&1 &
           for i in $(seq 60); do grep -q 'http://' two.log && break; sleep 1; done
           one=$(grep -o 'http://127[^ ]*' one.log | head -1); two=$(grep -o 'http://127[^ ]*' two.log | head -1)
+          echo "::notice title=App delay without graphics::$(node launcher/tests/app-delay.cjs "$one" "$two")"
+          cat > load.ps1 <<'P'
+          while($true){"$([DateTime]::Now.ToString('HH:mm:ss')) cpu $((Get-CimInstance Win32_Processor | Measure-Object LoadPercentage -Average).Average)%";Start-Sleep 3}
+          P
+          powershell -File load.ps1 > load.log & load=$!
           status=0
           for mode in pvp coop; do
             result=$(node launcher/tests/two-player.cjs "$one" "$two" "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" $mode) || status=1
             echo "::notice title=Windows match::$result"
           done
+          kill $load || true
+          echo "::notice title=Processor load during matches::$(grep -o 'cpu .*' load.log | tail -40 | tr '\r\n' '  ')"
           cat one.log two.log
           if [ $status != 0 ]; then echo "::error title=Logs::$(cat one.log two.log | tail -c 3000 | sed ':a;N;$!ba;s/\n/%0A/g')"; fi
           exit $status
