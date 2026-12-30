@@ -15,6 +15,7 @@ html = html.replace(/<\/body>\s*<\/html>\s*$/, `<script>\n${hooks}</script>\n</b
 fs.writeFileSync(`${out}/index.html`, html);
 for (const dir of ['vendor', 'assets']) fs.cpSync(dir, `${out}/${dir}`, { recursive: true });
 
+fs.cpSync('audio', `${out}/audio`, { recursive: true });
 const res = await fetch(CDN);
 if (!res.ok) throw new Error(`three.js download failed: ${res.status}`);
 fs.writeFileSync(`${out}/three.min.js`, Buffer.from(await res.arrayBuffer()));
