@@ -127,8 +127,40 @@
       return n;
     }
   }
+  /* The joining player predicts one movement step per input. If the host skips or
+     repeats inputs when frames or packets bunch up, the two disagree and the
+     player is pulled back. So the host plays each input once, in order, one per
+     tick, and waits when none has arrived. A wait leaves later inputs a spare tick
+     to arrive in, so the queue settles at just the depth the connection needs. */
+  const BUFFER=Object.freeze({max:10,keep:4,fill:6,slowCheck:120,fastCheck:20});
+  class InputBuffer{
+    constructor(){this.queue=[];this.last=null;this.resetCheck();}
+    resetCheck(){this.low=Infinity;this.ticks=0;}
+    push(c){
+      // A lost input still moved the player on their own screen: repeat its neighbour.
+      const prev=this.queue.at(-1)||this.last,missing=prev?c.seq-prev.seq-1:0;
+      if(missing>0&&missing<=BUFFER.fill)for(let i=1;i<=missing;i++)this.queue.push({...prev,seq:prev.seq+i});
+      this.queue.push(c);
+      // After a long stall, skip ahead rather than leave the player far behind.
+      if(this.queue.length>BUFFER.max)this.queue=this.queue.slice(-BUFFER.keep);
+    }
+    /** Inputs to play this tick: normally one, none while waiting, two to catch up. */
+    take(){
+      const out=this.queue.splice(0,1);
+      this.low=Math.min(this.low,this.queue.length);this.ticks++;
+      // Inputs that were never needed as spares are only delay; work them off slowly.
+      if(this.ticks>=(this.low>2?BUFFER.fastCheck:BUFFER.slowCheck)){
+        if(this.low>0)out.push(...this.queue.splice(0,1));
+        this.resetCheck();
+      }
+      if(out.length)this.last=out.at(-1);
+      return out;
+    }
+    /** Drops everything queued and returns the newest input, if any. */
+    clear(){const c=this.queue.at(-1)||null;this.queue=[];if(c)this.last=c;this.resetCheck();return c;}
+  }
   class DuoHost{
-    constructor({mode='coop',move,ground,ceiling=null,mantle=null,
+    constructor({mode='coop',bufferInputs=false,move,ground,ceiling=null,mantle=null,
       spawns={p1:{x:0,y:0,z:24},p2:{x:3,y:0,z:24}}}={}){
       if(!['coop','pvp'].includes(mode)||typeof move!=='function'||typeof ground!=='function'||
           (ceiling!==null&&typeof ceiling!=='function')||
@@ -141,11 +173,18 @@
       this.actionCounters={p1:{jumpPress:0,reloadPress:0},p2:{jumpPress:0,reloadPress:0}};
       this.pendingActions={p1:{jump:false,reload:false},p2:{jump:false,reload:false}};
       this.lastCommand={p1:null,p2:null};this.commandAge={p1:Infinity,p2:Infinity};
+      this.inputBuffer=bufferInputs?{p2:new InputBuffer()}:{};
       this.tick=0;this.score={p1:0,p2:0};this.state='lobby';
       this.ready={p1:false,p2:false};this.countdownTicks=0;this.matchTicks=cfg.matchTicks;
     }
     accept(c,id='p2'){
       if(!this.players[id]||!validateInput(c)||c.seq<=this.lastSeq[id])return false;
+      const buffer=this.inputBuffer[id];
+      if(buffer){this.lastSeq[id]=c.seq;buffer.push({...c});return true;}
+      this.lastSeq[id]=c.seq;this.useCommand(id,c);return true;
+    }
+    /** Makes `c` the current command and latches any new jump or reload press. */
+    useCommand(id,c){
       // Input may be superseded on the Latest lane before the next host tick.
       // Sticky action revisions preserve brief presses until one simulation step.
       for(const [field,action] of [['jumpPress','jump'],['reloadPress','reload']]){
@@ -153,7 +192,7 @@
           this.actionCounters[id][field]=c[field];this.pendingActions[id][action]=true;
         }
       }
-      this.lastSeq[id]=c.seq;this.lastCommand[id]={...c};this.commandAge[id]=0;return true;
+      this.lastCommand[id]={...c};this.commandAge[id]=0;
     }
     setReady(id,yes=true){if(!this.players[id]||this.state==='finished')return false;
       this.ready[id]=!!yes;
@@ -169,8 +208,12 @@
       if(this.state!=='playing')return;
       this.matchTicks=Math.max(0,this.matchTicks-1);
       for(const id of ['p1','p2']){
-        const p=this.players[id];
-        if(!p.alive){if(this.mode==='pvp'&&p.respawnAt&&this.tick>=p.respawnAt){
+        const p=this.players[id],buffer=this.inputBuffer[id];
+        if(!p.alive){
+          // Nothing pressed before or during death may carry into the next life.
+          const stale=buffer?.clear();
+          if(stale){this.useCommand(id,stale);this.pendingActions[id]={jump:false,reload:false};this.lastConsumedSeq[id]=stale.seq;}
+          if(this.mode==='pvp'&&p.respawnAt&&this.tick>=p.respawnAt){
           const next=createPlayer(this.spawns[id].x,this.spawns[id].z);
           Object.assign(p,next,{y:this.spawns[id].y||0,lifeId:p.lifeId+1,kills:p.kills,deaths:p.deaths});
         }continue;}
@@ -181,7 +224,24 @@
           }
           p.reloadUntil=0;p.reloadWeapon=-1;
         }
+        if(buffer){
+          const inputs=buffer.take();
+          for(const c of inputs){this.useCommand(id,c);this.commandAge[id]=1;this.playCommand(id);}
+          if(inputs.length)continue;
+          // Wait for a late input; only a silent player is brought to a stop.
+          if(++this.commandAge[id]<=cfg.inputTimeout)continue;
+          this.playCommand(id);continue;
+        }
         this.commandAge[id]++;
+        this.playCommand(id);
+      }
+      if(this.mode==='coop'&&!this.players.p1.alive&&!this.players.p2.alive)this.finish('squad-eliminated');
+      else if(this.mode==='pvp'&&(this.score.p1>=10||this.score.p2>=10))this.finish('score-limit');
+      else if(this.matchTicks===0)this.finish('timeout');
+    }
+    /** One movement step from the current command, or coasting to a stop once it is too old. */
+    playCommand(id){
+        const p=this.players[id];
         const c=this.commandAge[id]<=cfg.inputTimeout?this.lastCommand[id]:null;
         if(!c){p.prevJump=false;
           // On timeout, release movement but keep gravity/floor integration active.
@@ -201,10 +261,6 @@
             p.reloadUntil=this.tick+w.reloadTicks;p.reloadWeapon=p.weapon;
           }
         }
-      }
-      if(this.mode==='coop'&&!this.players.p1.alive&&!this.players.p2.alive)this.finish('squad-eliminated');
-      else if(this.mode==='pvp'&&(this.score.p1>=10||this.score.p2>=10))this.finish('score-limit');
-      else if(this.matchTicks===0)this.finish('timeout');
     }
     damage(id,damage,attacker='ai'){
       const p=this.players[id];if(!p||!finite(damage)||damage<0||damage>500||!p.alive||

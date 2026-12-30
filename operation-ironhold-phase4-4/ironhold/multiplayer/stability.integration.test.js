@@ -4,7 +4,7 @@ const core=fs.readFileSync(path.join(__dirname,'duo-core.js'),'utf8');
 test('host sends last simulated input sequence and client bounds replay',()=>{
  assert.match(html,/ackSeq:hostCore\.lastConsumedSeq\.p2/);
  assert.match(html,/replayUnacknowledged\(a,unackedInputs,lastInputAck/);
- assert.match(html,/maxReplay:12/);
+ assert.match(html,/maxReplay:30/);
  assert.match(html,/if\(unackedInputs\.length>40\)unackedInputs\.shift\(\)/);
 });
 test('remote AI and player representation interpolate, never alter host hit simulation',()=>{

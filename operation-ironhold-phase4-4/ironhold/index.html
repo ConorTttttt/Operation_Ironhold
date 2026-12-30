@@ -6765,7 +6765,7 @@ const localMP = (() => {
       return null;
     }
   };
-  const buildCore=()=>new coreAPI.DuoHost({mode,...motorEnv});
+  const buildCore=()=>new coreAPI.DuoHost({mode,bufferInputs:isHost,...motorEnv});
   let hostCore=isHost?buildCore():null;
   let prediction=isClient?buildCore():null;
   const fixedClock=new coreAPI.FixedClock({rate:60,maxSteps:5});
@@ -6964,6 +6964,10 @@ const localMP = (() => {
     const batch=shotQueue.splice(0,16);
     for(const req of batch){
       const id=req.id;if(!hostCore.players[id]?.alive||hostCore.state!=='playing')continue;
+      // Movement sent before the shot may still be queued. Play it first, so the
+      // shot leaves from where the shooter stood, and rewind by the extra wait.
+      const waited=hostCore.tick-req.receivedTick;
+      if(req.afterSeq>hostCore.lastConsumedSeq[id]&&waited<9){shotQueue.push(req);continue;}
       const p=hostCore.players[id];
       // Never carry a queued shot over a respawn or an excessive authority delay.
       if(req.lifeId!==p.lifeId||hostCore.tick-req.receivedTick>9||p.reloadUntil||
@@ -6973,7 +6977,7 @@ const localMP = (() => {
       const aim=req.aim||{x:-Math.sin(p.yaw)*Math.cos(p.pitch),
         y:Math.sin(p.pitch),z:-Math.cos(p.yaw)*Math.cos(p.pitch)};
       const shot=shots.receive(peer,{seq:req.seq,aim},
-        {nowTick:hostCore.tick,smoothedRttMs:id==='p1'?0:rtt,interpolationMs:id==='p1'?0:LAG.interpolationMs,
+        {nowTick:hostCore.tick,smoothedRttMs:id==='p1'?0:rtt+Math.max(0,waited-1)*1000/60,interpolationMs:id==='p1'?0:LAG.interpolationMs,
           spreadRadians:accuracy[id].spread(p)});
       if(shot.status!=='fired')continue;
       accuracy[id].fired(p);
@@ -7103,16 +7107,17 @@ const localMP = (() => {
     // authoritative world and replay a bounded sequence of unacknowledged local
     // *movement* commands using the same motor. Never replay damage or ammo.
     if(prediction){const p=prediction.players.p2,a=s.players.p2;
-      const delta=stability.correction(a,p);
-      corrections.add(delta.distance);
-      if(delta.teleport)correctionCount++;
       const ack=Number.isSafeInteger(s.ackSeq)&&s.ackSeq>=-1?s.ackSeq:-1;
       if(ack>=lastInputAck){lastInputAck=ack;
         unackedInputs=unackedInputs.filter(c=>c.seq>ack);}
       // No input from a prior life may carry over into a respawn.
       if(p.lifeId!==a.lifeId)unackedInputs=[];
       const replay=stability.replayUnacknowledged(a,unackedInputs,lastInputAck,
-        coreAPI.movePlayer,motorEnv,{maxReplay:12});
+        coreAPI.movePlayer,motorEnv,{maxReplay:30});
+      // What the player would feel: replayed against predicted, not inputs in flight.
+      const delta=stability.correction(replay.player,p);
+      corrections.add(delta.distance);
+      if(delta.teleport)correctionCount++;
       Object.assign(p,replay.player);
       // Avoid snapping mouse look backwards every time a late ACK arrives.
       p.yaw=player.yaw;p.pitch=player.pitch;
@@ -7148,7 +7153,7 @@ const localMP = (() => {
       }else if(m.type==='shot'&&m.matchId===matchId&&hostCore.state==='playing'&&Number.isSafeInteger(m.seq)&&m.seq>=0){
         lastReceived=now;
         if(shotQueue.length<64&&WEAPONS.some(w=>w.id===m.weapon))shotQueue.push({id:'p2',seq:m.seq,weapon:m.weapon,aim:m.aim,
-          receivedTick:hostCore.tick,lifeId:hostCore.players.p2.lifeId});
+          receivedTick:hostCore.tick,afterSeq:hostCore.lastSeq.p2,lifeId:hostCore.players.p2.lifeId});
       }else if(m.type==='ping'&&Number.isSafeInteger(m.nonce)){
         lastReceived=now;send('pong',{nonce:m.nonce});
       }else if(m.type==='pong'&&Number.isSafeInteger(m.nonce)&&m.nonce===pingSeq){

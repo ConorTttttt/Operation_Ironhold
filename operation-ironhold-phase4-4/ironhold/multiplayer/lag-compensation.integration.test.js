@@ -52,5 +52,5 @@ test('game wires the drawn delay into hit checks from one shared constant',()=>{
   assert.equal(html.match(/RemoteTimeline\(\{delayMs:LAG\.interpolationMs\}\)/g)?.length,2);
   assert.doesNotMatch(html,/RemoteTimeline\(\{delayMs:\d/);
   assert.match(html,/maxRewindTicks:LAG\.maxRewindTicks/);
-  assert.match(html,/smoothedRttMs:id==='p1'\?0:rtt,interpolationMs:id==='p1'\?0:LAG\.interpolationMs/);
+  assert.match(html,/smoothedRttMs:id==='p1'\?0:rtt\+Math\.max\(0,waited-1\)\*1000\/60,interpolationMs:id==='p1'\?0:LAG\.interpolationMs/);
 });
