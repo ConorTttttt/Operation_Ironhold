@@ -1,8 +1,9 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
+const hostMatch=fs.readFileSync(path.join(__dirname,'host-match.js'),'utf8');
 const core=fs.readFileSync(path.join(__dirname,'duo-core.js'),'utf8');
 test('host sends last simulated input sequence and client bounds replay',()=>{
- assert.match(html,/ackSeq:hostCore\.lastConsumedSeq\.p2/);
+ assert.match(hostMatch,/ackSeq:core\.lastConsumedSeq\.p2/);
  assert.match(html,/replayUnacknowledged\(a,unackedInputs,lastInputAck/);
  assert.match(html,/maxReplay:30/);
  assert.match(html,/if\(unackedInputs\.length>40\)unackedInputs\.shift\(\)/);
@@ -11,7 +12,7 @@ test('remote AI and player representation interpolate, never alter host hit simu
  assert.match(html,/remoteTimeline\.push\(s\.players\.p1/);
  assert.match(html,/aiTimelines\[i\]\?\.push/);
  assert.match(html,/remoteTimeline\.sample\(now\)/);
- assert.match(html,/hist\.record\(hostCore\.tick,sample\(\)\)/);
+ assert.match(hostMatch,/history\.record\(core\.tick,\[playerActor/);
 });
 test('paused multiplayer death and disconnection notices remain separate from result screen',()=>{
  assert.match(html,/refreshLifeNotice\(arrival\)/);

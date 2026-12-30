@@ -462,6 +462,9 @@
 <script src="multiplayer/stability.js"></script>
 <script src="multiplayer/net-snapshot.js"></script>
 <script src="multiplayer/map-seed.js"></script>
+<script src="multiplayer/map-collision.js"></script>
+<script src="multiplayer/host-match.js"></script>
+<script src="multiplayer/worker-host.js"></script>
 <script src="multiplayer/ws-bridge.js"></script>
 <script src="multiplayer/moq-bridge.js"></script>
 <script>
@@ -6732,42 +6735,33 @@ const localMP = (() => {
   if(!['host','client'].includes(role))return null;
   const transport=q.get('transport');
   const useMoQ=transport==='moq',useGateway=transport==='ws';
-  if(!(useMoQ?window.IronholdMoQ:useGateway?window.IronholdLAN:window.BroadcastChannel)||!window.IronholdDuo||!window.IronholdHits||!window.IronholdAccuracy||!window.IronholdMapSeed){
+  if(!(useMoQ?window.IronholdMoQ:useGateway?window.IronholdLAN:window.BroadcastChannel)||!window.IronholdDuo||!window.IronholdHits||!window.IronholdAccuracy||!window.IronholdMapSeed||
+     !window.IronholdMapCollision||!window.IronholdHostMatch||!window.IronholdWorkerHost){
     console.error('[Ironhold] Missing duo/shot modules or BroadcastChannel');return null;
   }
   const isHost=role==='host',isClient=!isHost;
   const mode=q.get('mode')==='pvp'?'pvp':'coop';
   const room=(q.get('room')||'ironhold-demo').replace(/[^A-Za-z0-9_-]/g,'').slice(0,32)||'ironhold-demo';
-  const channel=useMoQ?window.IronholdMoQ.connect({
+  const openChannel=()=>useMoQ?window.IronholdMoQ.connect({
     role,room,mode,token:q.get('moqToken')||'',
     url:q.get('sidecar')||'ws://127.0.0.1:9564/game'
   }):useGateway?window.IronholdLAN.connect({
     role,room,mode,ticket:q.get('ticket')||'',
     url:q.get('gateway')||'wss://127.0.0.1:9443/game'
   }):new BroadcastChannel('ironhold-phase35-'+room);
+  /* The PvP host's match runs in a background worker, which also owns the
+     connection. ?worker=0 keeps it in the drawing loop, as co-op always does. */
+  let inWorker=isHost&&mode==='pvp'&&q.get('worker')!=='0'&&typeof Worker!=='undefined';
+  let channel=inWorker?null:openChannel();
   const coreAPI=window.IronholdDuo,stability=window.IronholdStability;
-  const motorEnv={
-    move:(p,dx,dz,height)=>{const v=new THREE.Vector3(p.x,p.y,p.z);
-      moveSlide(v,dx,dz,P_RADIUS,height);return v;},
-    ground:(x,z,y)=>groundAt(x,z,y),
-    ceiling:(x,z,y)=>ceilingAt(x,z,y),
-    mantle:p=>{
-      const fx=-Math.sin(p.yaw),fz=-Math.cos(p.yaw);
-      for(let i=0;i<3;i++){
-        const reach=.55+i*.25,px=p.x+fx*reach,pz=p.z+fz*reach;
-        const top=groundAt(px,pz,p.y+1.95);
-        if(top===null||top-p.y<.45||top-p.y>1.95)continue;
-        if(blocked(px,pz,top+.10,top+STAND_H-.06,P_RADIUS*.92))continue;
-        const ahead=groundAt(px+fx*.35,pz+fz*.35,top+.35);
-        if(ahead===null||ahead<top-.45)continue;
-        return {x:px+fx*.28,y:top+.02,z:pz+fz*.28};
-      }
-      return null;
-    }
-  };
-  const buildCore=()=>new coreAPI.DuoHost({mode,bufferInputs:isHost,...motorEnv});
-  let hostCore=isHost?buildCore():null;
-  let prediction=isClient?buildCore():null;
+  const mapCollision=window.IronholdMapCollision.create({THREE,colliders,worldSolid,groundMesh,ceilMesh});
+  const body={radius:P_RADIUS,standHeight:STAND_H};
+  const motorEnv=window.IronholdMapCollision.motorEnv(mapCollision,body);
+  const buildCore=()=>new coreAPI.DuoHost({mode,...motorEnv});
+  let match=null;                          // the host's match, unless a worker has it
+  let hostCore=isHost?buildCore():null;    // match.core, or the worker's latest copy of it
+  let prediction=null;                     // this player's own movement, ahead of the authority's answer
+  if(isClient||inWorker)prediction=buildCore();
   const fixedClock=new coreAPI.FixedClock({rate:60,maxSteps:5});
   const parts=buildEnemyModel(),avatar=new THREE.Group();avatar.add(parts.model);scene.add(avatar);
   const LAG=window.IronholdHits.LAG_COMPENSATION;
@@ -6789,7 +6783,6 @@ const localMP = (() => {
     new THREE.MeshBasicMaterial({color:mode==='pvp'?0xff524f:0x4bd7ff,transparent:true,opacity:.65}));
   base.position.y=.05;avatar.add(base);avatar.visible=false;
   const center=new THREE.Vector3(),quat=new THREE.Quaternion(),scale=new THREE.Vector3();
-  const raycaster=new THREE.Raycaster();
   const vec=p=>({x:p.x,y:p.y,z:p.z});
   function box(mesh,part){mesh.updateWorldMatrix(true,false);
     if(!mesh.geometry.boundingBox)mesh.geometry.computeBoundingBox();
@@ -6799,18 +6792,12 @@ const localMP = (() => {
       y:(b.max.y-b.min.y)*Math.abs(scale.y)/2,z:(b.max.z-b.min.z)*Math.abs(scale.z)/2},
       rotation:{x:quat.x,y:quat.y,z:quat.z,w:quat.w}};
   }
-  function actor(id,p,team){const height=p.crouch?1.08:1.72;
-    return {id,kind:'player',team,alive:p.alive,lifeId:p.lifeId,
-      eye:{x:p.x,y:p.y+height*.92,z:p.z},hitboxes:p.alive?[
-        {part:'head',center:{x:p.x,y:p.y+height-.13,z:p.z},half:{x:.19,y:.17,z:.20}},
-        {part:'body',center:{x:p.x,y:p.y+height*.63,z:p.z},half:{x:.30,y:.33,z:.23}},
-        {part:'legs',center:{x:p.x,y:p.y+.42,z:p.z},half:{x:.24,y:.43,z:.22}}]:[]};
-  }
-  let hist=null,shots=null,accuracy=null,shotQueue=[],snap=null;
-  let fireSeq=0,inputSeq=0,localSeq=0,connected=false,ready=false,localReady=false,reloadRequest=false;
+  let snap=null;
+  const tickView=new window.IronholdWorkerHost.TickView();
+  let workerLink=null,workerTick=null,workerDropped=0,hostView=null;
+  let fireSeq=0,inputSeq=0,connected=false,ready=false,localReady=false,reloadRequest=false;
   let lastReceived=0,lastPing=0,lastReadyRequest=0,pingSeq=0,rtt=0,lastSnapshotTick=-1;
   let ended=false,clientMatchReady=false,lastModeState='lobby',matchId=null,previousLifeId=-1,enteredMatch=false;
-  let p1Life=0,p2Life=0,connectionTimedOut=false;
   let lastLifeNotice='';
   let lastInputAck=-1,unackedInputs=[];
   let matchRevision=0,readyRevision=0,readyAcked=false,hostTickOffset=0;
@@ -6833,6 +6820,7 @@ const localMP = (() => {
     if(text!==lastLifeNotice){ui.textContent=text;lastLifeNotice=text;}
     ui.dataset.state=ns.code;ui.classList.add('on');
   }
+  const droppedClock=()=>inWorker?workerDropped:fixedClock.dropped;
   function updatePerf(now=performance.now()){
     if(!perfEnabled||now-lastPerfPaint<500)return;
     lastPerfPaint=now;
@@ -6848,7 +6836,8 @@ const localMP = (() => {
       `Large corrections: ${correctionCount}\n`+
       `Remote buffer: ${remoteTimeline.length} frames\n`+
       `Draw calls: ${renderer.info.render.calls}\n`+
-      `Dropped clock: ${fixedClock.dropped.toFixed(2)} s\n`+
+      `Dropped clock: ${droppedClock().toFixed(2)} s\n`+
+      (isHost?`Match runs in: ${inWorker?'BACKGROUND':'DRAWING LOOP'}\n`:'')+
       `RTT: ${rtt?round(rtt)+' ms':'not measured'}`;
   }
   function presentation(now){
@@ -6862,6 +6851,10 @@ const localMP = (() => {
         }
       }
     }
+    if(inWorker){
+      hostView=tickView.sample(now);
+      if(hostView)showAvatar(hostView.player);
+    }
     refreshLifeNotice(now);updatePerf(now);
   }
   const status=document.createElement('div');
@@ -6870,22 +6863,6 @@ const localMP = (() => {
   const showStatus=s=>status.textContent=`${useMoQ?'MoQ NATIVE (EXPERIMENTAL)':useGateway?'PHASE 4 LAN DIAGNOSTIC':'PHASE 3.5'} ${mode.toUpperCase()} | ${role.toUpperCase()} | ${s} | ${useMoQ?'REQUIRES VERIFIED NATIVE DRIVER':useGateway?'WS TEST, NOT MOQ':'LOCAL TABS ONLY'}`;
   showStatus('WAITING FOR BOTH PLAYERS');
   const send=(type,payload={})=>channel.postMessage({type,role,mode,room,...payload});
-  function worldRayDistance(origin,dir,range){
-    raycaster.set(new THREE.Vector3(origin.x,origin.y,origin.z),new THREE.Vector3(dir.x,dir.y,dir.z));
-    raycaster.far=range;const hits=raycaster.intersectObjects(worldSolid,false);
-    return hits.length?hits[0].distance:Infinity;
-  }
-  function initHitAuthority(){
-    hist=new window.IronholdHits.HitHistory({maxHistoryTicks:LAG.maxHistoryTicks});
-    shots=new window.IronholdHits.ShotAuthority({history:hist,mode,tickRate:60,maxRewindTicks:LAG.maxRewindTicks,
-      weapons:WEAPONS.map(w=>({id:w.id,rpm:w.rpm,range:w.range,damage:w.damage,
-        headMult:w.headMult,pellets:w.pellets,magSize:w.magSize,spreadRadians:w.spreadBase,
-        falloffStart:w.falloffStart,falloffRange:w.falloffRange,falloffMin:w.falloffMin})),
-      worldRayDistance});
-    accuracy={p1:new window.IronholdAccuracy.AccuracyTracker(WEAPONS),p2:new window.IronholdAccuracy.AccuracyTracker(WEAPONS)};
-    shots.admit('local-p1','p1','rifle');shots.admit('local-p2','p2','rifle');
-  }
-  if(isHost)initHitAuthority();
   /* Crouching drops the hitboxes 0.70 at once, so the drawn body has to follow:
      a deep squat that puts the model's head on the crouched head hitbox. */
   const CROUCH_DROP=.70,CROUCH_BEND=2.2;let crouchPose=0,crouchPosedAt=0;
@@ -6940,115 +6917,108 @@ const localMP = (() => {
     }
     // Multiplayer reload animation follows the fixed-tick authoritative timer.
     // The renderer must not complete a refill independently.
-    const tick=isHost?hostCore.tick:prediction.tick+hostTickOffset;
+    const tick=prediction?prediction.tick+hostTickOffset:hostCore.tick;
     const remaining=p.reloadUntil>tick?(p.reloadUntil-tick)*coreAPI.DT:0;
     if(remaining>0&&player.reloadT<=0)SFX.magOut();
     player.reloadT=remaining;
     // Phase 4.6 life notices use the authoritative state in refreshLifeNotice(),
     // not prediction or the pause menu's visibility.
   }
-  function sample(){
-    const a=[actor('p1',hostCore.players.p1,'allies'),
-      actor('p2',hostCore.players.p2,mode==='pvp'?'opponents':'allies')];
-    if(mode==='coop')for(const e of enemies){
-      if(!e.dead)e.obj.updateMatrixWorld(true);
-      a.push({id:'ai-'+e.idx,kind:'ai',team:'ai',alive:!e.dead,lifeId:0,
-        eye:{x:e.obj.position.x,y:e.obj.position.y+1.62,z:e.obj.position.z},
-        hitboxes:e.dead?[]:[box(e.p.hbHead,'head'),box(e.p.hbBody,'body'),box(e.p.hbLegs,'legs')]});
-    }
-    return a;
-  }
-  function resolveQueued(){
-    // Consume bounded, authenticated-intent *test* queue. In real MoQ the peer id
-    // MUST come from a cryptographically admitted transport session.
-    const batch=shotQueue.splice(0,16);
-    for(const req of batch){
-      const id=req.id;if(!hostCore.players[id]?.alive||hostCore.state!=='playing')continue;
-      // Movement sent before the shot may still be queued. Play it first, so the
-      // shot leaves from where the shooter stood, and rewind by the extra wait.
-      const waited=hostCore.tick-req.receivedTick;
-      if(req.afterSeq>hostCore.lastConsumedSeq[id]&&waited<9){shotQueue.push(req);continue;}
-      const p=hostCore.players[id];
-      // Never carry a queued shot over a respawn or an excessive authority delay.
-      if(req.lifeId!==p.lifeId||hostCore.tick-req.receivedTick>9||p.reloadUntil||
-        hostCore.tick<p.switchUntil||req.weapon!==WEAPONS[p.weapon].id)continue;
-      const peer='local-'+id;
-      // Aim as fired, including recoil and scope sway. Older senders fall back to look angles.
-      const aim=req.aim||{x:-Math.sin(p.yaw)*Math.cos(p.pitch),
-        y:Math.sin(p.pitch),z:-Math.cos(p.yaw)*Math.cos(p.pitch)};
-      const shot=shots.receive(peer,{seq:req.seq,aim},
-        {nowTick:hostCore.tick,smoothedRttMs:id==='p1'?0:rtt+Math.max(0,waited-1)*1000/60,interpolationMs:id==='p1'?0:LAG.interpolationMs,
-          spreadRadians:accuracy[id].spread(p)});
-      if(shot.status!=='fired')continue;
-      accuracy[id].fired(p);
-      p.mag=shot.remainingMag;p.inventory[p.weapon].mag=p.mag;
-      for(const pellet of shot.pellets){
-        if(pellet.status!=='hit')continue;
-        if(mode==='pvp'&&['p1','p2'].includes(pellet.targetId)){
-          if(hostCore.damage(pellet.targetId,pellet.damage,id)){
-            if(pellet.targetId==='p1'){G.dmgFlash=Math.min(.7,G.dmgFlash+.3);updateVitalsUI();}
-            send('hit-confirmed',{seq:req.seq,shooter:id,part:pellet.part,target:pellet.targetId});
-            if(id==='p1'){SFX.hitBeep(pellet.part==='head');showHitmark(false);}
-          }
-        }else if(mode==='coop'&&pellet.targetId.startsWith('ai-')){
-          const e=enemies.find(e=>e.idx===Number(pellet.targetId.slice(3)));
-          if(e&&!e.dead){
-            damageEnemy(e,pellet.damage,pellet.part==='head',
-              new THREE.Vector3(aim.x,aim.y,aim.z),
-              new THREE.Vector3(pellet.end.x,pellet.end.y,pellet.end.z));
-            send('hit-confirmed',{seq:req.seq,shooter:id,part:pellet.part,target:pellet.targetId});
-            if(id==='p1'){SFX.hitBeep(pellet.part==='head');showHitmark(false);}
-          }
-        }
-      }
-    }
-  }
-  function snapshot(){
-    // Transport-only quantization: authoritative simulation and hitboxes retain
-    // full precision. MoQ Latest has a strict 1024-byte compressed object cap.
-    // `remote` duplicates players.p2; dropping it pays for p2's exact motion.
-    const {remote,...world}=hostCore.snapshot();
-    return IronholdNetSnapshot.compact({...world,ackSeq:hostCore.lastConsumedSeq.p2,matchRevision,
-      time:hostCore.matchTicks/60,kills:G.kills,
-      ai:mode==='coop'?enemies.map(e=>({x:e.obj.position.x,y:e.obj.position.y,z:e.obj.position.z,
-        yaw:e.obj.rotation.y,hp:e.hp,dead:e.dead})):[],
-      matchId,over:hostCore.state==='finished'||G.over,win:mode==='pvp'?hostCore.score.p1>hostCore.score.p2:G.kills>=10},{exactPlayer:'p2'});
-  }
-  function tickHost(){
-    if(ready)hostCore.accept(makeInput(++localSeq),'p1');
-    hostCore.step();
-    showAvatar(hostCore.players.p2);
-    if(hostCore.state==='playing'){
+  /* Co-op enemies still live in the page: they are drawn models with hitboxes. */
+  const enemyHooks=mode==='coop'?{
+    stepWorld(){
       // AI timing belongs to the same host fixed tick as player physics and hits.
       // The variable-rate render loop only animates/presents multiplayer AI.
-      if(mode==='coop'){
-        updateCombatDirector();
-        for(const e of enemies)updateEnemy(e,coreAPI.DT);
-      }
-      hist.record(hostCore.tick,sample());
-      for(const id of ['p1','p2']){
-        const peer=shots.peers.get('local-'+id),p=hostCore.players[id];
-        const weapon=WEAPONS[p.weapon].id;
-        if(peer.weaponId!==weapon || (!p.reloadUntil&&p.mag>peer.mag))
-          shots.hostEquip('local-'+id,weapon,p.mag);
-        accuracy[id].step(p,hostCore.lastCommand[id]?.ads,hostCore.tick,coreAPI.DT);
-      }
-      resolveQueued();
-      for(const id of ['p1','p2']){
-        const p=hostCore.players[id];p.mag=shots.peers.get('local-'+id).mag;
-        p.inventory[p.weapon].mag=p.mag;
-      }
-    }
-    localView.tick(hostCore.players.p1);
-    syncLocal(hostCore.players.p1);updateVitalsUI();updateAmmoUI();
+      updateCombatDirector();
+      for(const e of enemies)updateEnemy(e,coreAPI.DT);
+    },
+    actors:()=>enemies.map(e=>{
+      if(!e.dead)e.obj.updateMatrixWorld(true);
+      return {id:'ai-'+e.idx,kind:'ai',team:'ai',alive:!e.dead,lifeId:0,
+        eye:{x:e.obj.position.x,y:e.obj.position.y+1.62,z:e.obj.position.z},
+        hitboxes:e.dead?[]:[box(e.p.hbHead,'head'),box(e.p.hbBody,'body'),box(e.p.hbLegs,'legs')]};
+    }),
+    hitActor(id,pellet,aim){
+      const e=enemies.find(e=>e.idx===Number(id.slice(3)));
+      if(!e||e.dead)return false;
+      damageEnemy(e,pellet.damage,pellet.part==='head',new THREE.Vector3(aim.x,aim.y,aim.z),
+        new THREE.Vector3(pellet.end.x,pellet.end.y,pellet.end.z));
+      return true;
+    },
+    world:core=>({kills:G.kills,
+      ai:enemies.map(e=>({x:e.obj.position.x,y:e.obj.position.y,z:e.obj.position.z,
+        yaw:e.obj.rotation.y,hp:e.hp,dead:e.dead})),
+      over:core.state==='finished'||G.over,win:G.kills>=10})
+  }:{};
+  function hostHit({part}){SFX.hitBeep(part==='head');showHitmark(false);}
+  function hostHurt(){G.dmgFlash=Math.min(.7,G.dmgFlash+.3);updateVitalsUI();}
+  function hostFinished(win){if(!ended){ended=true;endGame(win);}}
+  /** Bring the host's screen up to the latest tick. */
+  function showHost(me){
+    syncLocal(me);updateVitalsUI();updateAmmoUI();
     G.time=hostCore.matchTicks/60;G.elapsed=180-G.time;
-    if(hostCore.tick%3===0||hostCore.state!==lastModeState){send('snapshot',{snapshot:snapshot()});}
     if(hostCore.state!==lastModeState){showStatus(`${hostCore.state.toUpperCase()} | ${hostCore.score.p1}:${hostCore.score.p2}`);
       lastModeState=hostCore.state;}
     updateLobby(hostCore.state,hostCore.countdownTicks);
-    if(hostCore.state==='finished'&&!ended){
-      ended=true;endGame(mode==='coop'?G.kills>=10:hostCore.score.p1>hostCore.score.p2);
-    }
+  }
+  function startPageHost(){
+    match=new window.IronholdHostMatch.HostMatch({mode,env:motorEnv,weapons:WEAPONS,send,
+      worldRayDistance:mapCollision.worldRayDistance,hooks:{...enemyHooks,hit:hostHit,hurt:hostHurt,
+        ticked(core){showAvatar(core.players.p2);localView.tick(core.players.p1);showHost(core.players.p1);},
+        finished:core=>hostFinished(mode==='coop'?G.kills>=10:core.score.p1>core.score.p2)}});
+    hostCore=match.core;
+  }
+  /* ---- the match in a background worker ---- */
+  function startWorkerHost(){
+    // Plain numbers and text only: a weapon also holds its drawn model.
+    const weapons=WEAPONS.map(w=>Object.fromEntries(Object.entries(w).filter(([,v])=>['number','string','boolean'].includes(typeof v))));
+    workerLink=window.IronholdWorkerHost.connect({url:'multiplayer/host-worker.js',onmessage:fromWorker,onfail:workerFailed,
+      setup:{three:document.querySelector('script[src*="three"]').src,weapons,body,
+        map:window.IronholdMapCollision.describe({THREE,colliders,worldSolid,groundMesh,ceilMesh}),
+        config:{role,mode,room,transport,moqToken:q.get('moqToken')||'',sidecar:q.get('sidecar')||'ws://127.0.0.1:9564/game',
+          ticket:q.get('ticket')||'',gateway:q.get('gateway')||'wss://127.0.0.1:9443/game'}}});
+  }
+  function fromWorker(m){
+    if(m.type==='tick'){
+      if(m.matchId!==matchId)return;           // still in flight from before a restart
+      workerTick=m;hostCore=m.core;connected=m.connected;rtt=m.rtt;workerDropped=m.dropped;
+      if(m.stepMs!==undefined)tickMs.add(m.stepMs);
+      if(G.started&&!G.over)tickView.push(m.at,performance.now(),m.core.tick,m.core.players.p2);
+    }else if(m.type==='hit')hostHit(m);
+    else if(m.type==='hurt')hostHurt();
+    else if(m.type==='finished'){if(G.started)hostFinished(m.win);}
+    else if(m.type==='lost')showStatus('PEER DISCONNECTED');
+    else if(m.type==='link')linkStatus(m.event);
+    else if(m.type==='closed')linkClosed();
+  }
+  function workerFailed(error){
+    console.error('[Ironhold] Background match unavailable:',error);
+    const inMatch=G.started&&hostCore.state!=='lobby';
+    if(inMatch){showStatus('MATCH STOPPED — RESTART REQUIRED');hostFinished(false);}
+    // Carry on in the drawing loop, as before the worker existed.
+    inWorker=false;workerLink=null;hostView=null;prediction=null;attachChannel(openChannel());startPageHost();
+    if(G.started){match.reset({matchId,matchRevision});hostCore=match.core;if(localReady)match.setReady();}
+  }
+  /* The host player moves at once, like the joining player: predict here, then
+     replay whatever the worker had not played yet on top of its answer. */
+  function followWorker(){
+    const m=workerTick;if(!m)return;
+    workerTick=null;
+    const p=prediction.players.p1,a=hostCore.players.p1;
+    hostTickOffset=hostCore.tick-prediction.tick;
+    // Rounds already fired here that the worker had not counted yet.
+    a.mag=Math.max(0,a.mag-(fireSeq-m.shotSeq));a.inventory[a.weapon].mag=a.mag;
+    reconcile(p,a,hostCore.ackSeq);
+    showHost(p);
+  }
+  function tickWorkerHost(){
+    if(hostCore.state!=='playing')return;
+    const input=makeInput(++inputSeq);
+    prediction.accept(input,'p1');prediction.step();
+    localView.tick(prediction.players.p1);syncLocal(prediction.players.p1);
+    unackedInputs.push(input);
+    if(unackedInputs.length>40)unackedInputs.shift();
+    workerLink.post('input',{input});
   }
   function tickClient(){
     if(!ready)return;
@@ -7067,8 +7037,9 @@ const localMP = (() => {
   function step(dt){
     // Network/lobby and host clock MUST continue during pause; movement inputs go neutral.
     if(!G.started||G.over)return;
+    if(inWorker){followWorker();fixedClock.advance(dt,tickWorkerHost);refreshLifeNotice();return;}
     const cpuStart=performance.now();
-    fixedClock.advance(dt,()=>isHost?tickHost():tickClient());
+    fixedClock.advance(dt,()=>isHost?match.tick(makeInput(0)):tickClient());
     tickMs.add(performance.now()-cpuStart);
     const now=performance.now();
     if(isClient){
@@ -7080,11 +7051,27 @@ const localMP = (() => {
       if(connected&&snap&&now-snap.arrival>3500){connected=false;clientMatchReady=false;showStatus('HOST TIMEOUT');}
       refreshLifeNotice(now);
     }else{
-      if(connected&&now-lastPing>1000){lastPing=now;send('ping',{nonce:++pingSeq});}
-      if(connected&&hostCore.state==='playing'&&now-lastReceived>4500&&!ended){
-        connectionTimedOut=true;hostCore.finish('peer-disconnected');showStatus('PEER DISCONNECTED');
-      }
+      if(match.service(now))showStatus('PEER DISCONNECTED');
+      connected=match.connected;rtt=match.rtt;
     }
+  }
+  /** Settle predicted player p on the host's answer a, which had played inputs up to ackSeq. */
+  function reconcile(p,a,ackSeq){
+    const ack=Number.isSafeInteger(ackSeq)&&ackSeq>=-1?ackSeq:-1;
+    if(ack>=lastInputAck){lastInputAck=ack;
+      unackedInputs=unackedInputs.filter(c=>c.seq>ack);}
+    // No input from a prior life may carry over into a respawn.
+    if(p.lifeId!==a.lifeId)unackedInputs=[];
+    const replay=stability.replayUnacknowledged(a,unackedInputs,lastInputAck,
+      coreAPI.movePlayer,motorEnv,{maxReplay:30});
+    // What the player would feel: replayed against predicted, not inputs in flight.
+    const delta=stability.correction(replay.player,p);
+    corrections.add(delta.distance);
+    if(delta.teleport)correctionCount++;
+    Object.assign(p,replay.player);
+    // Avoid snapping mouse look backwards every time a late ACK arrives.
+    p.yaw=player.yaw;p.pitch=player.pitch;
+    localView.correct(p);
   }
   function applySnapshot(s){
     if(!s||s.mode!==mode||typeof s.matchId!=='string'||!s.players?.p1||!s.players?.p2||!Array.isArray(s.ai)||
@@ -7106,22 +7093,8 @@ const localMP = (() => {
     // Host ACKs the most recently accepted client command. Reset from the
     // authoritative world and replay a bounded sequence of unacknowledged local
     // *movement* commands using the same motor. Never replay damage or ammo.
-    if(prediction){const p=prediction.players.p2,a=s.players.p2;
-      const ack=Number.isSafeInteger(s.ackSeq)&&s.ackSeq>=-1?s.ackSeq:-1;
-      if(ack>=lastInputAck){lastInputAck=ack;
-        unackedInputs=unackedInputs.filter(c=>c.seq>ack);}
-      // No input from a prior life may carry over into a respawn.
-      if(p.lifeId!==a.lifeId)unackedInputs=[];
-      const replay=stability.replayUnacknowledged(a,unackedInputs,lastInputAck,
-        coreAPI.movePlayer,motorEnv,{maxReplay:30});
-      // What the player would feel: replayed against predicted, not inputs in flight.
-      const delta=stability.correction(replay.player,p);
-      corrections.add(delta.distance);
-      if(delta.teleport)correctionCount++;
-      Object.assign(p,replay.player);
-      // Avoid snapping mouse look backwards every time a late ACK arrives.
-      p.yaw=player.yaw;p.pitch=player.pitch;
-      localView.correct(p);
+    if(prediction){const p=prediction.players.p2;
+      reconcile(p,s.players.p2,s.ackSeq);
       syncLocal(p);updateVitalsUI();updateAmmoUI();}
     G.time=s.remainingTicks/60;G.elapsed=180-G.time;G.kills=s.kills;
     UI.killCount.textContent=String(G.kills);
@@ -7134,31 +7107,12 @@ const localMP = (() => {
     showStatus(`${s.state.toUpperCase()} | ${s.score.p1}:${s.score.p2}`);
     if(s.over&&!ended){ended=true;endGame(mode==='pvp'?s.score.p2>=s.score.p1:!!s.win);}
   }
-  channel.onmessage=ev=>{
+  function receive(ev){
     const m=ev.data;
     if(!m||m.room!==room||m.mode!==mode||m.role===role||typeof m.type!=='string')return;
     const now=performance.now();
     if(isHost){
-      if(m.type==='hello'||m.type==='ready'){
-        connected=true;lastReceived=now;
-        if(m.type==='ready'&&m.matchId===matchId&&m.revision===1){
-          hostCore.setReady('p2');
-          send('ack',{matchId,matchRevision,readyRevision:m.revision});
-        }else{
-          send('ack',{matchId,matchRevision});
-        }
-      }else if(!connected)return;
-      else if(m.type==='input'&&m.matchId===matchId&&hostCore.state==='playing'){
-        lastReceived=now;hostCore.accept(m.input,'p2');
-      }else if(m.type==='shot'&&m.matchId===matchId&&hostCore.state==='playing'&&Number.isSafeInteger(m.seq)&&m.seq>=0){
-        lastReceived=now;
-        if(shotQueue.length<64&&WEAPONS.some(w=>w.id===m.weapon))shotQueue.push({id:'p2',seq:m.seq,weapon:m.weapon,aim:m.aim,
-          receivedTick:hostCore.tick,afterSeq:hostCore.lastSeq.p2,lifeId:hostCore.players.p2.lifeId});
-      }else if(m.type==='ping'&&Number.isSafeInteger(m.nonce)){
-        lastReceived=now;send('pong',{nonce:m.nonce});
-      }else if(m.type==='pong'&&Number.isSafeInteger(m.nonce)&&m.nonce===pingSeq){
-        rtt=rtt?Math.min(500,rtt*.8+Math.max(0,now-lastPing)*.2):Math.min(500,now-lastPing);
-      }
+      match.receive(m,now);connected=match.connected;rtt=match.rtt;
     }else{
       if(m.type==='ack'&&Number.isSafeInteger(m.matchRevision)&&m.matchRevision>=matchRevision){
         // A host-issued revision is the only authority to begin another match.
@@ -7184,36 +7138,40 @@ const localMP = (() => {
         ended=true;endGame(mode==='pvp'?m.score?.p2>m.score?.p1:!!m.win);
       }
     }
-  };
-  if(useMoQ){
-    // Native admission and browser transport status are distinct from match
-    // readiness. Never continue presenting a connected lobby after sidecar
-    // loss; there is deliberately no WebSocket gameplay fallback.
-    channel.onstatus=(event)=>{
-      if(event.state==='ready')showStatus('NATIVE MOQ VERIFIED — WAITING FOR MATCH');
-      else {
-        connected=false;clientMatchReady=false;
-        refreshLifeNotice();
-        showStatus('NATIVE MOQ '+String(event.state||'UNAVAILABLE').toUpperCase()+
-          (event.reason?' — '+String(event.reason).slice(0,80):''));
-      }
-    };
-    channel.onclose=()=>{
-      connected=false;clientMatchReady=false;refreshLifeNotice();
-      showStatus('LOCAL MOQ SIDECAR DISCONNECTED — RESTART REQUIRED');
-    };
   }
+  // Native admission and browser transport status are distinct from match
+  // readiness. Never continue presenting a connected lobby after sidecar
+  // loss; there is deliberately no WebSocket gameplay fallback.
+  function linkStatus(event){
+    if(event.state==='ready')showStatus('NATIVE MOQ VERIFIED — WAITING FOR MATCH');
+    else {
+      linkLost();
+      showStatus('NATIVE MOQ '+String(event.state||'UNAVAILABLE').toUpperCase()+
+        (event.reason?' — '+String(event.reason).slice(0,80):''));
+    }
+  }
+  function linkClosed(){linkLost();showStatus('LOCAL MOQ SIDECAR DISCONNECTED — RESTART REQUIRED');}
+  function linkLost(){connected=false;clientMatchReady=false;if(match)match.connected=false;refreshLifeNotice();}
+  function attachChannel(c){
+    channel=c;channel.onmessage=receive;
+    if(useMoQ){channel.onstatus=linkStatus;channel.onclose=linkClosed;}
+  }
+  if(inWorker)startWorkerHost();
+  else{attachChannel(channel);if(isHost)startPageHost();}
   function reset(){
-    ready=true;localReady=false;reloadRequest=false;ended=false;enteredMatch=false;fireSeq=0;shotQueue=[];lastSnapshotTick=-1;previousLifeId=-1;
+    ready=true;localReady=false;reloadRequest=false;ended=false;enteredMatch=false;fireSeq=0;lastSnapshotTick=-1;previousLifeId=-1;
     snap=null;lastSnapshotArrival=0;lastLifeNotice='';lastInputAck=-1;unackedInputs=[];
     readyAcked=false;readyRevision=0;hostTickOffset=0;jumpPressCounter=0;reloadPressCounter=0;
     localView.clear();remoteTimeline.clear();aiTimelines.forEach(t=>t.clear());
     correctionCount=0;document.getElementById('mpLife').classList.remove('on');
-    if(isHost){connected=false;hostCore=buildCore();initHitAuthority();localSeq=0;
+    if(isHost){connected=false;
       matchId=(typeof crypto!=='undefined'&&crypto.randomUUID)?crypto.randomUUID():String(performance.now());
       matchRevision++;
       try{sessionStorage.setItem(epochKey,String(matchRevision));}catch{}
-      send('ack',{matchId,matchRevision}); // prompt any already-started client to advertise readiness again
+      if(inWorker){tickView.clear();workerTick=null;hostView=null;hostCore=buildCore();
+        prediction=buildCore();prediction.startImmediately();inputSeq=0;
+        workerLink.post('reset',{matchId,matchRevision});
+      }else{match.reset({matchId,matchRevision});hostCore=match.core;}
     }else{prediction=buildCore();prediction.startImmediately();inputSeq=0;
       connected=false;clientMatchReady=false;send('hello');}
     if(mode==='pvp')for(const e of enemies){e.obj.visible=false;e.tag.sprite.visible=false;}
@@ -7253,7 +7211,8 @@ const localMP = (() => {
     }
     if(localReady)return;
     localReady=true;readyRevision=1;readyAcked=false;
-    if(isHost)hostCore.setReady('p1');
+    if(inWorker)workerLink.post('ready');
+    else if(isHost)match.setReady();
     else if(matchId)send('ready',{matchId,revision:readyRevision});
     updateLobby(isHost?hostCore.state:'lobby',isHost?hostCore.countdownTicks:0);
   });
@@ -7263,11 +7222,14 @@ const localMP = (() => {
   function fire(dir){
     if(!ready||!G.running||!isPlaying()||player.dead)return;
     const seq=++fireSeq,aim=vec(dir);
-    if(isHost){if(shotQueue.length<64)shotQueue.push({id:'p1',seq,aim,
-      receivedTick:hostCore.tick,lifeId:hostCore.players.p1.lifeId,weapon:WEAPONS[player.weapon].id});}
+    const weapon=WEAPONS[player.weapon].id;
+    if(inWorker){
+      prediction.players.p1.mag=Math.max(0,prediction.players.p1.mag-1);
+      workerLink.post('shot',{seq,aim,weapon,viewTick:hostView?.tick});
+    }else if(isHost)match.fire({seq,aim,weapon});
     else if(connected&&matchId){
       prediction.players.p2.mag=Math.max(0,prediction.players.p2.mag-1);
-      send('shot',{seq,matchId,weapon:WEAPONS[player.weapon].id,aim});
+      send('shot',{seq,matchId,weapon,aim});
     }
   }
   function targetForEnemy(e){
@@ -7282,14 +7244,13 @@ const localMP = (() => {
     remoteState:()=>isHost?hostCore.players.p2:snap?.players.p1,
     damageRemoteFromAI:dmg=>isHost?hostCore.damage('p2',dmg,'ai'):false,
     damageHostFromAI:dmg=>isHost?hostCore.damage('p1',dmg,'ai'):false,
-    broadcastEnd:win=>{if(isHost){hostCore.finish('completed');
-      send('match-end',{win,matchId,score:{...hostCore.score}});}},
+    broadcastEnd:win=>{if(match)match.end(win);}, // a worker has already told the other player
     timeoutWin:()=>isHost&&hostCore.score.p1>hostCore.score.p2,
     matchReason:()=>isHost?hostCore?.reason:snap?.reason,
     localScore:()=>isHost?hostCore.score.p1:(snap?.score?.p2||0),
     stats:()=>({role,mode,room,transport:useMoQ?'moq-sidecar':useGateway?'websocket-test':'broadcast-channel',connected,hostTick:hostCore?.tick??null,
       state:hostCore?.state??snap?.state,snapshotTick:lastSnapshotTick,
-      shotsQueued:shotQueue.length,rttMs:rtt||null,clockDroppedSeconds:fixedClock.dropped,
+      matchLoop:isHost?(inWorker?'worker':'page'):null,shotsQueued:match?.shotQueue.length??0,rttMs:rtt||null,clockDroppedSeconds:droppedClock(),
       frameP95Ms:frameMs.percentile(.95),simP95Ms:tickMs.percentile(.95),
       snapshotAgeMs:snap?performance.now()-snap.arrival:null,
       snapshotIntervalP95Ms:snapshotIntervals.percentile(.95),

@@ -69,6 +69,8 @@ test('inputs queued before death never move the next life',()=>{
 });
 test('the game host buffers the joining player and the client can replay the longer wait',()=>{
   const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
-  assert.match(html,/DuoHost\(\{mode,bufferInputs:isHost,/);assert.match(html,/\{maxReplay:30\}/);
-  assert.match(html,/if\(req\.afterSeq>hostCore\.lastConsumedSeq\[id\]&&waited<9\)\{shotQueue\.push\(req\);continue;\}/);
+  assert.match(html,/\{maxReplay:30\}/);
+  const hostMatch=fs.readFileSync(path.join(__dirname,'host-match.js'),'utf8');
+  assert.match(hostMatch,/DuoHost\(\{mode:this\.mode,bufferInputs:true,/);
+  assert.match(hostMatch,/if\(req\.afterSeq>core\.lastConsumedSeq\[id\]&&waited<9\)\{this\.shotQueue\.push\(req\);continue;\}/);
 });

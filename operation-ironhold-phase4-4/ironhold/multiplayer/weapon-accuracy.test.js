@@ -78,7 +78,7 @@ test('a remote player crouch survives the smoothing buffer and switches with its
 });
 test('game sends real camera aim and applies host spread and crouch pose',()=>{
   assert.match(html,/localMP\.onLocalFired\(_fwd\)/);
-  assert.match(html,/spreadRadians:accuracy\[id\]\.spread\(p\)/);
+  assert.match(fs.readFileSync(path.join(__dirname,'host-match.js'),'utf8'),/spreadRadians:this\.accuracy\[id\]\.spread\(p\)/);
   assert.match(html,/ads:active&&/);
   assert.match(html,/poseCrouch\(p\.crouch\)/);
 });

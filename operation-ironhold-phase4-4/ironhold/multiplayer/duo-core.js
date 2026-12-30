@@ -160,7 +160,7 @@
     clear(){const c=this.queue.at(-1)||null;this.queue=[];if(c)this.last=c;this.resetCheck();return c;}
   }
   class DuoHost{
-    constructor({mode='coop',bufferInputs=false,move,ground,ceiling=null,mantle=null,
+    constructor({mode='coop',bufferInputs=false,bufferHost=false,move,ground,ceiling=null,mantle=null,
       spawns={p1:{x:0,y:0,z:24},p2:{x:3,y:0,z:24}}}={}){
       if(!['coop','pvp'].includes(mode)||typeof move!=='function'||typeof ground!=='function'||
           (ceiling!==null&&typeof ceiling!=='function')||
@@ -174,6 +174,8 @@
       this.pendingActions={p1:{jump:false,reload:false},p2:{jump:false,reload:false}};
       this.lastCommand={p1:null,p2:null};this.commandAge={p1:Infinity,p2:Infinity};
       this.inputBuffer=bufferInputs?{p2:new InputBuffer()}:{};
+      // The host player is only buffered when their page predicts movement too.
+      if(bufferHost)this.inputBuffer.p1=new InputBuffer();
       this.tick=0;this.score={p1:0,p2:0};this.state='lobby';
       this.ready={p1:false,p2:false};this.countdownTicks=0;this.matchTicks=cfg.matchTicks;
     }

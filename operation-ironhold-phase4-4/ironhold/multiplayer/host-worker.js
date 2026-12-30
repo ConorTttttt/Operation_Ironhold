@@ -1,0 +1,61 @@
+/* Runs the host's match away from the page, so a slow or hidden window cannot
+ * slow it down. The connection lives here too. The page sends what the player is
+ * doing and draws what comes back; see worker-host.js for the page's side.
+ */
+'use strict';
+let match=null,channel=null,timer=0,running=false,tickAt=0,dropped=0,stepMs;
+const DT=1000/60,MAX_BEHIND=5;
+const now=()=>performance.now();
+const post=(type,data)=>self.postMessage({type,...data});
+
+function start({three,config,weapons,map,body}){
+  importScripts(three);
+  self.window=self; // the shared modules publish themselves on window
+  importScripts('duo-core.js','hit-authority.js','weapon-accuracy.js','net-snapshot.js',
+    'map-collision.js','host-match.js','ws-bridge.js','moq-bridge.js');
+  const {role,mode,room,transport}=config;
+  const world=IronholdMapCollision.fromData(THREE,map);
+  channel=transport==='moq'?IronholdMoQ.connect({role,room,mode,token:config.moqToken,url:config.sidecar}):
+    transport==='ws'?IronholdLAN.connect({role,room,mode,ticket:config.ticket,url:config.gateway}):
+    new BroadcastChannel('ironhold-phase35-'+room);
+  match=new IronholdHostMatch.HostMatch({mode,bufferHost:true,weapons,worldRayDistance:world.worldRayDistance,
+    env:IronholdMapCollision.motorEnv(world,body),
+    send:(type,payload)=>channel.postMessage({type,role,mode,room,...payload}),
+    hooks:{hit:e=>post('hit',e),hurt:()=>post('hurt'),
+      finished:core=>{const win=core.score.p1>core.score.p2;match.end(win);
+        publish();running=false;post('finished',{win});}}});
+  channel.onmessage=ev=>{const m=ev.data;
+    if(m&&m.room===room&&m.mode===mode&&m.role!==role&&typeof m.type==='string'){
+      const was=match.connected;match.receive(m,now());
+      if(match.connected!==was)publish();
+    }};
+  if(transport==='moq'){
+    channel.onstatus=event=>{if(event.state!=='ready')match.connected=false;post('link',{event});};
+    channel.onclose=()=>{match.connected=false;post('closed');};
+  }
+  post('started');
+}
+function publish(){
+  const c=match.core;
+  post('tick',{at:tickAt,stepMs,dropped,connected:match.connected,rtt:match.rtt,shotSeq:match.localShotSeq,
+    matchId:match.matchId,core:{tick:c.tick,state:c.state,reason:c.reason,countdownTicks:c.countdownTicks,
+      matchTicks:c.matchTicks,score:c.score,players:c.players,ackSeq:c.lastConsumedSeq.p1}});
+}
+function loop(){
+  if(!running)return;
+  const behind=now()-tickAt-MAX_BEHIND*DT;
+  if(behind>0){tickAt+=behind;dropped+=behind/1000;} // skip lost time, never race to catch up
+  while(running&&tickAt+DT<=now()){
+    const from=now();tickAt+=DT;match.tick();stepMs=now()-from;if(running)publish();
+  }
+  if(running){if(match.service(now()))post('lost');timer=setTimeout(loop,Math.max(0,tickAt+DT-now()));}
+}
+self.onmessage=({data:m})=>{
+  if(m.type==='start')start(m);
+  else if(m.type==='input')match.hostInput(m.input);
+  else if(m.type==='shot')match.fire(m);
+  else if(m.type==='ready')match.setReady();
+  else if(m.type==='reset'){
+    clearTimeout(timer);match.reset(m);tickAt=now();running=true;loop();
+  }
+};

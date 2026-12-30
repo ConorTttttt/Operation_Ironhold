@@ -38,5 +38,5 @@ test('browser handler does not issue READY in response to ACK (prevent feedback 
  assert.doesNotMatch(html.slice(from,to),/send\('ready'/);
  assert.match(html,/!readyAcked&&matchId&&now-lastReadyRequest>700/);
  assert.match(html,/send\('ready',\{matchId,revision:readyRevision\}\)/);
- assert.match(html,/m\.matchId===matchId&&hostCore\.state==='playing'/);
+ assert.match(fs.readFileSync(path.resolve(__dirname,'../multiplayer/host-match.js'),'utf8'),/m\.type==='input'&&m\.matchId===this\.matchId&&playing/);
 });

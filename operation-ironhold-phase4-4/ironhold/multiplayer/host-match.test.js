@@ -1,0 +1,81 @@
+/* The host's match on its own: no page, no worker, no drawing. */
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path');
+const {DuoHost}=require('./duo-core.js'),{HostMatch}=require('./host-match.js'),{TickView}=require('./worker-host.js');
+const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
+const WEAPONS=new Function('return '+html.match(/const WEAPONS = (\[[\s\S]*?\n\]);/)[1].replace(/build:\w+/g,'build:null'))();
+const cmd=o=>({seq:0,forward:0,strafe:0,yaw:0,pitch:0,sprint:false,crouch:false,jump:false,reload:false,weapon:0,ads:false,...o});
+const flat={move:(p,dx,dz)=>({x:p.x+dx,y:p.y,z:p.z+dz}),ground:()=>0};
+function playing({hooks,mode='pvp'}={}){
+  const sent=[],m=new HostMatch({mode,env:flat,weapons:WEAPONS,worldRayDistance:()=>Infinity,hooks,
+    send:(type,p)=>sent.push({type,...p})});
+  m.reset({matchId:'m1',matchRevision:4});
+  m.receive({type:'hello'},0);m.receive({type:'ready',matchId:'m1',revision:1},0);m.setReady();
+  for(let i=0;i<125;i++)m.tick(cmd());
+  assert.equal(m.core.state,'playing');return {m,sent};
+}
+const at=(from,to)=>{const d=[to.x-from.x,to.y-from.y,to.z-from.z],l=Math.hypot(...d);return {x:d[0]/l,y:d[1]/l,z:d[2]/l};};
+const eye=p=>({x:p.x,y:p.y+1.72*.92,z:p.z}),chest=p=>({x:p.x,y:p.y+1.72*.63,z:p.z});
+
+test('both players ready up, then get snapshots twenty times a second',()=>{
+  const {m,sent}=playing();
+  assert.deepEqual(sent[0],{type:'ack',matchId:'m1',matchRevision:4});
+  const before=sent.length;for(let i=0;i<60;i++)m.tick(cmd());
+  const snaps=sent.slice(before).filter(s=>s.type==='snapshot');
+  assert.equal(snaps.length,20);assert.equal(snaps[0].snapshot.matchId,'m1');assert.deepEqual(snaps[0].snapshot.ai,[]);
+});
+test('a host shot hits, is reported, and is counted for the page',()=>{
+  const seen=[],{m,sent}=playing({hooks:{hit:e=>seen.push(e.part),hurt:()=>seen.push('hurt')}});
+  const {p1,p2}=m.core.players;
+  m.fire({seq:7,aim:at(eye(p1),chest(p2)),weapon:'rifle'});m.tick(cmd());
+  assert.deepEqual(seen,['body']);assert.ok(p2.hp<100);assert.equal(p1.mag,29);assert.equal(m.localShotSeq,7);
+  assert.equal(sent.find(s=>s.type==='hit-confirmed').target,'p2');
+  m.receive({type:'shot',matchId:'m1',seq:1,weapon:'rifle',aim:at(eye(p2),chest(p1))},0);m.tick(cmd());
+  assert.equal(seen.at(-1),'hurt');
+});
+test('a host shot counts where the screen showed the target, not where it has got to',()=>{
+  for(const [seen,expected] of [[true,true],[false,false]]){
+    let hits=0;const {m}=playing({hooks:{hit:()=>hits++}}),{p1,p2}=m.core.players;
+    let seq=0;const run=()=>m.receive({type:'input',matchId:'m1',input:cmd({seq:++seq,forward:1,sprint:true})},0);
+    for(let i=0;i<30;i++){run();m.tick(cmd());}
+    const shown={tick:m.core.tick,...chest(p2)};
+    for(let i=0;i<8;i++){run();m.tick(cmd());}
+    assert.ok(Math.abs(p2.z-shown.z)>.4,'target moved clear of where it was drawn');
+    m.fire({seq:1,aim:at(eye(p1),shown),weapon:'rifle',viewTick:seen?shown.tick+1:undefined});
+    run();m.tick(cmd());assert.equal(hits>0,expected);
+  }
+});
+test('a lost player ends the match once, and a finished match stops',()=>{
+  let ends=0;const {m}=playing({hooks:{finished:()=>ends++}});
+  assert.equal(m.service(4000),false);assert.equal(m.service(5000),true);
+  m.tick(cmd());m.tick(cmd());assert.equal(ends,1);assert.equal(m.core.reason,'peer-disconnected');assert.equal(m.service(9000),false);
+});
+test('co-op enemies step before hits are judged, and only they can be shot',()=>{
+  const order=[];const enemy={id:'ai-3',kind:'ai',team:'ai',alive:true,lifeId:0,eye:{x:0,y:1.6,z:10},
+    hitboxes:[{part:'head',center:{x:0,y:1.58,z:10},half:{x:.5,y:.5,z:.5}}]};
+  const {m}=playing({mode:'coop',hooks:{stepWorld:()=>order.push('step'),actors:()=>{order.push('actors');return [enemy];},
+    hitActor:(id,pellet)=>{order.push(id+pellet.part);return true;},world:()=>({kills:2,ai:[{hp:5}]})}});
+  order.length=0;m.fire({seq:1,aim:{x:0,y:0,z:-1},weapon:'rifle'});m.tick(cmd());
+  assert.deepEqual(order,['step','actors','ai-3head']);assert.equal(m.snapshot().kills,2);
+});
+test('the page draws even motion from the worker however late frames run',()=>{
+  const v=new TickView(),p=(x,lifeId=0)=>({x,y:0,z:0,yaw:0,alive:true,crouch:false,lifeId});
+  const DT=1000/60,OFF=5000;let out=[];
+  for(let i=0;i<60;i++)v.push(i*DT,OFF+i*DT+(i%7?.2:2.5),i,p(i)),out.push(v.sample(OFF+i*DT+3).player.x);
+  const steps=out.slice(5).map((x,i,a)=>i?x-a[i-1]:1);
+  assert.ok(steps.every(s=>Math.abs(s-1)<.02),steps.join());
+  v.push(60*DT,OFF+60*DT,60,p(0,1));
+  const s=v.sample(OFF+60*DT+DT*.7);assert.ok(s.player.x===59||s.player.x===0,'no slide across a respawn');
+});
+test('a page that predicts the host player has every command played once and answered',()=>{
+  const m=new HostMatch({mode:'pvp',env:flat,weapons:WEAPONS,worldRayDistance:()=>Infinity,send(){},bufferHost:true});
+  m.reset({matchId:'m',matchRevision:1});m.core.startImmediately();
+  const alone=new DuoHost({mode:'pvp',...flat});alone.startImmediately();let seq=0;
+  // Commands arrive in bursts of three, as from a page drawing at 20 frames a second.
+  for(let f=0;f<40;f++){for(let i=0;i<3;i++){const c=cmd({seq:++seq,forward:1,yaw:f*.1});m.hostInput(c);alone.accept(c,'p1');alone.step();}
+    for(let i=0;i<3;i++)m.tick();}
+  for(let i=0;i<8&&m.core.lastConsumedSeq.p1<seq;i++)m.tick();
+  assert.equal(m.core.lastConsumedSeq.p1,seq);
+  assert.ok(Math.hypot(m.core.players.p1.x-alone.players.p1.x,m.core.players.p1.z-alone.players.p1.z)<1e-9);
+});
