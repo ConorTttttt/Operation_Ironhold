@@ -123,7 +123,6 @@
   .panel{
     background:linear-gradient(180deg,rgba(10,14,18,.72),rgba(6,9,12,.6));
     border:1px solid rgba(223,230,236,.14);
-    backdrop-filter:blur(2px);
   }
   .lbl{font-size:9.5px;letter-spacing:.22em;text-transform:uppercase;color:rgba(223,230,236,.5);font-weight:600;}
 
@@ -533,6 +532,16 @@ function mergeGeoms(list){
   out.setAttribute('position', new THREE.BufferAttribute(pos,3));
   out.setAttribute('normal',   new THREE.BufferAttribute(nor,3));
   out.setAttribute('uv',       new THREE.BufferAttribute(uv,2));
+  /* a vertex-coloured material reads a missing colour as black */
+  if (geos.some(g => g.attributes.color)){
+    const col = new Float32Array(n*3).fill(1);
+    let co = 0;
+    for (const g of geos){
+      if (g.attributes.color) col.set(g.attributes.color.array, co);
+      co += g.attributes.position.count*3;
+    }
+    out.setAttribute('color', new THREE.BufferAttribute(col,3));
+  }
   out.computeBoundingSphere();
   return out;
 }
@@ -808,6 +817,13 @@ const SFX = (function(){
    ========================================================================= */
 const canvas   = document.getElementById('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias:false, powerPreference:'high-performance', stencil:false });
+/* Seven of the ten direct lights are muzzle flashes, dark nearly all the time, yet
+   the stock shader works out their full reflection for every pixel. Skipping a
+   light that adds nothing, or a sun that is in shadow, gives the same picture. */
+THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin
+  .split('RE_Direct( directLight').join('if ( directLight.color != vec3( 0.0 ) ) RE_Direct( directLight');
+/* F8 counts the whole frame; three.js would otherwise only count its last pass. */
+renderer.info.autoReset = false;
 const DPR = Math.min(window.devicePixelRatio||1, 1.5);
 renderer.setPixelRatio(DPR);
 renderer.setSize(innerWidth, innerHeight);
@@ -815,6 +831,15 @@ renderer.autoClear = false;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const isGL2 = renderer.capabilities.isWebGL2;
+/* Every render into the 4x target ends by averaging its samples down. Only the
+   last one per frame is looked at, and nothing reads the averaged depth. */
+let skipResolve = false;
+if (isGL2){
+  const gl = renderer.getContext(), blitFB = gl.blitFramebuffer.bind(gl);
+  gl.blitFramebuffer = (x0,y0,x1,y1,X0,Y0,X1,Y1,mask,filter) => {
+    if (!skipResolve) blitFB(x0,y0,x1,y1,X0,Y0,X1,Y1, mask & ~gl.DEPTH_BUFFER_BIT, filter);
+  };
+}
 const MAXANISO = renderer.capabilities.getMaxAnisotropy();
 
 /* a shade under the painted horizon haze: geometry still dissolves into the
@@ -876,12 +901,19 @@ function makeRT(w,h,depth){
   return new THREE.WebGLRenderTarget(w,h,opts);
 }
 let sceneRT, bloomA, bloomB, RTW, RTH;
-/* The whole frame lands in an offscreen target that the composite pass
-   upscales, so render resolution can float independently of the canvas. */
-let renderScale = 1.0;
+/* The canvas and the offscreen targets shrink together and the browser stretches
+   the canvas, so the last pass and the browser's own copying get cheaper too.
+   The HUD is separate page elements and stays sharp. */
+const fullPixels = innerWidth*innerHeight*DPR*DPR;
 const SCALE_STEPS = [1.0, 0.88, 0.76, 0.64, 0.55];
-let scaleIdx = 0;
+if (fullPixels > 4.5e6) SCALE_STEPS.push(0.45);      // a full 4K window
+/* Start at about 1080p's worth of pixels. A quick card climbs from there within
+   seconds; a slow one doesn't stutter through its first fight on the way down. */
+let scaleIdx = SCALE_STEPS.findIndex(s => fullPixels*s*s <= 2.2e6);
+if (scaleIdx < 0) scaleIdx = SCALE_STEPS.length-1;
+let renderScale = SCALE_STEPS[scaleIdx];
 function allocTargets(){
+  renderer.setPixelRatio(DPR*renderScale);
   RTW = Math.max(2, Math.floor(innerWidth*DPR*renderScale));
   RTH = Math.max(2, Math.floor(innerHeight*DPR*renderScale));
   if (sceneRT) { sceneRT.dispose(); bloomA.dispose(); bloomB.dispose(); }
@@ -895,45 +927,105 @@ function allocTargets(){
 }
 allocTargets();
 
-/* Dynamic resolution. Aims for the monitor's own refresh rate, up to 144, because
-   every missed refresh is lag. Judged on the median of a window of frames, so one
-   hitch (shader compile, GC) can't drop the whole session a step.
+/* How long the graphics card takes: from sending a frame's drawing to the card
+   reporting it finished. Firefox has no GPU timer, but it has fences. Waiting for
+   earlier frames or another window counts too, so this can read high but not low:
+   a small number proves there is time to spare. */
+const drawTime = (()=>{
+  const gl = renderer.getContext(), N = 15, ring = [];
+  let sync = null, t0 = 0, skip = 0, ms = null;
+  const poll = () => {
+    if (gl.isContextLost()){ sync = null; return; }
+    const took = performance.now()-t0;
+    if (gl.getSyncParameter(sync, gl.SYNC_STATUS) !== gl.SIGNALED && took < 1000){ setTimeout(poll, 1); return; }
+    gl.deleteSync(sync); sync = null;
+    ring.push(took); if (ring.length > N) ring.shift();
+    if (ring.length > 4) ms = [...ring].sort((a,b)=>a-b)[ring.length>>1];
+  };
+  return {
+    get ms(){ return ms; },
+    /* call after a frame's last draw; `from` is when its drawing began */
+    end(from){
+      if (!isGL2 || sync || ++skip < 4) return;
+      skip = 0; sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      if (!sync) return;
+      t0 = from; gl.flush(); setTimeout(poll, 1);
+    }
+  };
+})();
+
+/* The display's refresh interval, timed before the first frame is drawn and
+   corrected in play. A 30 Hz display shows 33 ms frames however fast the drawing
+   is, so nothing may mistake its refresh for a slow graphics card. */
+let displayMs = 1000/60;
+const REFRESH_RATES = [24,30,48,50,60,72,75,90,100,120,144,165,240];
+const nearRefresh = ms => {
+  const hz = REFRESH_RATES.find(r => Math.abs(1000/r/ms-1) < 0.05);
+  return hz ? 1000/hz : ms;
+};
+const watchDisplay = (()=>{
+  const N = 48, ring = new Float32Array(N);
+  let n = 0, busy = 0;
+  return function(gap, draw, script){
+    ring[n++] = gap; busy = Math.max(busy*0.98, script);
+    if (n < N) return;
+    n = 0; ring.sort();
+    const med = ring[N>>1];
+    if (ring[43]-ring[4] > med*0.15) return;           // uneven: that is load, not the display
+    const faster = med < displayMs*0.85;
+    /* slower only counts when we clearly had time to spare */
+    const slower = med > displayMs*1.15 && med < 45 && draw !== null &&
+                   draw < displayMs*0.7 && busy < displayMs*0.7;
+    if (faster || slower) displayMs = nearRefresh(med);
+  };
+})();
+
+/* Dynamic resolution. Aims for the display's own refresh rate, up to 144, because
+   every missed refresh is lag. A window of frames is slow if its typical frame is
+   late or more than one in ten is, so a single hitch can't cost sharpness.
 
    With vsync a frame only gets quicker once it fits the next refresh, so a drop
-   gets two steps to show a gain. If neither does, the machine is CPU-bound and
-   blurring it further is pure loss: give the pixels back and stop trying.
+   may go on down the steps to show a gain. If none does, the graphics card isn't
+   what's slow and blurring is pure loss: give the pixels back for a while.
 
-   Vsync also hides spare time, so the only way to know a sharper step fits again
-   is to try it now and then, less often each time it fails. */
-let displayMs = 1000/60;             // measured before the first frame is drawn
+   Vsync also hides spare time. Where drawing can be timed, that says when a
+   sharper step fits; otherwise try one now and then, less often as it fails. */
 const adaptive = (()=>{
   const N = 48, ring = new Float32Array(N);
-  let n = 0, spent = 0, slowFor = 0, okFor = 0, retry = 8;
-  let drop = null, raising = false, floorIdx = SCALE_STEPS.length-1;
-  const set = i => { scaleIdx = i; renderScale = SCALE_STEPS[i]; allocTargets(); slowFor = okFor = 0; };
-  return function(dt){
-    spent += dt; ring[n++] = dt*1000;
-    if (n < N) return;
-    ring.sort();
-    const med = ring[N>>1], span = spent;
-    n = 0; spent = 0;
-    const slow = med > Math.max(displayMs, 1000/144)*1.2;
-    /* going faster than 49 fps is worth some sharpness, but not all of it */
-    const lowest = Math.min(floorIdx, med > 20.5 ? SCALE_STEPS.length-1 : 2);
+  let n = 0, spent = 0, sum = 0, settle = 0, slowFor = 0, okFor = 0, retry = 8, hold = 0, holdNext = 120;
+  let drop = null, raising = false;
+  const set = i => { scaleIdx = i; renderScale = SCALE_STEPS[i]; allocTargets(); slowFor = okFor = 0; settle = 4; };
+  return function(dt, draw=null){
+    if (dt > 0.25){ n = spent = sum = 0; return; }     // hidden tab, not a slow frame
+    if (settle > 0){ settle--; return; }
+    spent += dt; sum += dt*1000; ring[n++] = dt*1000;
+    if (n < N && (n < 12 || spent < 1)) return;        // at 5 fps, don't wait for 48
+    const got = ring.subarray(0, n).sort();
+    const mean = sum/n, span = spent, target = Math.max(displayMs, 1000/144);
+    n = spent = sum = 0;
+    hold = Math.max(0, hold-span);
+    const slow = got[got.length>>1] > target*1.2 || got[got.length-1-Math.floor(got.length/10)] > target*1.5;
+    /* going faster than 60 fps is worth some sharpness, but not all of it */
+    const lowest = Math.min(SCALE_STEPS.length-1, mean > 18 ? Infinity : Math.max(2, scaleIdx));
     if (raising){
       raising = false;
       if (slow){ retry = Math.min(retry*4, 300); set(scaleIdx+1); }
       return;
     }
     if (drop){
-      if (med < drop.med*0.94) drop = null;
-      else if (scaleIdx-drop.from < 2 && scaleIdx < lowest){ set(scaleIdx+1); return; }
-      else { floorIdx = drop.from; set(drop.from); drop = null; return; }
+      if (mean < drop.mean*0.95) drop = null;
+      else if (scaleIdx < lowest){ set(scaleIdx+1); return; }
+      else { hold = holdNext; holdNext *= 2; set(drop.from); drop = null; return; }
     }
     slowFor = slow ? slowFor+span : 0;
     okFor = slow ? 0 : okFor+span;
-    if (slowFor > 1.2 && scaleIdx < lowest){ drop = {med, from:scaleIdx}; set(scaleIdx+1); }
-    else if (okFor > retry && scaleIdx > 0){ raising = true; set(scaleIdx-1); }
+    const idleCard = draw !== null && draw < target*0.5;
+    if (slowFor > 1.2 && !hold && !idleCard && scaleIdx < lowest){ drop = {mean, from:scaleIdx}; set(scaleIdx+1); }
+    else if (scaleIdx > 0){
+      const more = (SCALE_STEPS[scaleIdx-1]/SCALE_STEPS[scaleIdx])**2;
+      const fits = draw !== null && draw*more < target*0.65;
+      if (okFor > (fits && retry === 8 ? 0.7 : retry)){ raising = true; set(scaleIdx-1); }
+    }
   };
 })();
 
@@ -6812,7 +6904,7 @@ const localMP = (() => {
   const remoteTimeline=new stability.RemoteTimeline({delayMs:LAG.interpolationMs,
     adapt:{minMs:LAG.minDelayMs,maxMs:LAG.maxDelayMs}});
   const aiTimelines=Array.from({length:10},()=>new stability.RemoteTimeline({delayMs:LAG.interpolationMs,shared:remoteTimeline}));
-  const frameMs=new stability.SampleWindow(),tickMs=new stability.SampleWindow(),snapshotIntervals=new stability.SampleWindow();
+  const frameMs=new stability.SampleWindow(),scriptMs=new stability.SampleWindow(),tickMs=new stability.SampleWindow(),snapshotIntervals=new stability.SampleWindow();
   const corrections=new stability.SampleWindow();
   let lastPerfPaint=0,perfEnabled=q.get('perf')==='1',lastSnapshotArrival=0,correctionCount=0;
   const perfUI=document.getElementById('mpPerf');
@@ -6869,6 +6961,7 @@ const localMP = (() => {
     if(text!==lastLifeNotice){ui.textContent=text;lastLifeNotice=text;}
     ui.dataset.state=ns.code;ui.classList.add('on');
   }
+  const missedShare=()=>frameMs.count?frameMs.values.filter(v=>v>displayMs*1.5).length/frameMs.count:0;
   const droppedClock=()=>inWorker?workerDropped:fixedClock.dropped;
   function updatePerf(now=performance.now()){
     if(!perfEnabled||now-lastPerfPaint<500)return;
@@ -6876,7 +6969,12 @@ const localMP = (() => {
     const round=n=>Number.isFinite(n)?n.toFixed(1):'–';
     perfUI.textContent=`IRONHOLD 4.7.1 [F8 TO HIDE]\n${role.toUpperCase()} | ${mode.toUpperCase()} | ${useMoQ?'MoQ':useGateway?'WS':'LOCAL'}\n`+
       `Link: ${connected?'CONNECTED':'WAITING'}\n`+
-      `Render frame p95: ${round(frameMs.percentile(.95))} ms\n`+
+      `Display: ${Math.round(1000/displayMs)} Hz (a new frame every ${round(displayMs)} ms)\n`+
+      `Frame: ${round(frameMs.percentile(.5))} ms typical, ${round(frameMs.percentile(.95))} ms p95\n`+
+      `Refreshes missed: ${Math.round(missedShare()*100)}%\n`+
+      `Drawing finished after: ${drawTime.ms===null?'not measured':round(drawTime.ms)+' ms (waiting included)'}\n`+
+      `Script: ${round(scriptMs.percentile(.5))} ms a frame\n`+
+      `Resolution: ${RTW} x ${RTH} (${Math.round(renderScale*100)}%) ${visualMode.toUpperCase()}\n`+
       `Sim step p95: ${round(tickMs.percentile(.95))} ms\n`+
       `Snapshot age: ${isClient&&snap?round(now-snap.arrival)+' ms':'n/a'}\n`+
       `Snapshot interval p95: ${round(snapshotIntervals.percentile(.95))} ms\n`+
@@ -7336,7 +7434,7 @@ const localMP = (() => {
       Math.hypot(e.obj.position.x-hostCore.players.p1.x,e.obj.position.z-hostCore.players.p1.z)?p:null;
   }
   return {role,mode,isHost,isClient,avatar,step,reset,showLobby,requestReload,onClientFired:fire,
-    onLocalFired:fire,markHit,shown:()=>shown,requestJump,targetForEnemy,presentation,recordFrame:ms=>frameMs.add(ms),
+    onLocalFired:fire,markHit,shown:()=>shown,requestJump,targetForEnemy,presentation,recordFrame:ms=>frameMs.add(ms),recordScript:ms=>scriptMs.add(ms),
     isPlaying,viewPos:()=>localView.sample(fixedClock.alpha),
     remoteState:()=>isHost?hostCore.players.p2:snap?.players.p1,
     damageRemoteFromAI:dmg=>isHost?hostCore.damage('p2',dmg,'ai'):false,
@@ -7348,7 +7446,7 @@ const localMP = (() => {
     stats:()=>({role,mode,room,transport:useMoQ?'moq-sidecar':useGateway?'websocket-test':'broadcast-channel',connected,hostTick:hostCore?.tick??null,
       state:hostCore?.state??snap?.state,snapshotTick:lastSnapshotTick,
       matchLoop:isHost?(inWorker?'worker':'page'):null,shotsQueued:match?.shotQueue.length??0,rttMs:rtt||null,clockDroppedSeconds:droppedClock(),
-      frameP95Ms:frameMs.percentile(.95),simP95Ms:tickMs.percentile(.95),
+      frameP50Ms:frameMs.percentile(.5),frameP95Ms:frameMs.percentile(.95),displayMs,drawMs:drawTime.ms,scriptMs:scriptMs.percentile(.5),missedShare:missedShare(),renderSize:[RTW,RTH],simP95Ms:tickMs.percentile(.95),
       snapshotAgeMs:snap?performance.now()-snap.arrival:null,
       snapshotIntervalP95Ms:snapshotIntervals.percentile(.95),
       correctionP95:corrections.percentile(.95),largeCorrections:correctionCount,
@@ -7435,7 +7533,7 @@ let mapAccum = 0, hudAccum = 0;
       o.castShadow = false;
     }
     const geo = mergeGeoms(geos);
-    geo.deleteAttribute('uv');
+    geo.deleteAttribute('uv'); geo.deleteAttribute('color');
     const src = list[0].material;
     const caster = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
       side:src.side, shadowSide:src.shadowSide, colorWrite:false, depthWrite:false }));
@@ -7464,10 +7562,11 @@ function frame(now){
   perfNow = now;
   let dt = (now-last)/1000;
   const rawFrameMs=dt*1000; // observe stalls even when simulation delta is capped
+  const frameStart=performance.now();
   last = now;
   if (dt > 0.05) dt = 0.05;          // avoid tunneling after a stall
   if (dt <= 0) return;
-  adaptive(dt);
+  adaptive(rawFrameMs/1000, drawTime.ms);
   if(localMP)localMP.recordFrame(rawFrameMs);
 
   const mdx = mouseDX, mdy = mouseDY;
@@ -7550,9 +7649,13 @@ function frame(now){
   compMat.uniforms.ab.value   = 0.18;
 
   /* ---------------- render ---------------- */
+  const drawStart = performance.now();
+  renderer.info.reset();
   renderer.setRenderTarget(sceneRT);
   renderer.clear(true,true,true);
+  skipResolve = G.started;             /* the gun's pass finishes the picture */
   renderer.render(scene, camera);
+  skipResolve = false;
   if (G.started){                      /* viewmodel stays hidden on the menus */
     renderer.clearDepth();
     renderer.render(vmScene, vmCamera);
@@ -7573,6 +7676,10 @@ function frame(now){
   compMat.uniforms.tScene.value = sceneRT.texture;
   compMat.uniforms.tBloom.value = bloomA.texture;
   blit(compMat, null);
+  drawTime.end(drawStart);
+  const scriptMs = performance.now()-frameStart;
+  watchDisplay(rawFrameMs, drawTime.ms, scriptMs);
+  if(localMP)localMP.recordScript(scriptMs);
 }
 
 /* Drawing something for the first time makes the browser build its shader and send
@@ -7597,7 +7704,8 @@ function frame(now){
     if (from) gaps.push(now-from);
     from = now;
     if (gaps.length < 14){ requestAnimationFrame(wait); return; }
-    displayMs = clamp(gaps.sort((a,b)=>a-b)[7], 4, 40);
+    /* the low side, as another window's drawing can only stretch these */
+    displayMs = nearRefresh(clamp(gaps.sort((a,b)=>a-b)[4], 4, 45));
     last = now;
     requestAnimationFrame(frame);
   };
