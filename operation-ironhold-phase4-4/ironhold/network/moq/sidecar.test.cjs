@@ -63,3 +63,19 @@ test('real sidecar child IPC wires event to receipt and clears outstanding deliv
   assert.equal(sidecar.stats().rejected,0);
  }finally{socket?.destroy();await sidecar.close();}
 });
+test('a player whose game opens late does not end the session',async()=>{
+ const silent=path.join(__dirname,'fixtures/silent-driver.cjs'),realNow=Date.now;
+ const sidecar=createSidecar({room:'room1',role:'client',mode:'pvp',token,driver:silent,port:0,allowTestFixture:true,
+  driverSha256:crypto.createHash('sha256').update(fs.readFileSync(silent)).digest('hex'),
+  moqDialect:'moq-ietf-draft16',admissionType:'manual-pinned-lan',env:{...process.env,IRONHOLD_ALLOW_MANUAL_LAN:'1'}});
+ const until=async f=>{for(let i=0;i<200&&!f();i++)await new Promise(r=>setTimeout(r,10));};
+ const hello=maskedText(JSON.stringify({room:'room1',mode:'pvp',role:'client',type:'hello'}));let socket;
+ try{
+  const addr=await sidecar.listen();await until(()=>sidecar.stats().ready);
+  const link=await socketTo(addr.port,{mode:'pvp',role:'client'});socket=link.socket;assert.equal(link.accepted,true);
+  socket.write(hello);await until(()=>sidecar.stats().pendingEvents===1);assert.equal(sidecar.stats().pendingEvents,1);
+  Date.now=()=>realNow()+60000;await until(()=>sidecar.stats().pendingEvents===0);
+  assert.equal(sidecar.stats().eventsLost,1);assert.equal(sidecar.stats().ready,true);
+  socket.write(hello);await until(()=>sidecar.stats().eventsQueued===2);assert.equal(sidecar.stats().eventsQueued,2);
+ }finally{Date.now=realNow;socket?.destroy();await sidecar.close();}
+});

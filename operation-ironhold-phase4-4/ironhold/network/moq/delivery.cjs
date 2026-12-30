@@ -9,8 +9,8 @@ const {track,group,VERSION}=require('./contract.cjs');
 const GAME='operation-ironhold';
 const EVENT_ID=/^[a-f0-9]{32}$/;
 const MAX_PENDING=64, MAX_SEEN=1024;
-// Retries slow down and outlast a dropout: giving up closes the session, and the
-// game itself decides when a silent player has been gone too long (link-health.js).
+// Retries slow down and outlast a dropout, then the event is dropped. The game
+// itself decides when a silent player has been gone too long (link-health.js).
 const RETRY_MS=300, MAX_RETRY_MS=2000, GIVE_UP_MS=25000, SEEN_TTL=30000;
 function eventPacket(packet,session){
  if(group(JSON.parse(packet.payload).type)!=='event')throw Error('not an event');

@@ -41,7 +41,7 @@ function createSidecar({host='127.0.0.1',port=9564,role,room,mode,token,driver,d
  const remoteRole=role==='host'?'client':'host';
  const server=http.createServer((_,res)=>res.writeHead(404).end());
  let browser=null,driverReady=false,peerVerified=false,session=null,lines=Buffer.alloc(0);
- let child=null,closed=false,seen=makeSeen(),received=0,rejected=0,oversizeSnapshots=0,events=null,eventsQueued=0,eventsAcked=0;
+ let child=null,closed=false,seen=makeSeen(),received=0,rejected=0,oversizeSnapshots=0,events=null,eventsQueued=0,eventsAcked=0,eventsLost=0;
  let prevInput=-1,prevInputMatch=null;
  const maxPerSecond={input:100,shot:35,snapshot:45,other:50};
  const stamp={start:Date.now(),counts:{}};
@@ -110,7 +110,9 @@ function createSidecar({host='127.0.0.1',port=9564,role,room,mode,token,driver,d
     typeof message.session_id==='string'&&ID.test(message.session_id);
    if(!ok){fail('native driver did not verify peer and admission');return;}
    peerVerified=true;driverReady=true;session=message.session_id;seen=makeSeen();prevInput=-1;prevInputMatch=null;
-   events?.clear();events=new ReliableEvents({role,room,mode,session,send:sendDriver,error:fail});
+   // An unanswered event means the other player's game page isn't open yet, or
+   // has stalled. The driver says when the link itself is gone, so keep it.
+   events?.clear();events=new ReliableEvents({role,room,mode,session,send:sendDriver,error:()=>{eventsLost++;}});
    clientSend({kind:'moq-status',role,room,mode,state:'ready',transport:moqDialect,session});return;
   }
   if(message.kind==='disconnected'){fail('MoQ QUIC session disconnected');return;}
@@ -178,7 +180,7 @@ function createSidecar({host='127.0.0.1',port=9564,role,room,mode,token,driver,d
  const eventTimer=setInterval(()=>{if(driverReady)events?.tick();},100);eventTimer.unref();
  async function close(){closed=true;clearInterval(eventTimer);events?.clear();closeBrowser();if(child){child.kill('SIGTERM');child=null;}
   if(server.listening)await new Promise(r=>server.close(r));}
- return {listen,close,stats:()=>({ready:driverReady,session,received,rejected,oversizeSnapshots,pendingEvents:events?.pending.size||0,eventsQueued,eventsAcked}),server};
+ return {listen,close,stats:()=>({ready:driverReady,session,received,rejected,oversizeSnapshots,pendingEvents:events?.pending.size||0,eventsQueued,eventsAcked,eventsLost}),server};
 }
 if(require.main===module){
  const vars=process.env;
