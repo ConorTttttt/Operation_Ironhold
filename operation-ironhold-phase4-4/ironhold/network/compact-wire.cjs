@@ -8,7 +8,7 @@
  * original first, and any message it can't represent exactly goes as plain JSON.
  */
 const {isDeepStrictEqual}=require('node:util');
-const FORMAT=1,STATES=['lobby','countdown','playing','finished'],WEAPONS=['rifle','shotgun','pistol','sniper'];
+const FORMAT=2,STATES=['lobby','countdown','playing','finished'],WEAPONS=['rifle','shotgun','pistol','sniper'];
 class Writer{
  constructor(){this.b=[];}
  byte(v){this.b.push(v&255);}
@@ -93,13 +93,16 @@ function putInputs(w,m){
  w.text(m.matchId);putInput(w,m.input);
  w.uint(m.prev?m.prev.length+1:0);for(const c of m.prev||[])putInput(w,c);
  w.uint(m.shots?m.shots.length+1:0);
- for(const s of m.shots||[]){w.uint(s.seq);w.uint(s.after);w.uint(WEAPONS.indexOf(s.weapon));for(const k of ['x','y','z'])w.double(s.aim[k]);}
+ for(const s of m.shots||[]){w.uint(s.seq);w.uint(s.after);w.uint(WEAPONS.indexOf(s.weapon));for(const k of ['x','y','z'])w.double(s.aim[k]);
+  w.uint(s.view===undefined?0:Math.round(s.view*1000)+1);}
 }
 function getInputs(r){
  const m={matchId:r.text(),input:getInput(r)},prev=r.uint();if(prev>9)throw Error('too many inputs');
  if(prev)m.prev=Array.from({length:prev-1},()=>getInput(r));
  const shots=r.uint();if(shots>9)throw Error('too many shots');
- if(shots)m.shots=Array.from({length:shots-1},()=>({seq:r.uint(),after:r.uint(),weapon:WEAPONS[r.uint()],aim:{x:r.double(),y:r.double(),z:r.double()}}));
+ if(shots)m.shots=Array.from({length:shots-1},()=>{
+  const s={seq:r.uint(),after:r.uint(),weapon:WEAPONS[r.uint()],aim:{x:r.double(),y:r.double(),z:r.double()}},view=r.uint();
+  if(view)s.view=(view-1)/1000;return s;});
  return m;
 }
 const packable=t=>t==='snapshot'||t==='input';

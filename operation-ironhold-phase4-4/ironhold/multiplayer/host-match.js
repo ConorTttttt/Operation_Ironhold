@@ -23,7 +23,7 @@
    *   stepWorld()               advance the enemies, once per tick
    *   actors()                  enemies' hitboxes
    *   hitActor(id,pellet,aim)   damage an enemy; true if it counted
-   *   hit({part})               the host player's shot landed
+   *   hit({part,seq})           the host player's shot landed
    *   hurt()                    the host player was hit
    *   world(core)               extra snapshot fields
    *   ticked(core)              after each tick, before its snapshot is sent
@@ -53,10 +53,10 @@
       if(announce)this.send('ack',{matchId,matchRevision});
     }
     setReady(){this.core.setReady('p1');}
-    /** viewTick: the tick the host player's screen was showing, if it runs behind. */
-    fire({seq,aim,weapon,viewTick}){
+    /** view: the tick the host player's screen was showing, if it runs behind. */
+    fire({seq,aim,weapon,view}){
       if(this.shotQueue.length>=64){this.localShotSeq=seq;return;}
-      this.shotQueue.push({id:'p1',seq,aim,weapon,viewTick,
+      this.shotQueue.push({id:'p1',seq,aim,weapon,view,
         receivedTick:this.core.tick,afterSeq:this.core.lastSeq.p1,lifeId:this.core.players.p1.lifeId});
     }
     /** End the match for both players. */
@@ -95,7 +95,7 @@
       if(m.after<core.lastConsumedSeq.p2-30)return;
       // Wait for the movement sent before the shot, but not for a made-up later one.
       const afterSeq=Number.isSafeInteger(m.after)?Math.min(m.after,core.lastSeq.p2+4):core.lastSeq.p2;
-      this.shotQueue.push({id:'p2',seq:m.seq,weapon:m.weapon,aim:m.aim,
+      this.shotQueue.push({id:'p2',seq:m.seq,weapon:m.weapon,aim:m.aim,view:m.view,
         receivedTick:core.tick,afterSeq,lifeId:core.players.p2.lifeId});
     }
     /** Pings and dropouts, called often. Returns 'lost', 'resumed' or ''. While
@@ -155,10 +155,10 @@
           y:Math.sin(p.pitch),z:-Math.cos(p.yaw)*Math.cos(p.pitch)};
         // Judge each shot against what its shooter saw: the network and display
         // delay for the joining player, only the display delay for the host.
-        const behind=Number.isSafeInteger(req.viewTick)?Math.max(0,core.tick-req.viewTick):0;
+        const estimate=id==='p1'?0:this.rtt+Math.max(0,waited-1)*1000/60+LAG.interpolationMs;
         const shot=this.shots.receive('local-'+id,{seq:req.seq,aim},
-          {nowTick:core.tick,smoothedRttMs:id==='p1'?0:this.rtt+Math.max(0,waited-1)*1000/60,
-            interpolationMs:id==='p1'?Math.min(250,behind*1000/60):LAG.interpolationMs,
+          {nowTick:core.tick,interpolationMs:Math.min(500,Hits.shownDelayMs(core.tick,req.view,estimate,
+            {trustMs:id==='p1'?250:LAG.viewTrustMs})),
             spreadRadians:this.accuracy[id].spread(p)});
         if(shot.status!=='fired')continue;
         this.accuracy[id].fired(p);
@@ -172,7 +172,7 @@
           }else if(mode==='coop'&&target.startsWith('ai-'))hit=!!hooks.hitActor?.(target,pellet,aim);
           if(!hit)continue;
           this.send('hit-confirmed',{seq:req.seq,shooter:id,part:pellet.part,target});
-          if(id==='p1')hooks.hit?.({part:pellet.part});
+          if(id==='p1')hooks.hit?.({part:pellet.part,seq:req.seq});
         }
       }
     }
@@ -186,5 +186,5 @@
         win:core.score.p1>core.score.p2,...this.hooks.world?.(core)},{exactPlayer:'p2'});
     }
   }
-  return Object.freeze({HostMatch});
+  return Object.freeze({HostMatch,playerActor});
 });

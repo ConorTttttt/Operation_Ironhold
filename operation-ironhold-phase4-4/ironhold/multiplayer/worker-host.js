@@ -25,7 +25,7 @@
       let i=f.findIndex(x=>x.at>=target);if(i<0)i=f.length-1;
       const b=f[i],a=f[Math.max(0,i-1)];
       const t=a===b?1:Math.max(0,Math.min(1,(target-a.at)/(b.at-a.at)));
-      return {tick:t<.5?a.tick:b.tick,player:this.blend(a.p,b.p,t)};
+      return {view:a.tick+(b.tick-a.tick)*t,player:this.blend(a.p,b.p,t)};
     }
     /** Respawns and teleports are never blended. */
     blend(a,b,t){

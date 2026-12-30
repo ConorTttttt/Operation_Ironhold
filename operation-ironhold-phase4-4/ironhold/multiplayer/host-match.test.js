@@ -18,12 +18,12 @@ function playing({hooks,mode='pvp'}={}){
 const at=(from,to)=>{const d=[to.x-from.x,to.y-from.y,to.z-from.z],l=Math.hypot(...d);return {x:d[0]/l,y:d[1]/l,z:d[2]/l};};
 const eye=p=>({x:p.x,y:p.y+1.72*.92,z:p.z}),chest=p=>({x:p.x,y:p.y+1.72*.63,z:p.z});
 
-test('both players ready up, then get snapshots thirty times a second',()=>{
+test('both players ready up, then get snapshots sixty times a second',()=>{
   const {m,sent}=playing();
   assert.deepEqual(sent[0],{type:'ack',matchId:'m1',matchRevision:4});
   const before=sent.length;for(let i=0;i<60;i++)m.tick(cmd());
   const snaps=sent.slice(before).filter(s=>s.type==='snapshot');
-  assert.equal(snaps.length,30);assert.equal(snaps[0].snapshot.matchId,'m1');assert.deepEqual(snaps[0].snapshot.ai,[]);
+  assert.equal(snaps.length,60);assert.equal(snaps[0].snapshot.matchId,'m1');assert.deepEqual(snaps[0].snapshot.ai,[]);
 });
 test('a host shot hits, is reported, and is counted for the page',()=>{
   const seen=[],{m,sent}=playing({hooks:{hit:e=>seen.push(e.part),hurt:()=>seen.push('hurt')}});
@@ -42,9 +42,28 @@ test('a host shot counts where the screen showed the target, not where it has go
     const shown={tick:m.core.tick,...chest(p2)};
     for(let i=0;i<8;i++){run();m.tick(cmd());}
     assert.ok(Math.abs(p2.z-shown.z)>.4,'target moved clear of where it was drawn');
-    m.fire({seq:1,aim:at(eye(p1),shown),weapon:'rifle',viewTick:seen?shown.tick+1:undefined});
+    m.fire({seq:1,aim:at(eye(p1),shown),weapon:'rifle',view:seen?shown.tick+1:undefined});
     run();m.tick(cmd());assert.equal(hits>0,expected);
   }
+});
+test('a shot from the joining player is judged at the tick they say they saw',()=>{
+  const run=({age,claim,rtt=40})=>{let hurt=0;const {m}=playing({hooks:{hurt:()=>hurt++}}),{p1,p2}=m.core.players;m.rtt=rtt;const seen=[];
+    for(let i=0;i<60;i++){m.tick(cmd({forward:1,sprint:true}));seen[m.core.tick]=chest(p1);}
+    p2.z=p1.z;p2.x=p1.x+20;const at0=m.core.tick+1-age; // side on, so timing decides the hit
+    m.receive({type:'shot',matchId:'m1',seq:1,weapon:'rifle',aim:at(eye(p2),seen[at0]),...(claim?{view:at0}:{})},0);
+    m.tick(cmd({forward:1,sprint:true}));return hurt;};
+  assert.equal(run({age:4,claim:false}),0,'the average alone looks too far back');
+  assert.equal(run({age:4,claim:true}),1);assert.equal(run({age:13,claim:true}),1,'also just after ping rose');
+  assert.equal(run({age:18,claim:true,rtt:200}),0,'never more than 250 ms');
+  assert.equal(run({age:11,claim:true,rtt:0}),1,'within the trusted range');
+});
+test('a false claim about what was seen is held near the host\'s own estimate',()=>{
+  const {shownDelayMs,rewindTick}=require('./hit-authority.js'),T=1000/60;
+  assert.equal(shownDelayMs(1000,undefined,115),115);assert.equal(shownDelayMs(1000,NaN,115),115);assert.equal(shownDelayMs(1000,-5,115),115);
+  assert.ok(Math.abs(shownDelayMs(1000,994.5,115)-5.5*T)<1e-6);
+  assert.equal(shownDelayMs(1000,0,115),235);assert.equal(shownDelayMs(1000,5000,115),0);assert.equal(shownDelayMs(1000,5000,200),80);
+  for(const view of [0,1,900,999,1000,1e9])for(const est of [0,115,600]){
+    const t=rewindTick(1000,0,Math.min(500,shownDelayMs(1000,view,est)),{tickRate:60,maxRewindTicks:15});assert.ok(t>=985&&t<=1000);}
 });
 test('a repeated shot from the joining player fires once',()=>{
   let hurt=0;const {m}=playing({hooks:{hurt:()=>hurt++}}),{p1,p2}=m.core.players;

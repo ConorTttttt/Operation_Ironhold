@@ -895,39 +895,45 @@ function allocTargets(){
 }
 allocTargets();
 
-/* Dynamic resolution. Judged on a median of recent frame times so one hitch
-   (shader compile, GC) can't drop the whole session a step.
+/* Dynamic resolution. Aims for the monitor's own refresh rate, up to 144, because
+   every missed refresh is lag. Judged on the median of a window of frames, so one
+   hitch (shader compile, GC) can't drop the whole session a step.
 
-   Dropping resolution only buys anything when we're fill-bound. On a CPU-bound
-   machine it would happily walk down to the blurriest step and gain nothing, so
-   each downscale is checked against the frame time it was supposed to fix; if it
-   didn't pay for itself we give the pixels back and stop trying. */
+   With vsync a frame only gets quicker once it fits the next refresh, so a drop
+   gets two steps to show a gain. If neither does, the machine is CPU-bound and
+   blurring it further is pure loss: give the pixels back and stop trying.
+
+   Vsync also hides spare time, so the only way to know a sharper step fits again
+   is to try it now and then, less often each time it fails. */
+let displayMs = 1000/60;             // measured before the first frame is drawn
 const adaptive = (()=>{
-  const N = 48, ring = new Float32Array(N).fill(16), sorted = new Float32Array(N);
-  let head = 0, filled = 0, hold = 1.5;
-  let pending = 0, floorIdx = SCALE_STEPS.length-1;
+  const N = 48, ring = new Float32Array(N);
+  let n = 0, spent = 0, slowFor = 0, okFor = 0, retry = 8;
+  let drop = null, raising = false, floorIdx = SCALE_STEPS.length-1;
+  const set = i => { scaleIdx = i; renderScale = SCALE_STEPS[i]; allocTargets(); slowFor = okFor = 0; };
   return function(dt){
-    ring[head] = dt*1000; head = (head+1)%N;
-    if (filled < N){ filled++; return; }
-    hold -= dt;
-    if (hold > 0) return;
-    sorted.set(ring); Array.prototype.sort.call(sorted, (a,b)=>a-b);
-    const med = sorted[N>>1];
-    if (pending){
-      /* a downscale should buy back at least 6% of the frame; if it didn't,
-         this machine is CPU-bound and blurring it further is pure loss */
-      if (med > pending*0.94){
-        floorIdx = Math.max(0, scaleIdx-1);
-        scaleIdx = floorIdx; renderScale = SCALE_STEPS[scaleIdx]; allocTargets();
-      }
-      pending = 0; hold = 3.0; return;
+    spent += dt; ring[n++] = dt*1000;
+    if (n < N) return;
+    ring.sort();
+    const med = ring[N>>1], span = spent;
+    n = 0; spent = 0;
+    const slow = med > Math.max(displayMs, 1000/144)*1.2;
+    /* going faster than 49 fps is worth some sharpness, but not all of it */
+    const lowest = Math.min(floorIdx, med > 20.5 ? SCALE_STEPS.length-1 : 2);
+    if (raising){
+      raising = false;
+      if (slow){ retry = Math.min(retry*4, 300); set(scaleIdx+1); }
+      return;
     }
-    if (med > 20.5 && scaleIdx < floorIdx){
-      pending = med;
-      scaleIdx++; renderScale = SCALE_STEPS[scaleIdx]; allocTargets(); hold = 2.5;
-    } else if (med < 11.5 && scaleIdx > 0){
-      scaleIdx--; renderScale = SCALE_STEPS[scaleIdx]; allocTargets(); hold = 4.0;
-    } else hold = 1.0;
+    if (drop){
+      if (med < drop.med*0.94) drop = null;
+      else if (scaleIdx-drop.from < 2 && scaleIdx < lowest){ set(scaleIdx+1); return; }
+      else { floorIdx = drop.from; set(drop.from); drop = null; return; }
+    }
+    slowFor = slow ? slowFor+span : 0;
+    okFor = slow ? 0 : okFor+span;
+    if (slowFor > 1.2 && scaleIdx < lowest){ drop = {med, from:scaleIdx}; set(scaleIdx+1); }
+    else if (okFor > retry && scaleIdx > 0){ raising = true; set(scaleIdx-1); }
   };
 })();
 
@@ -4964,6 +4970,7 @@ function drawMinimap(){
    ========================================================================= */
 const keys = Object.create(null);
 let mouseDX=0, mouseDY=0;
+let clickAim=null;                 // where the mouse was, and what was on screen, at this frame's click
 const SENS = 0.0022;
 let sensScale = 1;              // shrinks with ADS zoom so aim stays 1:1 on screen
 
@@ -4999,7 +5006,11 @@ addEventListener('mousedown', e=>{
      the update loop ever looked, and the shot simply never happened. The
      buffer also lets a click land in the last moments of a reload or the
      cooldown between rounds, so the gun answers the instant it is able. */
-  if (e.button===0){ player.triggerHeld=true; player.clickBuf=0.12; }
+  if (e.button===0){
+    player.triggerHeld=true; player.clickBuf=0.12;
+    /* the browser delivers the mouse movement made before the click first */
+    clickAim ||= {dx:mouseDX, dy:mouseDY, shown:localMP?.shown()};
+  }
   if (e.button===2){ e.preventDefault(); toggleADS(); }
 });
 addEventListener('mouseup', e=>{ if (e.button===0){ player.triggerHeld=false; player.triggerReleased=true; } });
@@ -5029,8 +5040,14 @@ document.addEventListener('pointerlockchange', ()=>{
   }
 });
 function requestLock(){
-  const p = document.body.requestPointerLock();
-  if (p && p.catch) p.catch(()=>{});
+  /* Ask for the mouse without the system's acceleration, so the same hand movement
+     always turns the same amount. Not every system has it (Linux doesn't yet). */
+  const p = document.body.requestPointerLock({unadjustedMovement:true});
+  if (p && p.catch) p.catch(e=>{
+    if (e.name!=='NotSupportedError') return;
+    const plain = document.body.requestPointerLock();
+    if (plain && plain.catch) plain.catch(()=>{});
+  });
   /* a denied request fires no pointerlockchange, which would leave the round
      live but with no mouse look. fall back to the pause overlay so a second
      click can try again. */
@@ -5191,7 +5208,7 @@ function finishReload(){
 
 /** Returns true when the press was consumed — fired or dry-fired — so a
  *  buffered click keeps waiting through a reload instead of being thrown away. */
-function fireWeapon(){
+function fireWeapon(shown){
   const w = WEAPONS[player.weapon];
   if (localMP && (!localMP.isPlaying() || G.paused || player.dead))return false;
   if (player.fireCooldown>0 || player.reloadT>0 || player.switching>0 || player.pumpT>0 || player.boltT>0) return false;
@@ -5222,21 +5239,31 @@ function fireWeapon(){
 
   // Both local-host and client firing are intents; only ShotAuthority may apply
   // multiplayer damage. The ordinary renderer ray below creates cover FX only.
-  if (localMP) localMP.onLocalFired(_fwd);
+  // The page shows where they should land at once; the host still decides.
+  const shot = localMP ? localMP.onLocalFired(_fwd, {shown, spread}) : null;
+  let landed = null;
 
   for (let p=0;p<w.pellets;p++){
     const dir = _fwd.clone();
+    if (shot) dir.copy(shot.dirs[p]);
+    else {
     const a = Math.random()*PI*2;
     const r = (w.pellets>1 ? Math.sqrt(Math.random()) : Math.random()) * spread;
     dir.addScaledVector(_rgt, Math.cos(a)*r).addScaledVector(upv, Math.sin(a)*r).normalize();
+    }
 
     shootRay.set(camera.position, dir);
     shootRay.far = w.range;
     const hits = ironholdHitLab ? (ironholdHitLab.raycast(dir,w.range) || shootRay.intersectObjects(targets, false))
                                 : shootRay.intersectObjects(targets, false);
     let end = camera.position.clone().addScaledVector(dir, w.range);
+    const body = shot && shot.hit(dir, hits.length ? hits[0].distance : w.range);
 
-    if (hits.length){
+    if (body){
+      end = new THREE.Vector3(body.point.x, body.point.y, body.point.z);
+      fxImpactFlesh(end, dir, body.distance, body.part==='head');
+      if (landed!=='head') landed = body.part;
+    } else if (hits.length){
       const h = hits[0];
       end = h.point.clone();
       const ud = h.object.userData;
@@ -5264,6 +5291,7 @@ function fireWeapon(){
       spawnTracer(_muzzleWorld, end, w.id==='sniper'?0xfff3c8:0xffd27a, w.id==='sniper'?2.1:1);
   }
 
+  if (landed) localMP.markHit(landed, shot.seq);
   if (anyHit){
     G.hits++;
     SFX.hitBeep(headHit);
@@ -6120,6 +6148,16 @@ function startMantle(target){
 
 function updatePlayer(dt){
   /* ---- look ---- */
+  /* A frame's mouse movement arrives in one go, including any made after a click.
+     Remember how far the view has moved on since, so the shot goes where the
+     player was aiming, at what was on screen, when they pressed. */
+  const click = clickAim; clickAim = null;
+  let clickYaw = 0, clickPitch = 0;
+  if (click){
+    const pitchAt = dy => clamp(player.pitch - dy*SENS*sensScale, -PI/2+0.02, PI/2-0.02);
+    clickYaw = (mouseDX-click.dx)*SENS*sensScale;
+    clickPitch = pitchAt(click.dy) - pitchAt(mouseDY);
+  }
   player.yaw   -= mouseDX*SENS*sensScale;
   player.pitch -= mouseDY*SENS*sensScale;
   player.pitch = clamp(player.pitch, -PI/2+0.02, PI/2-0.02);
@@ -6379,8 +6417,11 @@ function updatePlayer(dt){
   if (player.burstIdle > 0.32) player.burstCount = 0;
   player.clickBuf = Math.max(0, player.clickBuf - dt);
   if (!player.dead && (player.triggerHeld || player.clickBuf > 0)){
-    if (w.auto && !w.semi){ if (fireWeapon()) player.clickBuf = 0; }
-    else if (player.triggerReleased){ if (fireWeapon()) player.clickBuf = 0; }
+    if ((w.auto && !w.semi) || player.triggerReleased){
+      camera.rotation.y += clickYaw; camera.rotation.x += clickPitch;
+      if (fireWeapon(click?.shown)) player.clickBuf = 0;
+      camera.rotation.y -= clickYaw; camera.rotation.x -= clickPitch;
+    }
   }
 
   /* ---- reload ---- */
@@ -6768,8 +6809,9 @@ const localMP = (() => {
   const parts=buildEnemyModel(),avatar=new THREE.Group();avatar.add(parts.model);scene.add(avatar);
   const LAG=window.IronholdHits.LAG_COMPENSATION;
   const localView=new stability.LocalView();
-  const remoteTimeline=new stability.RemoteTimeline({delayMs:LAG.interpolationMs});
-  const aiTimelines=Array.from({length:10},()=>new stability.RemoteTimeline({delayMs:LAG.interpolationMs}));
+  const remoteTimeline=new stability.RemoteTimeline({delayMs:LAG.interpolationMs,
+    adapt:{minMs:LAG.minDelayMs,maxMs:LAG.maxDelayMs}});
+  const aiTimelines=Array.from({length:10},()=>new stability.RemoteTimeline({delayMs:LAG.interpolationMs,shared:remoteTimeline}));
   const frameMs=new stability.SampleWindow(),tickMs=new stability.SampleWindow(),snapshotIntervals=new stability.SampleWindow();
   const corrections=new stability.SampleWindow();
   let lastPerfPaint=0,perfEnabled=q.get('perf')==='1',lastSnapshotArrival=0,correctionCount=0;
@@ -6795,6 +6837,8 @@ const localMP = (() => {
       rotation:{x:quat.x,y:quat.y,z:quat.z,w:quat.w}};
   }
   let snap=null;
+  let shown=null;                          // the other player as last drawn, and the host tick that was
+  const markedHits=new Set();              // shots already marked on screen as hits
   const tickView=new window.IronholdWorkerHost.TickView();
   let workerLink=null,workerTick=null,workerDropped=0,hostView=null;
   let fireSeq=0,inputSeq=0,connected=false,ready=false,localReady=false,reloadRequest=false;
@@ -6839,6 +6883,7 @@ const localMP = (() => {
       `Correction p95: ${round(corrections.percentile(.95))} units\n`+
       `Large corrections: ${correctionCount}\n`+
       `Remote buffer: ${remoteTimeline.length} frames\n`+
+      (isClient?`Others drawn: ${round(remoteTimeline.delay)} ms behind\n`:'')+
       `Draw calls: ${renderer.info.render.calls}\n`+
       `Dropped clock: ${droppedClock().toFixed(2)} s\n`+
       (isHost?`Match runs in: ${inWorker?'BACKGROUND':'DRAWING LOOP'}\n`:'')+
@@ -6847,7 +6892,7 @@ const localMP = (() => {
   function presentation(now){
     if(isClient&&snap&&G.started&&!G.over){
       const remote=remoteTimeline.sample(now);
-      if(remote)showAvatar(remote);
+      if(remote){showAvatar(remote);shown={view:remote.view,player:remote};}
       if(mode==='coop')for(let i=0;i<enemies.length&&i<aiTimelines.length;i++){
         const a=aiTimelines[i].sample(now);
         if(a&&enemies[i]&&!enemies[i].dead){
@@ -6857,7 +6902,7 @@ const localMP = (() => {
     }
     if(inWorker){
       hostView=tickView.sample(now);
-      if(hostView)showAvatar(hostView.player);
+      if(hostView){showAvatar(hostView.player);shown=hostView;}
     }
     refreshLifeNotice(now);updatePerf(now);
   }
@@ -6970,7 +7015,13 @@ const localMP = (() => {
         yaw:e.obj.rotation.y,hp:e.hp,dead:e.dead})),
       over:core.state==='finished'||G.over,win:G.kills>=10})
   }:{};
-  function hostHit({part}){SFX.hitBeep(part==='head');showHitmark(false);}
+  /** Mark a hit once: when this page sees it land, or else when the host says so. */
+  function markHit(part,seq){
+    if(markedHits.has(seq))return;
+    markedHits.add(seq);if(markedHits.size>64)markedHits.delete(markedHits.values().next().value);
+    SFX.hitBeep(part==='head');showHitmark(false);
+  }
+  const hostHit=({part,seq})=>markHit(part,seq);
   function hostHurt(){G.dmgFlash=Math.min(.7,G.dmgFlash+.3);updateVitalsUI();}
   function hostFinished(win){if(!ended){ended=true;endGame(win);}}
   /** Bring the host's screen up to the latest tick. */
@@ -7147,7 +7198,7 @@ const localMP = (() => {
       }
       if(m.type==='snapshot')applySnapshot(m.snapshot);
       if(m.type==='hit-confirmed'&&m.shooter==='p2'&&m.seq>0){
-        SFX.hitBeep(m.part==='head');showHitmark(false);
+        markHit(m.part,m.seq);
       }
       if(m.type==='ping'&&Number.isSafeInteger(m.nonce))send('pong',{nonce:m.nonce});
       if(m.type==='pong'&&Number.isSafeInteger(m.nonce)&&m.nonce===pingSeq){
@@ -7181,7 +7232,7 @@ const localMP = (() => {
     ready=true;localReady=false;reloadRequest=false;ended=false;enteredMatch=false;fireSeq=0;lastSnapshotTick=-1;previousLifeId=-1;
     snap=null;lastSnapshotArrival=0;lastLifeNotice='';lastInputAck=-1;unackedInputs=[];
     readyAcked=false;readyRevision=0;hostTickOffset=0;jumpPressCounter=0;reloadPressCounter=0;
-    if(isClient)link.clear();outbox.clear();localView.clear();remoteTimeline.clear();aiTimelines.forEach(t=>t.clear());
+    if(isClient)link.clear();outbox.clear();localView.clear();remoteTimeline.restart();shown=null;markedHits.clear();aiTimelines.forEach(t=>t.clear());
     correctionCount=0;document.getElementById('mpLife').classList.remove('on');
     if(isHost){connected=false;
       matchId=(typeof crypto!=='undefined'&&crypto.randomUUID)?crypto.randomUUID():String(performance.now());
@@ -7238,19 +7289,38 @@ const localMP = (() => {
   function showLobby(){updateLobby('lobby',0);}
   function requestReload(){reloadRequest=true;reloadPressCounter++;}
   function requestJump(){if(G.running&&!G.paused)jumpPressCounter++;}
-  function fire(dir){
-    if(!ready||!G.running||!isPlaying()||player.dead)return;
-    const seq=++fireSeq,aim=vec(dir);
-    const weapon=WEAPONS[player.weapon].id;
+  /* Sends the shot and returns where its bullets go, worked out as the host will.
+     hit() says what a bullet would strike on this screen. It can be wrong, for
+     example when the target died a moment ago, so it only drives effects. */
+  function fire(dir,{shown:at=shown,spread=0}={}){
+    if(!ready||!G.running||!isPlaying()||player.dead)return null;
+    const seq=++fireSeq,aim=vec(dir),w=WEAPONS[player.weapon],me=isHost?'p1':'p2';
+    const weapon=w.id,view=at&&Number.isFinite(at.view)?Math.round(at.view*1000)/1000:undefined;
     if(inWorker){
       prediction.players.p1.mag=Math.max(0,prediction.players.p1.mag-1);
-      workerLink.post('shot',{seq,aim,weapon,viewTick:hostView?.tick});
+      workerLink.post('shot',{seq,aim,weapon,view});
     }else if(isHost)match.fire({seq,aim,weapon});
     else if(connected&&matchId){
       prediction.players.p2.mag=Math.max(0,prediction.players.p2.mag-1);
-      const shot={seq,after:inputSeq,weapon,aim};
+      const shot={seq,after:inputSeq,weapon,aim,...(view===undefined?{}:{view})};
       outbox.fired(shot);send('shot',{...shot,matchId});
     }
+    const p=(prediction||hostCore).players[me],eye={x:p.x,y:p.y+p.height*.92,z:p.z};
+    const boxes=at?.player?.alive?window.IronholdHostMatch.playerActor('them',at.player,'them').hitboxes:[];
+    return {seq,dirs:window.IronholdHits.pelletDirections({seq,playerId:me,aim,spread,pellets:w.pellets}),
+      hit(d,limit){
+        let best=null;
+        for(const b of boxes){const distance=window.IronholdHits.rayBox(eye,d,b,limit);
+          if(distance<(best?best.distance:limit))best={distance,part:b.part,
+            point:{x:eye.x+d.x*distance,y:eye.y+d.y*distance,z:eye.z+d.z*distance}};}
+        // A teammate stops the bullet unharmed. The co-op host marks its own hits within a tick.
+        if(mode==='coop'){
+          if(best)limit=best.distance;best=null;if(isHost)return null;
+          const h=shootRay.intersectObjects(enemyHitMeshes,false).find(h=>!h.object.userData.enemy.dead);
+          if(h&&h.distance<limit)best={distance:h.distance,part:h.object.userData.part,point:h.point};
+        }
+        return best;
+      }};
   }
   function targetForEnemy(e){
     if(!isHost||mode!=='coop'||!hostCore.players.p2.alive)return null;
@@ -7259,7 +7329,7 @@ const localMP = (() => {
       Math.hypot(e.obj.position.x-hostCore.players.p1.x,e.obj.position.z-hostCore.players.p1.z)?p:null;
   }
   return {role,mode,isHost,isClient,avatar,step,reset,showLobby,requestReload,onClientFired:fire,
-    onLocalFired:fire,requestJump,targetForEnemy,presentation,recordFrame:ms=>frameMs.add(ms),
+    onLocalFired:fire,markHit,shown:()=>shown,requestJump,targetForEnemy,presentation,recordFrame:ms=>frameMs.add(ms),
     isPlaying,viewPos:()=>localView.sample(fixedClock.alpha),
     remoteState:()=>isHost?hostCore.players.p2:snap?.players.p1,
     damageRemoteFromAI:dmg=>isHost?hostCore.damage('p2',dmg,'ai'):false,
@@ -7275,7 +7345,7 @@ const localMP = (() => {
       snapshotAgeMs:snap?performance.now()-snap.arrival:null,
       snapshotIntervalP95Ms:snapshotIntervals.percentile(.95),
       correctionP95:corrections.percentile(.95),largeCorrections:correctionCount,
-      drawCalls:renderer.info.render.calls,remoteBufferFrames:remoteTimeline.length,
+      drawCalls:renderer.info.render.calls,remoteBufferFrames:remoteTimeline.length,remoteDelayMs:isClient?remoteTimeline.delay:null,
       acknowledgedInputSeq:lastInputAck,pendingInputs:unackedInputs.length})};
 })();
 if(localMP)window.ironholdLocalMPStats=()=>localMP.stats();
@@ -7409,7 +7479,7 @@ function frame(now){
       G.time=0;endGame(localMP?.mode==='pvp'?localMP.timeoutWin():false);
     }
   } else {
-    mouseDX = mouseDY = 0;
+    mouseDX = mouseDY = 0; clickAim = null;
     /* menu camera: a slow crane through the yard rather than a map overview,
        so the containers pass close enough to give real parallax */
     if (!G.started && !G.over){
@@ -7497,7 +7567,35 @@ function frame(now){
   compMat.uniforms.tBloom.value = bloomA.texture;
   blit(compMat, null);
 }
-requestAnimationFrame(frame);
+
+/* Drawing something for the first time makes the browser build its shader and send
+   its textures, which can stall a frame mid-fight. Draw one of everything now. */
+{
+  const seen = new Set(), was = [];
+  for (const root of [scene, vmScene]) root.traverse(o => {
+    if (!o.material || seen.has(o.material.uuid + o.type + (o.receiveShadow?'r':''))) return;
+    seen.add(o.material.uuid + o.type + (o.receiveShadow?'r':''));
+    was.push([o, 'frustumCulled', o.frustumCulled]); o.frustumCulled = false;
+    for (let p=o; p; p=p.parent) if (!p.visible){ was.push([p, 'visible', false]); p.visible = true; }
+  });
+  renderer.setRenderTarget(sceneRT);
+  renderer.render(scene, camera); renderer.render(vmScene, vmCamera);
+  for (const [o, k, v] of was.reverse()) o[k] = v;
+}
+
+/* Time the monitor while nothing is being drawn, then start. */
+{
+  const gaps = []; let from = 0;
+  const wait = now => {
+    if (from) gaps.push(now-from);
+    from = now;
+    if (gaps.length < 14){ requestAnimationFrame(wait); return; }
+    displayMs = clamp(gaps.sort((a,b)=>a-b)[7], 4, 40);
+    last = now;
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(wait);
+}
 </script>
 </body>
 </html>

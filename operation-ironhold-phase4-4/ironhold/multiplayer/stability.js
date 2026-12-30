@@ -28,17 +28,54 @@
       if(Math.abs(this.off)>=3){this.off=0;
         this.tickMs=clamp([...this.pace].sort((a,b)=>a-b)[this.pace.length>>1],TICK_MS*.9,TICK_MS*4);
         return this.t=Math.max(this.t+1,arrival);}
-      const e=clamp(err,-40,40);
-      this.tickMs=clamp(this.tickMs+.005*e/n,TICK_MS*.9,TICK_MS*4);
-      return this.t=Math.max(this.t+1,expected+Math.max(.1,1/this.seen)*e);
+      // Same pace of correction however many ticks lie between snapshots.
+      const e=clamp(err,-40,40),k=Math.min(n,4);
+      this.tickMs=clamp(this.tickMs+.00125*e*k,TICK_MS*.9,TICK_MS*4);
+      return this.t=Math.max(this.t+1,expected+Math.max(.05*k,1/this.seen)*e);
+    }
+  }
+  /* How far behind to draw others: just enough that the next snapshot has nearly
+     always landed in time. Watches how late each one comes after the one before it,
+     by the host's clock. The change is spread out, so motion only runs about 1% fast
+     while catching up, or 6% slow while making room. */
+  class AdaptiveDelay{
+    constructor({startMs=75,minMs=40,maxMs=110,marginMs=5}={}){
+      if(![startMs,minMs,maxMs,marginMs].every(finite)||minMs<0||maxMs>500||minMs>startMs||startMs>maxMs)throw Error('bad delay');
+      Object.assign(this,{minMs,maxMs,marginMs,startMs});this.clear();
+    }
+    clear(){this.ms=this.goal=this.startMs;this.gaps=[];this.at=0;this.now=null;}
+    /** ms from one snapshot's place in time until the next one landed. */
+    saw(gap){
+      if(!finite(gap)||gap>400)return;         // a stall or dropout, not this link's jitter
+      if(this.gaps.length<480)this.gaps.push(gap);else this.gaps[this.at++%480]=gap; // about 8 s
+      if(gap+this.marginMs>this.goal)this.plan();   // grow at once, shrink on the timer
+      else if(++this.since>=30||!this.since)this.plan();
+    }
+    plan(){
+      this.since=0;
+      const v=[...this.gaps].sort((a,b)=>a-b),worst=v[Math.floor(v.length*.99)]+this.marginMs;
+      // Too few yet to trust a low answer.
+      this.goal=clamp(v.length<90?Math.max(worst,this.startMs):worst,this.minMs,this.maxMs);
+    }
+    /** The delay for a frame drawn at `now`. */
+    step(now){
+      const dt=this.now===null?0:clamp(now-this.now,0,100);this.now=now;
+      this.ms+=clamp(this.goal-this.ms,-.01*dt,.06*dt);
+      return this.ms;
     }
   }
   class RemoteTimeline{
-    constructor({delayMs=100,maxFrames=12}={}){
+    /** adapt: options for a delay that fits the connection. shared: another timeline fed
+     *  by the same snapshots, whose delay this one follows. */
+    constructor({delayMs=100,maxFrames=12,adapt=null,shared=null}={}){
       if(!finite(delayMs)||delayMs<0||delayMs>500||!Number.isInteger(maxFrames)||maxFrames<2||maxFrames>128)throw Error('bad timeline');
-      this.delayMs=delayMs;this.maxFrames=maxFrames;this.clock=new HostClock();this.clear();
+      this.delayMs=delayMs;this.maxFrames=maxFrames;this.clock=new HostClock();
+      this.adaptive=adapt?new AdaptiveDelay({startMs:delayMs,...adapt}):null;this.shared=shared;this.clear();
     }
-    clear(){this.frames=[];this.lifeId=null;this.lastTick=-1;this.clock.clear();}
+    clear(){this.frames=[];this.lifeId=null;this.lastTick=-1;this.placed=null;this.clock.clear();}
+    /** A new match may be against someone else. */
+    restart(){this.clear();this.adaptive?.clear();}
+    get delay(){return this.shared?this.shared.delay:this.adaptive?this.adaptive.ms:this.delayMs;}
     push(p,arrival,tick){
       if(!p||!finite(arrival)||!Number.isSafeInteger(tick)||tick<0||
          !['x','y','z','yaw'].every(k=>finite(p[k]))||
@@ -47,24 +84,27 @@
       const life=p.lifeId??0;
       // Never interpolate a corpse to a newly spawned life, or blend death poses.
       if(this.lifeId!==null&&(this.lifeId!==life||this.frames.at(-1).alive!==(p.alive!==false)))this.frames=[];
-      this.lifeId=life;this.lastTick=tick;
-      this.frames.push({tick,t:this.clock.at(tick,arrival),x:p.x,y:p.y,z:p.z,yaw:p.yaw,alive:p.alive!==false,crouch:p.crouch===true,lifeId:life});
+      if(this.adaptive&&this.placed!==null)this.adaptive.saw(arrival-this.placed);
+      this.lifeId=life;this.lastTick=tick;this.placed=this.clock.at(tick,arrival);
+      this.frames.push({tick,t:this.placed,x:p.x,y:p.y,z:p.z,yaw:p.yaw,alive:p.alive!==false,crouch:p.crouch===true,lifeId:life});
       if(this.frames.length>this.maxFrames)this.frames.shift();
       return true;
     }
     sample(now){
       if(!finite(now)||!this.frames.length)return null;
-      const f=this.frames,target=now-this.delayMs;
-      if(target<=f[0].t)return {...f[0]};
+      this.adaptive?.step(now);
+      const f=this.frames,target=now-this.delay,as=x=>({...x,view:x.tick});
+      if(target<=f[0].t)return as(f[0]);
       for(let i=1;i<f.length;i++){
         if(target<=f[i].t){
           const a=f[i-1],b=f[i];
           const t=clamp((target-a.t)/Math.max(1,b.t-a.t),0,1);
           return {x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:a.z+(b.z-a.z)*t,
-            yaw:nearestAngle(a.yaw,b.yaw,t),alive:b.alive,crouch:(t<.5?a:b).crouch,lifeId:b.lifeId,tick:b.tick};
+            yaw:nearestAngle(a.yaw,b.yaw,t),alive:b.alive,crouch:(t<.5?a:b).crouch,lifeId:b.lifeId,tick:b.tick,
+            view:a.tick+(b.tick-a.tick)*t}; // the host tick on screen, for judging shots
         }
       }
-      return {...f.at(-1)}; // bounded hold: do not extrapolate through walls
+      return as(f.at(-1)); // bounded hold: do not extrapolate through walls
     }
     get length(){return this.frames.length;}
   }
@@ -138,5 +178,5 @@
     for(const c of remaining)move(p,c,env);
     return {player:p,remaining,applied:remaining.length};
   }
-  return Object.freeze({HostClock,RemoteTimeline,LocalView,SampleWindow,notice,correction,replayUnacknowledged});
+  return Object.freeze({HostClock,AdaptiveDelay,RemoteTimeline,LocalView,SampleWindow,notice,correction,replayUnacknowledged});
 });

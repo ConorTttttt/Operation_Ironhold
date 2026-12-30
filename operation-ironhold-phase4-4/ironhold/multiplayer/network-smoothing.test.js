@@ -78,3 +78,29 @@ test('an eased correction ends at the host position',()=>{
 });
 if(process.env.SHOW)console.log({r30:remote({jitter:30}),loss:remote({jitter:30,loss:.05}),slow:remote({tickMs:25,jitter:10}),stall:remote({stallAt:300,stall:400,jitter:10}),
  b:local({jitter:30,view:new LocalView({easeDistance:0})}),a:local({jitter:30}),a0:local({jitter:0}),b0:local({jitter:0,view:new LocalView({easeDistance:0})})});
+
+/** Frames drawn with nothing new to show, and the delay, once settled. */
+function settle({jitter=3,loss=0,later=jitter}){
+  const rnd=random(4),view=new RemoteTimeline({delayMs:LAG.interpolationMs,adapt:{minMs:LAG.minDelayMs,maxMs:LAG.maxDelayMs}}),packets=[];
+  for(let tick=0;tick<3600;tick+=LAG.snapshotTicks)if(rnd()>=loss)packets.push({at:tick*TICK+20+rnd()*(tick>1800?later:jitter),tick});
+  packets.sort((a,b)=>a.at-b.at);let dry=0,n=0,worstStep=0,last=null,middle=0;
+  for(let now=0;now<59000;now+=FRAME){
+    while(packets.length&&packets[0].at<=now){const p=packets.shift();view.push({x:p.tick*TICK,y:0,z:0,yaw:0},p.at,p.tick);}
+    const s=view.sample(now);if(now<10000){last=s?.x;continue;}
+    if(now<30000)middle=view.delay;
+    n++;if(now-view.delay>view.frames.at(-1).t)dry++;worstStep=Math.max(worstStep,Math.abs((s.x-last)/FRAME-1));last=s.x;}
+  return {middle,delay:view.delay,dry:dry/n,worstStep};
+}
+test('on a good connection others are drawn 40 ms behind instead of 75',()=>{
+  for(const o of [{},{loss:.01},{jitter:15,loss:.01}]){const r=settle(o);assert.ok(Math.abs(r.delay-LAG.minDelayMs)<1,`delay ${r.delay}`);assert.ok(r.dry<.001,`dry ${r.dry}`);}
+});
+test('a rough connection keeps a longer delay, and one that turns rough gets it back',()=>{
+  const r=settle({jitter:70,loss:.02});assert.ok(r.delay>50&&r.delay<=LAG.maxDelayMs,`delay ${r.delay}`);assert.ok(r.dry<.005,`dry ${r.dry}`);
+  const t=settle({jitter:3,later:70});assert.ok(t.middle<41&&t.delay>50,`${t.middle} -> ${t.delay}`);assert.ok(t.dry<.005,`dry ${t.dry}`);
+});
+test('enemies follow the same delay as the other player',()=>{
+  const a=new RemoteTimeline({delayMs:75,adapt:{minMs:40,maxMs:110}}),b=new RemoteTimeline({delayMs:75,shared:a});
+  for(let i=0;i<1200;i++){for(const v of [a,b])v.push({x:i,y:0,z:0,yaw:0},i*TICK,i);a.sample(i*TICK);b.sample(i*TICK);}
+  assert.equal(b.delay,a.delay);assert.ok(a.delay<60);assert.equal(a.sample(19000).view,b.sample(19000).view);
+  a.restart();assert.equal(b.delay,75);
+});

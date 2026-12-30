@@ -97,10 +97,39 @@
     get(tick){return this.frames.get(tick)||null;}
   }
   /* Shared by the client's presentation buffer and the host's hit checks, so the
-   * two cannot drift apart. The host sends a snapshot every snapshotTicks (30 a
-   * second), and the buffer covers a lost one plus jitter. The rewind cap covers
-   * the 75 ms buffer plus 175 ms RTT. */
-  const LAG_COMPENSATION=Object.freeze({snapshotTicks:2,interpolationMs:75,maxRewindTicks:15,maxHistoryTicks:18});
+   * two cannot drift apart. The host sends a snapshot every snapshotTicks (60 a
+   * second). The buffer starts at interpolationMs, then fits itself to the
+   * connection between minDelayMs and maxDelayMs. The rewind cap is 250 ms in all. */
+  const LAG_COMPENSATION=Object.freeze({snapshotTicks:1,interpolationMs:75,minDelayMs:40,maxDelayMs:110,
+    viewTrustMs:120,maxRewindTicks:15,maxHistoryTicks:18});
+  /* How far behind the host a shooter's screen was. The shooter says which host tick
+   * it was drawing (view, may be a fraction), which stays right when ping or the
+   * buffer changes. The host only believes it near its own estimate, and
+   * rewindTick() still applies the cap, so a false claim gains little. */
+  function shownDelayMs(nowTick,view,estimateMs,{tickRate=60,trustMs=LAG_COMPENSATION.viewTrustMs}={}){
+    if (!finite(view) || view<0) return estimateMs;
+    return Math.max(0,estimateMs-trustMs,Math.min(estimateMs+trustMs,(nowTick-view)*1000/tickRate));
+  }
+  /* Where each pellet of a shot goes. The host decides hits with it, and the
+   * shooter's page uses the same function to draw the same bullets at once. */
+  function pelletDirections({seed=0x5eeda1,seq,playerId,aim,spread,pellets}){
+    const dir=normalize(aim),out=[];
+    for (let i=0;i<pellets;i++){
+      // Host-owned deterministic pellet randomness; never take spread seed from clients.
+      let s=(seed ^ Math.imul(seq+1,0x9e3779b9) ^ Math.imul(i+1,0x85ebca6b) ^
+        [...playerId].reduce((a,c)=>(Math.imul(a,31)+c.charCodeAt(0))>>>0,0))>>>0;
+      const rnd=()=>{s^=s<<13;s^=s>>>17;s^=s<<5;return (s>>>0)/4294967296;};
+      // Same distribution as the local renderer: single bullets favour the centre.
+      const r=spread*(pellets>1?Math.sqrt(rnd()):rnd()),ang=2*Math.PI*rnd();
+      let up=Math.abs(dir.y)<0.95?{x:0,y:1,z:0}:{x:1,y:0,z:0};
+      const right=normalizeComputed({x:up.y*dir.z-up.z*dir.y,y:up.z*dir.x-up.x*dir.z,z:up.x*dir.y-up.y*dir.x});
+      up={x:dir.y*right.z-dir.z*right.y,y:dir.z*right.x-dir.x*right.z,z:dir.x*right.y-dir.y*right.x};
+      out.push(normalizeComputed({x:dir.x+r*(Math.cos(ang)*right.x+Math.sin(ang)*up.x),
+        y:dir.y+r*(Math.cos(ang)*right.y+Math.sin(ang)*up.y),
+        z:dir.z+r*(Math.cos(ang)*right.z+Math.sin(ang)*up.z)}));
+    }
+    return out;
+  }
   /* A remote shooter sees the world one downstream trip plus the interpolation
    * delay late, and the shot takes one upstream trip back: a full RTT in all. */
   function rewindTick(nowTick,smoothedRttMs=0,interpolationMs=0,{tickRate=30,maxRewindTicks=6}={}){
@@ -230,19 +259,8 @@
       // not accumulate a burst of catch-up shots after a paused connection.
       p.nextFireTick=(nowTick-p.nextFireTick>1?nowTick:p.nextFireTick)+interval;
       const shots=[];
-      for (let i=0;i<w.pellets;i++){
-        // Host-owned deterministic pellet randomness; never take spread seed from clients.
-        let s=(this.seed ^ Math.imul(intent.seq+1,0x9e3779b9) ^ Math.imul(i+1,0x85ebca6b) ^
-          [...p.playerId].reduce((a,c)=>(Math.imul(a,31)+c.charCodeAt(0))>>>0,0))>>>0;
-        const rnd=()=>{s^=s<<13;s^=s>>>17;s^=s<<5;return (s>>>0)/4294967296;};
-        // Same distribution as the local renderer: single bullets favour the centre.
-        const spread=(spreadRadians??w.spreadRadians)*(w.pellets>1?Math.sqrt(rnd()):rnd()),ang=2*Math.PI*rnd();
-        let up=Math.abs(aim.y)<0.95?{x:0,y:1,z:0}:{x:1,y:0,z:0};
-        const right=normalizeComputed({x:up.y*aim.z-up.z*aim.y,y:up.z*aim.x-up.x*aim.z,z:up.x*aim.y-up.y*aim.x});
-        up={x:aim.y*right.z-aim.z*right.y,y:aim.z*right.x-aim.x*right.z,z:aim.x*right.y-aim.y*right.x};
-        const direction=normalizeComputed({x:aim.x+spread*(Math.cos(ang)*right.x+Math.sin(ang)*up.x),
-          y:aim.y+spread*(Math.cos(ang)*right.y+Math.sin(ang)*up.y),
-          z:aim.z+spread*(Math.cos(ang)*right.z+Math.sin(ang)*up.z)});
+      for (const direction of pelletDirections({seed:this.seed,seq:intent.seq,playerId:p.playerId,aim,
+        spread:spreadRadians??w.spreadRadians,pellets:w.pellets})){
         const r=resolveRay({history:this.history,nowTick,targetTick:tick,shooterId:p.playerId,
           dir:direction,range:w.range,mode:this.mode,staticCover:this.staticCover,
           worldRayDistance:this.worldRayDistance});
@@ -257,5 +275,5 @@
         seq:intent.seq,nowTick,rewindTick:tick,remainingMag:p.mag,pellets:shots};
     }
   }
-  return Object.freeze({HitHistory,ShotAuthority,resolveRay,rayBox,rewindTick,LAG_COMPENSATION});
+  return Object.freeze({HitHistory,ShotAuthority,resolveRay,rayBox,rewindTick,shownDelayMs,pelletDirections,LAG_COMPENSATION});
 });

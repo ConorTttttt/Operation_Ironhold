@@ -25,7 +25,7 @@ for(const [name,options] of Object.entries(cases))test(`a ${name} snapshot is pa
  assert.deepStrictEqual(unseal(json(seal(m,'host','r1',m.mode)),'host','r1',m.mode),m);
 });
 test('an input with repeated inputs and shots is packed and arrives unchanged',()=>{
- const aim={x:.6,y:0,z:-.8},m={...head('input','client'),matchId:'m1',input:command(9),prev:[command(7),command(8)],shots:[{seq:3,after:7,weapon:'sniper',aim}]};
+ const aim={x:.6,y:0,z:-.8},m={...head('input','client'),matchId:'m1',input:command(9),prev:[command(7),command(8)],shots:[{seq:3,after:7,weapon:'sniper',aim},{seq:4,after:8,weapon:'rifle',aim,view:1234.567},{seq:5,after:8,weapon:'rifle',aim,view:0}]};
  assert.equal(typeof pack(m).b,'string');assert.deepStrictEqual(unseal(json(seal(m,'client','r1','coop')),'client','r1','coop'),m);
 });
 test('snapshots are much smaller on the wire',t=>{
@@ -52,5 +52,6 @@ test('repeats that could cheat or flood are rejected',()=>{
  const s={seq:1,after:5,weapon:'rifle',aim:{x:0,y:0,z:-1}};assert.ok(m({prev:[command(8)],shots:[s]}));
  assert.equal(m({prev:[command(9)]}),null);assert.equal(m({prev:[5,6,7,8].map(n=>command(n))}),null);
  assert.equal(m({prev:'x'}),null);assert.equal(m({shots:Array(5).fill(s)}),null);
- assert.equal(m({shots:[{...s,after:10}]}),null);assert.equal(m({shots:[{...s,aim:{x:9,y:0,z:0}}]}),null);
+ assert.equal(m({shots:[{...s,after:10}]}),null);assert.ok(m({shots:[{...s,view:3.5}]}));
+ for(const view of [-1,'3',null,1e300])assert.equal(m({shots:[{...s,view}]}),null);assert.equal(m({shots:[{...s,extra:1}]}),null);assert.equal(m({shots:[{...s,aim:{x:9,y:0,z:0}}]}),null);
 });

@@ -15,8 +15,10 @@ const isObj=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 // A shot carries the direction the shooter fired in; the host still decides spread and hits.
 const goodAim=a=>isObj(a)&&Object.keys(a).length===3&&['x','y','z'].every(k=>goodNum(a[k],1.01))&&Math.abs(Math.hypot(a.x,a.y,a.z)-1)<.01;
 function validateInput(c){return isObj(c)&&Object.keys(c).length>=9&&Object.keys(c).length<=INPUT_FIELDS.size&&Object.keys(c).every(k=>INPUT_FIELDS.has(k))&&goodInt(c.seq)&&goodNum(c.forward,1)&&goodNum(c.strafe,1)&&goodNum(c.yaw,1e6)&&goodNum(c.pitch,Math.PI/2)&&['sprint','crouch','jump','reload'].every(k=>typeof c[k]==='boolean') && ['jumpPress','reloadPress'].every(k=>c[k]===undefined||(goodInt(c[k])&&c[k]<=c.seq+1)) && (c.ads===undefined||typeof c.ads==='boolean') && (c.weapon===undefined||(Number.isInteger(c.weapon)&&c.weapon>=0&&c.weapon<=3));}
+// The host tick the shooter's screen was showing. The host bounds how far it is believed.
+const goodView=v=>goodNum(v,Number.MAX_SAFE_INTEGER)&&v>=0;
 // Recent inputs and shots are repeated in later input packets in case one is lost.
-const goodShot=(s,before)=>isObj(s)&&Object.keys(s).length===4&&goodInt(s.seq)&&goodInt(s.after)&&s.after<=before&&
+const goodShot=(s,before)=>isObj(s)&&Object.keys(s).length===(s.view===undefined?4:5)&&(s.view===undefined||goodView(s.view))&&goodInt(s.seq)&&goodInt(s.after)&&s.after<=before&&
  ['rifle','shotgun','pistol','sniper'].includes(s.weapon)&&goodAim(s.aim);
 function validateMessage(m,source){
  if(!isObj(m)||!['host','client'].includes(source)||!ID.test(m.room||'')||!['pvp','coop'].includes(m.mode)||!ID.test(m.type||''))return false;
@@ -26,7 +28,7 @@ function validateMessage(m,source){
    m.prev.every((c,i)=>validateInput(c)&&c.seq<(m.prev[i+1]||m.input).seq)))return false;
  if(m.type==='input'&&m.shots!==undefined&&!(Array.isArray(m.shots)&&m.shots.length<=4&&m.shots.every(s=>goodShot(s,m.input.seq))))return false;
  if(m.type==='shot'&&(m.after!==undefined&&!goodInt(m.after)))return false;
- if(m.type==='shot'&&(!goodInt(m.seq)||!ID.test(m.matchId||'')||(m.weapon!==undefined&&!['rifle','shotgun','pistol','sniper'].includes(m.weapon))||(m.aim!==undefined&&!goodAim(m.aim))))return false;
+ if(m.type==='shot'&&(!goodInt(m.seq)||!ID.test(m.matchId||'')||(m.weapon!==undefined&&!['rifle','shotgun','pistol','sniper'].includes(m.weapon))||(m.aim!==undefined&&!goodAim(m.aim))||(m.view!==undefined&&!goodView(m.view))))return false;
  if((m.type==='ping'||m.type==='pong')&&!goodInt(m.nonce))return false;
  if(m.type==='snapshot'){
    const s=m.snapshot;
