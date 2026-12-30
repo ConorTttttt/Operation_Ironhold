@@ -64,6 +64,8 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
   const note=m=>{log(m);try{fs.appendFileSync(logFile,m+'\n');}catch{}};
   let state={phase:'idle'},current=null,port=0;
 
+  // These follow the page's port, so two copies on one PC never pick the same one.
+  const udpPort=()=>freePort(47443+port-8123,true);
   function configFor({role,session,mine,peer,key}){
     const file=path.join(temp,`config-${crypto.randomBytes(4).toString('hex')}.json`);
     fs.writeFileSync(file,JSON.stringify({role,room:session.room,mode:session.mode,session_id:session.id,
@@ -84,7 +86,6 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
     return {key,mine:{endpointId:id,udpPort}};
   }
   async function connect(run,role,session,{key,mine},peer){
-    // Follows the page's port, so two copies on one PC never pick the same one.
     const sidecarPort=await freePort(9564+port-8123),token=crypto.randomBytes(27).toString('base64url');
     if(run.cancelled)return;
     const file=configFor({role,session,mine,peer,key});
@@ -124,7 +125,7 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
     state={phase:'starting'};
     const ips=await addresses();
     if(!ips.length)throw Error('This PC is not connected to a network.');
-    const me=await identity(await freePort(47443,true)),secret=pairing.newSecret();
+    const me=await identity(await udpPort()),secret=pairing.newSecret();
     const session={id:crypto.randomBytes(12).toString('hex'),room:'match-'+crypto.randomBytes(4).toString('hex'),
       mode,expires:Math.floor(Date.now()/1000)+HOURS*3600};
     if(run.cancelled)return;
@@ -137,7 +138,7 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
   });
   const join=code=>begin(async run=>{
     pairing.readCode(code);state={phase:'joining'};
-    const me=await identity(await freePort(47443,true));
+    const me=await identity(await udpPort());
     if(run.cancelled)return;
     run.abort=new AbortController();
     const peer=await pairing.joinPairing({code,build,mine:me.mine,port:pairPort,signal:run.abort.signal});
