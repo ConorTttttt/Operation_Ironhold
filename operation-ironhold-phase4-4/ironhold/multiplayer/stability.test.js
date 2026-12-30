@@ -63,3 +63,11 @@ test('eliminated player cannot be replayed into movement and queue is cleared',(
  const r=replayUnacknowledged(a,[{seq:9}],0,()=>{throw Error('must not replay');},null);
  assert.equal(r.applied,0);assert.equal(r.remaining.length,0);
 });
+test('a new host window is followed by players and sidecars that knew the closed one',()=>{
+ const {nextMatchRevision}=require('./stability'),{makeSeen,authorizeMatch}=require('../network/moq/contract.cjs');
+ const seen=makeSeen(),closed=nextMatchRevision(0,1000),rematch=nextMatchRevision(closed,1000);
+ assert.equal(authorizeMatch(seen,'closed-host-0001',closed),true);
+ assert.equal(authorizeMatch(seen,'closed-host-0002',rematch),true);
+ assert.equal(authorizeMatch(seen,'new-host-000001',nextMatchRevision(0,5000)),true);
+ assert.equal(authorizeMatch(seen,'closed-host-0002',rematch),false);
+});

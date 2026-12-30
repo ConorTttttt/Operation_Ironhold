@@ -155,6 +155,9 @@
       detail:`Respawning in ${Math.max(1,Math.ceil((respawnAt-tick)/60))}s`};
     return {code:'eliminated',title:'ELIMINATED',detail:'Waiting for teammate — revival is not yet available.'};
   }
+  /** Numbers the host's next match. Going by the clock keeps a new host window
+   *  ahead of one that was closed, so a joining player who stayed open follows it. */
+  function nextMatchRevision(previous,now=Date.now()){return Math.max(previous+1,now);}
   class SampleWindow{
     constructor(max=180){this.max=max;this.values=[];}
     add(n){if(!finite(n)||n<0)return;this.values.push(n);if(this.values.length>this.max)this.values.shift();}
@@ -178,5 +181,5 @@
     for(const c of remaining)move(p,c,env);
     return {player:p,remaining,applied:remaining.length};
   }
-  return Object.freeze({HostClock,AdaptiveDelay,RemoteTimeline,LocalView,SampleWindow,notice,correction,replayUnacknowledged});
+  return Object.freeze({HostClock,AdaptiveDelay,RemoteTimeline,LocalView,SampleWindow,nextMatchRevision,notice,correction,replayUnacknowledged});
 });

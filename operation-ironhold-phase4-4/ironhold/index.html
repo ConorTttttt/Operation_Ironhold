@@ -7236,7 +7236,7 @@ const localMP = (() => {
     correctionCount=0;document.getElementById('mpLife').classList.remove('on');
     if(isHost){connected=false;
       matchId=(typeof crypto!=='undefined'&&crypto.randomUUID)?crypto.randomUUID():String(performance.now());
-      matchRevision++;
+      matchRevision=stability.nextMatchRevision(matchRevision);
       try{sessionStorage.setItem(epochKey,String(matchRevision));}catch{}
       if(inWorker){tickView.clear();workerTick=null;hostView=null;hostCore=buildCore();
         prediction=buildCore();prediction.startImmediately();inputSeq=0;link={waiting:false,leftMs:0};
