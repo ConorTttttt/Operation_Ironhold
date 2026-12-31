@@ -83,3 +83,12 @@ test('the network carries what was fitted, and refuses what does not fit',()=>{
   assert.deepEqual(snapshot.players.p2.kit,KIT);assert.ok(pack(msg).b,'still sent in the short form');
   assert.deepEqual(parse(encode(msg,'host',{compact:true}),'host','r','pvp').snapshot,JSON.parse(JSON.stringify(snapshot)));
 });
+test('the page can show every attachment on every gun that takes it',()=>{
+  const fs=require('node:fs'),path=require('node:path'),page=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
+  const table=name=>new Function('return '+page.match(new RegExp('const '+name+' = (\\{[^;]*\\});'))[1])();
+  const mounts=table('MOUNTS'),own=table('OWN_PARTS');
+  const place={reddot:m=>m.sight||m.small,scope3:m=>m.scope,suppressor:m=>m.muzzle,brake:m=>m.muzzle,foregrip:m=>m.under,laser:m=>m.under,mag:m=>m.mag};
+  A.IDS.forEach((id,n)=>{assert.equal(own[id].length,2);for(const a of A.attachmentsFor(n))assert.ok(place[a.id](mounts[id]),`${a.id} on ${id}`);});
+  // weapon-accuracy.js needs the list of guns when it loads
+  assert.ok(page.indexOf('multiplayer/arsenal.js')<page.indexOf('multiplayer/weapon-accuracy.js'));
+});
