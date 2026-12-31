@@ -15,11 +15,12 @@
   /* react: seconds from seeing someone to shooting. lag: ticks its aim trails a moving
    * target. error: how far off its aim wanders, in radians. settle: seconds on target
    * until that has halved. burst and rest: rounds and seconds. head: share of fights
-   * where it goes for the head. sprint: whether it runs between fights. */
+   * where it goes for the head, and aimAt how far below the top of it it aims otherwise:
+   * the chest, or for the easy bot the belly, where a sniper round doesn't kill. sprint: whether it runs between fights. */
   const SKILLS=Object.freeze({
-    easy:Object.freeze({react:.75,lag:15,error:.075,settle:2.4,turnRate:3.2,burst:[2,4],rest:[.6,1.1],tap:.42,head:0,strafe:.45,sprint:false}),
-    regular:Object.freeze({react:.42,lag:10,error:.048,settle:1.3,turnRate:5.5,burst:[3,6],rest:[.3,.6],tap:.27,head:.12,strafe:.8,sprint:true}),
-    hard:Object.freeze({react:.24,lag:6,error:.028,settle:.7,turnRate:9,burst:[5,10],rest:[.14,.32],tap:.19,head:.35,strafe:1,sprint:true})
+    easy:Object.freeze({react:.75,lag:15,error:.06,settle:2.4,turnRate:3.2,burst:[2,4],rest:[.6,1.1],tap:.42,head:0,aimAt:.66,strafe:.45,sprint:false}),
+    regular:Object.freeze({react:.42,lag:10,error:.048,settle:1.3,turnRate:5.5,burst:[3,6],rest:[.3,.6],tap:.27,head:.12,aimAt:.44,strafe:.8,sprint:true}),
+    hard:Object.freeze({react:.24,lag:6,error:.028,settle:.7,turnRate:9,burst:[5,10],rest:[.14,.32],tap:.19,head:.35,aimAt:.44,strafe:1,sprint:true})
   });
   /* How it likes to use each gun: the distance it tries to keep, and how often it picks it. */
   const GUNS=Object.freeze({rifle:{range:14,pick:5},shotgun:{range:5,pick:2},pistol:{range:11,pick:2},sniper:{range:26,pick:1}});
@@ -148,7 +149,7 @@
       const keep=this.stale>4?2:like.range;
       let lookYaw=this.yaw,lookPitch=0,aimed=false;
       if(this.sees){
-        const at=this.trail[0],up=(foe.crouch?1.08:1.72)-(this.high||this.headOnly?.13:.55);
+        const at=this.trail[0],up=(foe.crouch?1.08:1.72)-(this.high||this.headOnly?.13:s.aimAt);
         const dx=at.x-eye.x,dy=at.y+up-eye.y,dz=at.z-eye.z,flat=Math.max(.3,Math.hypot(dx,dz));
         this.wander(tick,s.error/(1+Math.max(0,this.onTarget-s.react)/s.settle));
         lookYaw=Math.atan2(-dx,-dz)+this.off.x;lookPitch=Math.atan2(dy,flat)+this.off.y;

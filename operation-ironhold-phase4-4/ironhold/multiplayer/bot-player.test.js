@@ -16,7 +16,7 @@ function yard(walls=[]){
 }
 const seeded=n=>()=>{n=(n+0x6d2b79f5)|0;let t=Math.imul(n^(n>>>15),1|n);t=(t+Math.imul(t^(t>>>7),61|t))^t;return ((t^(t>>>14))>>>0)/4294967296;};
 /** A match against the bot. The player stands where put, unless `keys` moves them. */
-function practice({world=yard(),skill='regular',seed=5,me={x:0,z:12},bot={x:0,z:0}}={}){
+function practice({world=yard(),skill='regular',seed=5,me={x:0,z:12},bot={x:0,z:24}}={}){
   const sent=[];let now=0,m;
   const channel=connect({room:'r',world,body,weapons:WEAPONS,skill,random:seeded(seed)});
   m=new HostMatch({mode:'pvp',env:world.env,weapons:WEAPONS,worldRayDistance:world.worldRayDistance,send:(type,d)=>channel.postMessage({type,role:'host',...d})});
@@ -54,7 +54,7 @@ test('it never shoots before it has had time to react',()=>{
   }
 });
 test('it neither shoots through a wall nor at a player who has just appeared',()=>{
-  const p=practice({world:yard([[-29,29,5,6]])});p.run(900);
+  const p=practice({world:yard([[-29,29,17,18]])});p.run(900);
   assert.ok(!p.sent.some(x=>x.type==='shot'));assert.equal(p.core.players.p1.hp,100);
   const q=practice();q.run(300,()=>{q.core.players.p1.shield={until:1e9,yaw:0};return {};});
   assert.ok(!q.sent.some(x=>x.type==='shot'));
@@ -71,10 +71,11 @@ test('paths go round things, and stay out of places nobody can reach',()=>{
   assert.ok(!paths.nodes.some(n=>n.x>-11&&n.x<-7&&n.z>-11&&n.z<-7),'the pen is sealed');
 });
 test('it reloads, and plays whichever gun the match hands it',()=>{
-  const p=practice({me:{x:0,z:200}}),b=p.core.players.p2; // nobody to fight
+  const p=practice({world:yard([[-29,29,17,18]])}),b=p.core.players.p2; // nobody it can reach
   p.m.shots.hostEquip('local-p2',WEAPONS[b.weapon].id,1);b.mag=1;b.inventory[b.weapon].mag=1;p.run(420);
   assert.equal(b.mag,WEAPONS[b.weapon].magSize);
-  const forced=(b.weapon+1)%4;p.run(120,()=>{if(b.weapon!==forced){b.weapon=forced;const s=b.inventory[forced];b.mag=s.mag;}return {};});
+  const forced=(b.weapon+1)%4,accept=p.core.accept.bind(p.core); // as a mode that hands out guns would
+  p.core.accept=(c,id)=>accept(id==='p2'?{...c,weapon:forced}:c,id);p.run(120);
   assert.equal(p.sent.filter(x=>x.type==='input').at(-1).input.weapon,forced);
 });
 test('the match carries on after a long pause, and a new one starts clean',()=>{
