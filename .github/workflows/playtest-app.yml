@@ -78,3 +78,43 @@ jobs:
           cat one.log two.log
           if [ $status != 0 ]; then echo "::error title=Logs::$(cat one.log two.log | tail -c 3000 | sed ':a;N;$!ba;s/\n/%0A/g')"; fi
           exit $status
+  # GitHub's PC has no graphics card, so the browser's drawing process takes nearly every
+  # processor and starves the game page. This run holds that process back to stand in for
+  # a PC with a graphics card. It does not prove that such a PC works, and it does not
+  # replace the check above.
+  windows-drawing-held-back:
+    name: windows, drawing held back (stand-in for a graphics card, not proof)
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: {node-version: 22.24.0}
+      - uses: actions/download-artifact@v8
+        with: {name: ironhold-windows, path: app}
+      - run: npm install --no-save --prefix launcher/tests playwright-core
+      - shell: bash
+        run: |
+          ./app/Ironhold.exe --no-browser > one.log 2>&1 &
+          for i in $(seq 60); do grep -q 'http://' one.log && break; sleep 1; done
+          ./app/Ironhold.exe --no-browser > two.log 2>&1 &
+          for i in $(seq 60); do grep -q 'http://' two.log && break; sleep 1; done
+          one=$(grep -o 'http://127[^ ]*' one.log | head -1); two=$(grep -o 'http://127[^ ]*' two.log | head -1)
+          cat > hold.ps1 <<'P'
+          (Get-Process -Id $PID).PriorityClass='High'
+          while($true){Get-CimInstance Win32_Process -Filter "Name='msedge.exe' AND CommandLine LIKE '%--type=gpu-process%'"|ForEach-Object{
+            $p=Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue
+            if($p -and $p.PriorityClass -ne 'BelowNormal'){try{$p.PriorityClass='BelowNormal';"held back $($p.Id)"}catch{"could not hold back: $_"}}};Start-Sleep 1}
+          P
+          powershell -File hold.ps1 > hold.log 2>&1 & hold=$!
+          status=0
+          for mode in pvp coop; do
+            result=$(node launcher/tests/two-player.cjs "$one" "$two" "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" $mode) || status=1
+            echo "::notice title=Windows match, drawing held back::$result"
+          done
+          kill $hold || true
+          cat hold.log one.log two.log
+          # Without this the run would only repeat the check above.
+          grep -q 'held back' hold.log || { echo "::error::The drawing process was never held back"; status=1; }
+          exit $status
