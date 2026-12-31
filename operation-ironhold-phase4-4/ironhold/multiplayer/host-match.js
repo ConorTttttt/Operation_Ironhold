@@ -7,10 +7,10 @@
   const api=factory(dep('IronholdDuo','./duo-core.js'),dep('IronholdHits','./hit-authority.js'),
     dep('IronholdAccuracy','./weapon-accuracy.js'),dep('IronholdNetSnapshot','./net-snapshot.js'),
     dep('IronholdRepeat','./shot-repeat.js'),dep('IronholdLink','./link-health.js'),
-    dep('IronholdRemoteShots','./remote-shots.js'));
+    dep('IronholdRemoteShots','./remote-shots.js'),dep('IronholdArsenal','./arsenal.js'));
   if(typeof module==='object'&&module.exports)module.exports=api;
   if(typeof window!=='undefined')window.IronholdHostMatch=api;
-})(typeof globalThis!=='undefined'?globalThis:this,function(Duo,Hits,Accuracy,NetSnapshot,Repeat,Link,RemoteShots){
+})(typeof globalThis!=='undefined'?globalThis:this,function(Duo,Hits,Accuracy,NetSnapshot,Repeat,Link,RemoteShots,Arsenal){
   'use strict';
   const LAG=Hits?.LAG_COMPENSATION;
   function playerActor(id,p,team){const height=p.crouch?1.08:1.72;
@@ -77,8 +77,8 @@
       // prompt any already-started client to advertise readiness again
       if(announce)for(const id of this.clients)this.send('ack',this.ackFor(id),id);
     }
-    /** guns: the four the host player chose, by number; see arsenal.js. */
-    setReady(guns){if(guns)this.core.setGuns('p1',guns);this.core.setReady('p1');}
+    /** guns: the four the host player chose, by number; kit is what is fitted to them. See arsenal.js. */
+    setReady(guns,kit){if(guns)this.core.setGuns('p1',guns,kit);this.core.setReady('p1');}
     queuedBy(id){return this.shotQueue.reduce((n,s)=>n+(s.id===id),0);}
     /** view: the tick the host player's screen was showing, if it runs behind. */
     fire({seq,aim,weapon,view}){
@@ -95,7 +95,7 @@
       if(!peer)return;
       if(m.type==='hello'||m.type==='ready'){
         peer.connected=true;peer.lastReceived=now;
-        if(m.guns)core.setGuns(from,m.guns);
+        if(m.guns)core.setGuns(from,m.guns,m.kit);
         const ack=this.ackFor(from);
         if(m.type==='ready'&&m.matchId===this.matchId&&m.revision===1){
           core.setReady(from);ack.readyRevision=m.revision;
@@ -176,8 +176,11 @@
     }
     /** Tell the shot rules about a new gun, a refill or a new life. */
     matchGun(id){
-      const peer=this.shots.peers.get('local-'+id),p=this.core.players[id],weapon=Duo.gunOf(p).id;
-      if(peer.weaponId!==weapon||(!p.reloadUntil&&p.mag>peer.mag))this.shots.hostEquip('local-'+id,weapon,p.mag);
+      const peer=this.shots.peers.get('local-'+id),p=this.core.players[id],weapon=Duo.gunOf(p).id,fit=Arsenal.fitInHand(p);
+      if(peer.weaponId!==weapon||(peer.fit||0)!==fit||(!p.reloadUntil&&p.mag>peer.mag)){
+        const n=Arsenal.inHand(p);
+        this.shots.hostEquip('local-'+id,weapon,p.mag,fit?Arsenal.changes(n,fit,this.weapons[n]):null);peer.fit=fit;
+      }
     }
     resolveShots(){
       // Consume bounded, authenticated-intent *test* queue. In real MoQ the peer id

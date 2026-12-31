@@ -59,7 +59,7 @@ self.onmessage=({data:m})=>{
   if(m.type==='start')start(m);
   else if(m.type==='input')match.hostInput(m.input);
   else if(m.type==='shot')match.fire(m);
-  else if(m.type==='ready')match.setReady(m.guns);
+  else if(m.type==='ready')match.setReady(m.guns,m.kit);
   else if(m.type==='pause'){ // only when playing alone
     clearTimeout(timer);paused=m.paused;
     if(!paused){channel.nudge();tickAt=servedAt=now();loop();}

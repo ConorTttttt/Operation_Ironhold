@@ -251,14 +251,15 @@
       if (!idOK(peerId)||!idOK(playerId)||!this.weaponDefs.has(weaponId)||this.peers.has(peerId)||
           [...this.peers.values()].some(v=>v.playerId===playerId)) throw Error('invalid admission');
       const w=this.weaponDefs.get(weaponId);
-      this.peers.set(peerId,{playerId,weaponId,mag:w.magSize,lastSeq:-1,nextFireTick:0});
+      this.peers.set(peerId,{playerId,weaponId,def:w,mag:w.magSize,lastSeq:-1,nextFireTick:0});
     }
     revoke(peerId){this.peers.delete(peerId);}
-    /** Weapon selection and refill MUST be validated by authoritative game rules. */
-    hostEquip(peerId,weaponId,mag){
-      const p=this.peers.get(peerId),w=this.weaponDefs.get(weaponId);
+    /** Weapon selection and refill MUST be validated by authoritative game rules.
+     *  changed: the numbers that attachments change on it. */
+    hostEquip(peerId,weaponId,mag,changed=null){
+      const p=this.peers.get(peerId),known=this.weaponDefs.get(weaponId),w=known&&changed?{...known,...changed}:known;
       if (!p || !w || !Number.isInteger(mag) || mag<0 || mag>w.magSize) throw Error('invalid equip');
-      p.weaponId=weaponId;p.mag=mag;p.nextFireTick=0;
+      p.weaponId=weaponId;p.def=w;p.mag=mag;p.nextFireTick=0;
     }
     receive(peerId,intent,{nowTick,smoothedRttMs=0,interpolationMs=0,spreadRadians=null}={}) {
       // spreadRadians is host-computed (scope, stance, bloom), never a client claim.
@@ -284,7 +285,7 @@
       try {tick=rewindTick(nowTick,smoothedRttMs,interpolationMs,
         {tickRate:this.tickRate,maxRewindTicks:this.maxRewindTicks});}
       catch (_) {return {status:'invalid-timing'};}
-      const w=this.weaponDefs.get(p.weaponId);
+      const w=p.def;
       if (!this.history.get(tick)) return {status:'no-history'};
       p.mag--;
       // Preserve fractional shot scheduling (760 RPM at 60 Hz = 4.73684 ticks),
