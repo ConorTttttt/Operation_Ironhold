@@ -82,3 +82,10 @@ test('game sends real camera aim and applies host spread and crouch pose',()=>{
   assert.match(html,/ads:active&&/);
   assert.match(html,/poseCrouch\(p\.crouch\)/);
 });
+test('the sniper is wild unscoped, exact scoped, and never past the spread the host accepts',()=>{
+  const fs=require('node:fs'),path=require('node:path'),{AccuracyTracker:T}=require('./weapon-accuracy.js');
+  const W=new Function('return '+fs.readFileSync(path.join(__dirname,'../index.html'),'utf8').match(/const WEAPONS = (\[[\s\S]*?\n\]);/)[1].replace(/build:\w+/g,'build:null'))();
+  const a=new T(W),p={weapon:3,vx:0,vz:0,grounded:true,crouch:false};
+  assert.ok(a.spread(p)>=.1);a.aim=1;assert.ok(a.spread(p)<.0005);a.aim=0;
+  for(let i=0;i<9;i++)a.fired(p);assert.ok(a.spread({...p,vx:7.9,grounded:false})<.5);
+});

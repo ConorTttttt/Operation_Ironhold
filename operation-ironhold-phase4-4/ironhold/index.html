@@ -4693,12 +4693,13 @@ const WEAPONS = [
   { id:'sniper', name:'SR-7 LONGBOW', sound:'sniper',
     magSize:5, reserve:25, maxReserve:25, damage:150, headMult:2.0, lowerMult:0.62,
     rpm:999, auto:false, semiToggle:false, pellets:1, boltTime:1.5,
-    spreadBase:0.030, spreadMax:0.070, spreadShot:0.010, spreadRecover:0.10,
-    moveSpread:0.022, airSpread:0.045, crouchMult:0.55,
+    /* wild from the hip, so it can't replace the shotgun; adsSpread keeps the scope exact */
+    spreadBase:0.120, spreadMax:0.160, spreadShot:0.040, spreadRecover:0.40,
+    moveSpread:0.088, airSpread:0.180, crouchMult:0.55,
     recoilKick:0.175, recoilRot:0.20, camPitch:0.055, camYaw:0.010, fovKick:2.2,
     reloadTime:3.10, drawTime:0.85, shakeAmt:0.80, range:220,
     falloffStart:220, falloffRange:1, falloffMin:1.0,
-    adsFov:15, adsSpread:0.012, adsTime:0.20, scope:true, noise:60,
+    adsFov:15, adsSpread:0.003, adsTime:0.20, scope:true, noise:60,
     shellBig:true, build:buildSniper }
 ];
 
