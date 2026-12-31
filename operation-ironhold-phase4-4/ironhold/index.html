@@ -7023,7 +7023,7 @@ const controller = (() => {
       if (dir===P.LEFT) from.stepDown(); else from.stepUp();
       from.dispatchEvent(new Event('input', {bubbles:true})); return;
     }
-    const all = [...el.querySelectorAll('button,a[href],input,[tabindex]')].filter(e => e!==from && !e.disabled && e.getClientRects().length);
+    const all = [...el.querySelectorAll('button,a[href],input,summary,[tabindex]')].filter(e => e!==from && !e.disabled && e.getClientRects().length);
     /* DEPLOY sticks to the bottom of the window, but belongs after the last gun */
     const box = e => { const r = e.getBoundingClientRect(), d = getComputedStyle(e).position==='sticky' ? el.scrollHeight : 0;
       return {left:r.left, right:r.right, top:r.top+d, bottom:r.bottom+d}; };
