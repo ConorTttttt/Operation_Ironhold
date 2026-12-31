@@ -8557,9 +8557,25 @@ function frame(now){
   if(localMP)localMP.recordScript(scriptMs);
 }
 
+/* Hundreds of megabytes of pictures handed over at once can choke a graphics chip
+   that shares the computer's memory, and the whole desktop with it. Send about a
+   million pixels a frame, so that everything else gets its turn in between. */
+async function sendTextures(){
+  const left = new Set();
+  for (const root of [scene, vmScene]) root.traverse(o => {
+    for (const m of [].concat(o.material||[])) for (const k in m) if (m[k] && m[k].isTexture && m[k].image && !m[k].isRenderTargetTexture) left.add(m[k]);
+  });
+  let sent = 0;
+  for (const t of left){
+    renderer.initTexture(t);
+    sent += (t.image.width||0)*(t.image.height||0);
+    if (sent >= 1e6){ sent = 0; renderer.getContext().flush(); await new Promise(requestAnimationFrame); }
+  }
+}
+
 /* Drawing something for the first time makes the browser build its shader and send
    its textures, which can stall a frame mid-fight. Draw one of everything now. */
-Promise.race([Promise.all(modelLoads), new Promise(r => setTimeout(r, 10000))]).then(() => {
+Promise.race([Promise.all(modelLoads), new Promise(r => setTimeout(r, 10000))]).then(sendTextures).then(() => {
 {
   const seen = new Set(), was = [];
   for (const root of [scene, vmScene]) root.traverse(o => {
