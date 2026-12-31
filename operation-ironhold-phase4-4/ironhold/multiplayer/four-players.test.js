@@ -143,3 +143,16 @@ test('damaged or made-up group snapshots are refused',()=>{
   assert.ok(parse(JSON.stringify(wire('hit-confirmed',{seq:1,shooter:'p4',target:'p3',part:'head',killed:true})),'host','r1','pvp'));
   assert.equal(parse(JSON.stringify(wire('hit-confirmed',{seq:1,shooter:'p5',target:'p3',part:'head',killed:true})),'host','r1','pvp'),null);
 });
+test('a side is ahead only when no enemy matches it, and gun game plays on until one is',()=>{
+  const {core}=playing({teams:null});assert.deepEqual(core.leaders(),[]);
+  core.score.p3=2;core.score.p4=2;assert.deepEqual(core.leaders(),[]);core.score.p4=3;assert.deepEqual(core.leaders(),['p4']);
+  const t=playing().core;t.score.p2=2;t.score.p1=1;t.score.p3=1;assert.deepEqual(t.leaders(),[]);t.score.p3=2;assert.deepEqual(t.leaders(),['p1','p3']);
+  const g=new DuoHost({mode:'pvp',rules:'gungame',ids:FOUR,...flat});g.startImmediately();
+  Object.assign(g.score,{p1:3,p2:3});g.matchTicks=1;g.step();assert.equal(g.overtime,true);assert.equal(g.state,'playing');
+  g.score.p2=4;g.step();assert.equal(g.reason,'next-kill');
+});
+test('the host hears of a kill between two joining players',()=>{
+  const news=[],g=playing({teams:null,hooks:{news:n=>news.push(n)}});
+  g.core.players.p3.hp=1;g.core.players.p3.armor=0;shoot(g,'p2','p3',1);assert.equal(news.length,1);
+  assert.equal(news[0].shooter,'p2');assert.equal(news[0].target,'p3');
+});

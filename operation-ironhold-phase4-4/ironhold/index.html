@@ -8220,10 +8220,16 @@ const localMP = (() => {
     reconcile(p,a,hostCore.ackSeq);
     showHost(p);
   }
+  /** One step ahead. A reload it starts is timed by its own clock, but read by the
+   *  host's; without this, all three reload sounds could play at once. */
+  function predict(p){
+    const was=p.reloadUntil;prediction.step();
+    if(p.reloadUntil&&p.reloadUntil!==was)p.reloadUntil+=hostTickOffset;
+  }
   function tickWorkerHost(){
     if(hostCore.state!=='playing')return;
     const input=makeInput(++inputSeq);
-    prediction.accept(input,'p1');prediction.step();
+    prediction.accept(input,'p1');predict(prediction.players.p1);
     localView.tick(prediction.players.p1);syncLocal(prediction.players.p1);
     unackedInputs.push(input);
     if(unackedInputs.length>40)unackedInputs.shift();
@@ -8234,7 +8240,7 @@ const localMP = (() => {
     const input=makeInput(++inputSeq);
     prediction.accept(input,me);
     if(!clientMatchReady)return;
-    prediction.step();
+    predict(prediction.players[me]);
     localView.tick(prediction.players[me]);
     syncLocal(prediction.players[me]);
     if(connected&&matchId){
