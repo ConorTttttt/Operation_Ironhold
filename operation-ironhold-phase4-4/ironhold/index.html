@@ -10125,6 +10125,8 @@ const HIGH = (() => {
     for (const t of on) t.idle = false;
     for (const t of off){ t.idle = true; t.dispose(); }
   };
+  /* a gun's skin is painted on top of its high surface */
+  const beneathSkin = (m, change) => m.userData.paint ? window.IronholdSkins.under(m, THREE, change) : change();
   const dress = (name, m) => {
     if (plain.has(m) || mine.get(m)?.failed) return;
     const h = known[name], r = relief.find(r => r[0]===m), all = {...h.tex, ...mine.get(m)?.tex}, look = h.look(m, all);
@@ -10182,8 +10184,8 @@ const HIGH = (() => {
       await Promise.all(names.filter(n => known[n]).flatMap(n => materials[n]().map(m => fetchOwn(n, m))));
       if (wanted !== names) return;                       // changed again meanwhile
       const keep = new Set(names.filter(n => known[n]).flatMap(n => materials[n]()));
-      for (const m of [...plain.keys()]) if (!keep.has(m)) undress(m);
-      for (const n of names) if (known[n]) materials[n]().forEach(m => dress(n, m));
+      for (const m of [...plain.keys()]) if (!keep.has(m)) beneathSkin(m, () => undress(m));
+      for (const n of names) if (known[n]) materials[n]().forEach(m => { if (!plain.has(m)) beneathSkin(m, () => dress(n, m)); });
     },
     /** A gun has been loaded, or this one's material thrown away. */
     guns(gone){
