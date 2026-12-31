@@ -15,10 +15,7 @@
   const LAG=Hits?.LAG_COMPENSATION;
   function playerActor(id,p,team){const height=p.crouch?1.08:1.72;
     return {id,kind:'player',team,alive:p.alive,lifeId:p.lifeId,
-      eye:{x:p.x,y:p.y+height*.92,z:p.z},hitboxes:p.alive?[
-        {part:'head',center:{x:p.x,y:p.y+height-.13,z:p.z},half:{x:.19,y:.17,z:.20}},
-        {part:'body',center:{x:p.x,y:p.y+height*.63,z:p.z},half:{x:.30,y:.33,z:.23}},
-        {part:'legs',center:{x:p.x,y:p.y+.42,z:p.z},half:{x:.24,y:.43,z:.22}}]:[]};
+      eye:{x:p.x,y:p.y+height*.92,z:p.z},hitboxes:p.alive?Hits.bodyBoxes(p):[]};
   }
   /* hooks, all optional:
    *   stepWorld()               advance the enemies, once per tick
@@ -69,7 +66,7 @@
       this.history=new Hits.HitHistory({maxHistoryTicks:LAG.maxHistoryTicks});
       this.shots=new Hits.ShotAuthority({history:this.history,mode:this.mode,tickRate:60,maxRewindTicks:LAG.maxRewindTicks,
         weapons:this.weapons.map(w=>({id:w.id,rpm:w.rpm,range:w.range,damage:w.damage,
-          headMult:w.headMult,pellets:w.pellets,magSize:w.magSize,spreadRadians:w.spreadBase,
+          headMult:w.headMult,lowerMult:w.lowerMult,pellets:w.pellets,magSize:w.magSize,spreadRadians:w.spreadBase,
           falloffStart:w.falloffStart,falloffRange:w.falloffRange,falloffMin:w.falloffMin})),
         worldRayDistance:this.worldRayDistance});
       this.accuracy={};
@@ -177,12 +174,16 @@
     resolveShots(){
       // Consume bounded, authenticated-intent *test* queue. In real MoQ the peer id
       // MUST come from a cryptographically admitted transport session.
-      const {core,mode,hooks}=this;
+      const {core,mode,hooks,shots}=this;
       for(const req of this.shotQueue.splice(0,8*this.ids.length)){
         const id=req.id,p=core.players[id],waited=core.tick-req.receivedTick;
         // Movement sent before the shot may still be queued. Play it first, so the
         // shot leaves from where the shooter stood, and rewind by the extra wait.
         if(req.afterSeq>core.lastConsumedSeq[id]&&waited<9){this.shotQueue.push(req);continue;}
+        // Frames and packets bunch shots up by a tick or two. Hold one that is early
+        // rather than lose it; the gun still can't fire faster than its rate.
+        if(shots.peers.get('local-'+id).nextFireTick>core.tick&&waited<9&&p?.alive&&req.lifeId===p.lifeId&&
+          !p.reloadUntil&&req.weapon===this.weapons[p.weapon].id){this.shotQueue.push(req);continue;}
         if(id==='p1')this.localShotSeq=req.seq;
         if(!p?.alive||core.state!=='playing')continue;
         // Never carry a queued shot over a respawn or an excessive authority delay.

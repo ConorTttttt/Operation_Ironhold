@@ -38,10 +38,42 @@
   function boxCopy(b){
     if (!b || !vecOK(b.center) || !vecOK(b.half) ||
         ![b.half.x,b.half.y,b.half.z].every(n=>n>0&&n<=100) ||
-        typeof b.part !== 'string' || !['head','body','legs','cover'].includes(b.part) ||
+        typeof b.part !== 'string' || !['head','chest','belly','arms','legs','body','cover'].includes(b.part) ||
         (b.rotation != null && !qOK(b.rotation))) throw Error('invalid hitbox');
     return Object.freeze({part:b.part, center:Object.freeze(V(b.center)), half:Object.freeze(V(b.half)),
       rotation:Object.freeze(b.rotation ? {...b.rotation} : {x:0,y:0,z:0,w:1})});
+  }
+  /* Where a soldier can be hit, measured from the drawn model (assets/characters/
+   * soldier.js) holding a gun. Metres from the feet: right, up and forward, each
+   * from..to, before turning with the soldier. The neck counts as head. */
+  const BODY=Object.freeze({
+    stand:[['head',-.13,.13,1.42,1.76,-.14,.14],['chest',-.21,.21,1.15,1.42,-.30,.15],['belly',-.21,.21,.85,1.15,-.22,.14],
+      ['legs',-.22,.22,0,.85,-.22,.24],['arms',.14,.29,1.07,1.44,-.15,.15],['arms',-.29,-.12,1.15,1.44,-.02,.32],['arms',-.14,.24,1.17,1.43,.15,.56]],
+    crouch:[['head',-.13,.13,.72,1.06,-.14,.14],['chest',-.22,.22,.45,.72,-.48,.02],['belly',-.24,.24,.30,.45,-.56,-.10],
+      ['legs',-.42,.22,0,.42,-.54,.24],['arms',.13,.29,.38,.75,-.25,.02],['arms',-.29,-.12,.47,.74,-.12,.22],['arms',-.14,.24,.47,.71,.02,.50]]
+  });
+  /** Hitboxes, in the soldier's own space: -z is forward, as for the models. */
+  const bodyShape=crouch=>BODY[crouch?'crouch':'stand'].map(([part,x0,x1,y0,y1,f0,f1])=>({part,
+    center:{x:(x0+x1)/2,y:(y0+y1)/2,z:-(f0+f1)/2},half:{x:(x1-x0)/2,y:(y1-y0)/2,z:(f1-f0)/2}}));
+  const SHAPES={stand:bodyShape(false),crouch:bodyShape(true)};
+  /** A player's hitboxes in the world, turned the way they face. */
+  function bodyBoxes(p){
+    const yaw=p.yaw||0,s=Math.sin(yaw),c=Math.cos(yaw),rotation={x:0,y:Math.sin(yaw/2),z:0,w:Math.cos(yaw/2)};
+    return SHAPES[p.crouch?'crouch':'stand'].map(b=>({part:b.part,half:b.half,rotation,
+      center:{x:p.x+b.center.x*c+b.center.z*s,y:p.y+b.center.y,z:p.z-b.center.x*s+b.center.z*c}}));
+  }
+  /** Which contact with one soldier counts: the nearest, but arms held in front of
+   *  the head or body don't shield it. */
+  function pickContact(contacts){
+    let best=null;
+    for(const c of contacts)if(!best||(best.part==='arms')!==(c.part==='arms')?!best||best.part==='arms':c.distance<best.distance)best=c;
+    return best;
+  }
+  /** Damage by place. A gun with lowerMult uses it for everything but head and chest. */
+  function partScale(w,part){
+    if(part==='head')return w.headMult;
+    if(w.lowerMult!==undefined&&(part==='belly'||part==='arms'||part==='legs'))return w.lowerMult;
+    return part==='legs'?.78:1;
   }
   function actorCopy(a){
     if (!a || !idOK(a.id) || !['player','ai'].includes(a.kind) || !idOK(a.team) ||
@@ -159,16 +191,13 @@
     if (!shooter) return Object.freeze({status:'invalid-shooter',targetId:null});
     const nowById=new Map(current.actors.map(a=>[a.id,a]));
     const origin=shooter.eye;
-    let best=range+1e-8, selected=null;
+    const reached=[]; // each soldier the ray meets, with every box it crosses
     for (const a of past.actors) {
       if (a.id===shooterId || !a.alive || !nowById.get(a.id)?.alive ||
           a.lifeId !== nowById.get(a.id)?.lifeId ||
           (mode==='pvp' && a.kind!=='player') || (mode==='coop' && a.kind==='ai' && a.team===shooter.team)) continue;
-      for (const b of a.hitboxes){
-        const distance=rayBox(origin,d,b,range);
-        if (distance<best) {best=distance;selected={targetId:a.id,part:b.part,kind:a.kind,
-          friendly:a.team===shooter.team,distance};}
-      }
+      const contacts=a.hitboxes.map(b=>({part:b.part,distance:rayBox(origin,d,b,range)})).filter(c=>c.distance<=range);
+      if (contacts.length) reached.push({a,contacts});
     }
     let block=rayObstacles(origin,d,staticCover,range);
     block=Math.min(block,rayObstacles(origin,d,past.dynamicCover,range));
@@ -181,9 +210,15 @@
         throw Error('untrusted obstruction distance');
       block=Math.min(block,measured);
     }
-    if (block<=best && block<=range) return Object.freeze({status:'blocked',targetId:null,distance:block,
+    // Only what is in front of cover counts, so an arm past a corner can still be hit.
+    let first=Infinity, selected=null;
+    for (const {a,contacts} of reached){
+      const open=contacts.filter(c=>c.distance<block), near=Math.min(...open.map(c=>c.distance));
+      if (near<first) {first=near;selected={targetId:a.id,...pickContact(open),kind:a.kind,friendly:a.team===shooter.team};}
+    }
+    if (!selected && block<=range) return Object.freeze({status:'blocked',targetId:null,distance:block,
       end:addScaled(origin,d,block),rewindTick:targetTick});
-    if (!selected || selected.distance>range) return Object.freeze({status:'miss',targetId:null,
+    if (!selected) return Object.freeze({status:'miss',targetId:null,
       end:addScaled(origin,d,range),rewindTick:targetTick});
     return Object.freeze({...selected,status:selected.friendly?'friendly-blocked':'hit',
       end:addScaled(origin,d,selected.distance),rewindTick:targetTick});
@@ -204,6 +239,7 @@
             w.headMult<1 || w.headMult>10 || !Number.isInteger(w.pellets) || w.pellets<1 || w.pellets>32 ||
             !Number.isInteger(w.magSize) || w.magSize<1 || w.magSize>500 ||
             !finite(w.spreadRadians) || w.spreadRadians<0 || w.spreadRadians>0.5 ||
+            (w.lowerMult!==undefined && (!finite(w.lowerMult) || w.lowerMult<0 || w.lowerMult>1)) ||
             (w.falloffStart!==undefined && (!finite(w.falloffStart) || w.falloffStart<0 || w.falloffStart>1000 ||
               !finite(w.falloffRange) || w.falloffRange<=0 || w.falloffRange>1000 ||
               !finite(w.falloffMin) || w.falloffMin<0 || w.falloffMin>1))) throw Error('invalid weapon spec');
@@ -264,7 +300,7 @@
         const r=resolveRay({history:this.history,nowTick,targetTick:tick,shooterId:p.playerId,
           dir:direction,range:w.range,mode:this.mode,staticCover:this.staticCover,
           worldRayDistance:this.worldRayDistance});
-        const scale=r.part==='head'?w.headMult:r.part==='legs'?0.78:1;
+        const scale=partScale(w,r.part);
         const falloff=w.falloffStart===undefined?1:Math.max(w.falloffMin??0.2,
           Math.min(1,1-Math.max(0,r.distance-w.falloffStart)/w.falloffRange));
         shots.push({...r,damage:r.status==='hit'?w.damage*scale*falloff:0});
@@ -275,5 +311,5 @@
         seq:intent.seq,nowTick,rewindTick:tick,remainingMag:p.mag,pellets:shots};
     }
   }
-  return Object.freeze({HitHistory,ShotAuthority,resolveRay,rayBox,rewindTick,shownDelayMs,pelletDirections,LAG_COMPENSATION});
+  return Object.freeze({bodyShape,bodyBoxes,pickContact,partScale,HitHistory,ShotAuthority,resolveRay,rayBox,rewindTick,shownDelayMs,pelletDirections,LAG_COMPENSATION});
 });
