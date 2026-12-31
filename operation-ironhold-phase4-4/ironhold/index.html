@@ -1262,8 +1262,63 @@ const MAXANISO = renderer.capabilities.getMaxAnisotropy();
    shaders are built along with everything else, but never more than ten seconds.
    If one can't be loaded the game carries on with what it would have replaced. */
 const modelLoads = [];
+/* Pictures come twice: as they were made, and packed the way graphics cards read them,
+   in a quarter of the memory (tools/art/pack-textures.py). Cards or browsers that can't
+   read the packed ones get the others, and so does anything whose packed file is missing.
+   So does a PC that draws without a graphics card: Firefox on Linux then unpacks them again
+   for every pixel, sixteen times slower. ?packed=1 uses them there anyway, for testing. */
+const PACKED = (() => {
+  const gl = renderer.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info');
+  const card = String(gl.getParameter(gl.RENDERER)) + (info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : '');
+  if (/llvmpipe|softpipe|Basic Render/i.test(card) && !/[?&]packed=1\b/.test(location.search)) return null;
+  const bc5 = isGL2 && gl.getExtension('EXT_texture_compression_rgtc');
+  canvas.addEventListener('webglcontextrestored', () => gl.getExtension('EXT_texture_compression_rgtc'));
+  if (!bc5 || !renderer.extensions.get('EXT_texture_compression_bptc')) return null;
+  gl.IRONHOLD_BC5 = bc5.COMPRESSED_RED_GREEN_RGTC2_EXT;      // three.js looks its formats up by name
+  /** The packed pictures beside a file, or null. */
+  const load = async path => {
+    try {
+      const got = await fetch(path.replace(/\.\w+$/, '.bcn'));
+      if (!got.ok) return null;
+      const data = await got.arrayBuffer(), start = 8 + new DataView(data).getUint32(4, true);
+      if (new TextDecoder().decode(new Uint8Array(data, 0, 4)) !== 'BCN\n') return null;
+      let at = start;
+      return JSON.parse(new TextDecoder().decode(new Uint8Array(data, 8, start-8))).images.map(([w, h, levels, format]) => {
+        const mipmaps = [];
+        for (let i=0; i<levels; i++){
+          const width = Math.max(1, w>>i), height = Math.max(1, h>>i), size = Math.ceil(width/4)*Math.ceil(height/4)*16;
+          mipmaps.push({width, height, data:new Uint8Array(data, at, size)}); at += size;
+        }
+        return {width:w, height:h, mipmaps, format};
+      });
+    } catch(_){ return null; }
+  };
+  /** Makes a texture show a packed picture instead of what it had. */
+  const put = (t, {width, height, mipmaps, format}) => {
+    t.isCompressedTexture = true; t.image = {width, height}; t.mipmaps = mipmaps;
+    t.format = THREE.RGBA_BPTC_Format; t.internalFormat = format==='bc5' ? 'IRONHOLD_BC5' : null;
+    t.flipY = t.generateMipmaps = false; t.needsUpdate = true;
+    return t;
+  };
+  return {load, put};
+})();
+/* BC5 holds a direction's x and y. No real one points straight back, so that means z is missing. */
+THREE.ShaderChunk.normal_fragment_maps = THREE.ShaderChunk.normal_fragment_maps.replace(
+  'mapN.xy *= normalScale;', 'if ( mapN.z < - 0.99 ) mapN.z = sqrt( max( 0.0, 1.0 - dot( mapN.xy, mapN.xy ) ) );\n\tmapN.xy *= normalScale;');
 function loadModel(path, use){
-  modelLoads.push(new Promise((ok, no) => new THREE.GLTFLoader().load(path, ok, undefined, no))
+  const loader = new THREE.GLTFLoader(), packed = PACKED && PACKED.load(path);
+  if (packed) loader.register(parser => ({ name:'IRONHOLD_packed', loadTexture(i){
+    const {source, sampler, name} = parser.json.textures[i], {wrapS, wrapT} = (parser.json.samplers||[])[sampler] || {};
+    const wrap = w => w===33071 ? THREE.ClampToEdgeWrapping : w===33648 ? THREE.MirroredRepeatWrapping : THREE.RepeatWrapping;
+    return packed.then(images => {
+      if (!images || !images[source]) return parser.loadTextureImage(i, parser.json.images[source], parser.textureLoader);
+      const t = PACKED.put(new THREE.Texture(), images[source]);
+      t.name = name || ''; t.wrapS = wrap(wrapS); t.wrapT = wrap(wrapT);
+      parser.associations.set(t, {type:'textures', index:i});
+      return t;
+    });
+  }}));
+  modelLoads.push(new Promise((ok, no) => loader.load(path, ok, undefined, no))
     .then(use).catch(e => console.warn('Model not used: '+path, e)));
 }
 
@@ -1836,8 +1891,10 @@ function makeFlashTex(){
 /* The painted textures above are what you see if the pictures can't be loaded,
    for instance when this file is opened on its own. */
 function loadPicture(tex, name){
-  modelLoads.push(new Promise((ok, no) => new THREE.ImageLoader().load('assets/textures/'+name+'.jpg', ok, undefined, no))
-    .then(img => { tex.image = img; tex.needsUpdate = true; })
+  const path = 'assets/textures/'+name+'.jpg';
+  modelLoads.push(Promise.resolve(PACKED && PACKED.load(path)).then(packed => packed ? PACKED.put(tex, packed[0]) :
+    new Promise((ok, no) => new THREE.ImageLoader().load(path, ok, undefined, no))
+      .then(img => { tex.image = img; tex.needsUpdate = true; }))
     .catch(() => console.warn('Picture not used: '+name)));
   return tex;
 }
@@ -2806,7 +2863,13 @@ const CONTAINER_COLORS = [0xa85748, 0x707f56, 0x53718c];     // red, green, blue
       ax.globalCompositeOperation='source-over';
       ax.restore();
     }
-    const atlas = new THREE.CanvasTexture(ac);
+    /* the lettering is all one grey, so brightness and opacity say it all in half the memory */
+    const px = ax.getImageData(0,0,AW,AH).data, la = new Uint8Array(AW*AH*2);
+    for (let y=0, to=0; y<AH; y++) for (let i=(AH-1-y)*AW*4, end=i+AW*4; i<end; i+=4){ la[to++] = px[i+1]; la[to++] = px[i+3]; }
+    ac.width = ac.height = 0;
+    const atlas = new THREE.DataTexture(la, AW, AH, THREE.LuminanceAlphaFormat);
+    atlas.magFilter = THREE.LinearFilter; atlas.minFilter = THREE.LinearMipmapLinearFilter;
+    atlas.generateMipmaps = atlas.needsUpdate = true;
     atlas.anisotropy = MAXANISO; atlas.encoding = THREE.sRGBEncoding;
 
     /* real owner-code blocks are ~2.4m wide with 0.3m glyphs, sat high and
@@ -3813,6 +3876,7 @@ const VISUAL_PROFILES = Object.freeze({
     shafts:0.92, dust:true, relief:true, shadowSize:2048}
 });
 let visualMode='hybrid';
+let shadowPart=[1,1];               // how much of a full shadow map the yard needs; see fitShadowMap
 function setVisualProfile(mode, persist=true){
   if (!Object.prototype.hasOwnProperty.call(VISUAL_PROFILES,mode)) mode='hybrid';
   visualMode=mode;
@@ -3828,8 +3892,9 @@ function setVisualProfile(mode, persist=true){
     const next=p.relief?map:null;
     if (m.normalMap!==next){m.normalMap=next; m.needsUpdate=true;}
   }
-  if (sun.shadow.mapSize.x!==p.shadowSize){
-    sun.shadow.mapSize.set(p.shadowSize,p.shadowSize);
+  const [sw,sh]=shadowPart.map(f=>f*p.shadowSize);
+  if (sun.shadow.mapSize.x!==sw || sun.shadow.mapSize.y!==sh){
+    sun.shadow.mapSize.set(sw,sh);
     if (sun.shadow.map){sun.shadow.map.dispose(); sun.shadow.map=null;}
     renderer.shadowMap.needsUpdate=true;
   }
@@ -8537,6 +8602,7 @@ const localMP = (() => {
       `Remote buffer: ${remoteTimeline.length} frames\n`+
       (isClient?`Others drawn: ${round(remoteTimeline.delay)} ms behind\n`:'')+
       `Draw calls: ${renderer.info.render.calls}\n`+
+      `Pictures: ${PACKED?'PACKED':'PLAIN'}\n`+
       `Dropped clock: ${droppedClock().toFixed(2)} s\n`+
       (isHost?`Match runs in: ${inWorker?'BACKGROUND':'DRAWING LOOP'}\n`:'')+
       `RTT: ${rtt?round(rtt)+' ms':'not measured'}`;
@@ -9151,6 +9217,28 @@ let mapAccum = 0, hudAccum = 0;
   });
 }
 
+/* The sun's shadow map covered 104 m each way, and more than half of it never held a
+   shadow. This cuts it down to the yard, in whole steps of its grid, so that what is
+   left is exactly as sharp and lands on exactly the same points. */
+function fitShadowMap(still){
+  const cam = sun.shadow.camera, STEPS = 128, v = new THREE.Vector3(), all = new THREE.Box2(), p2 = new THREE.Vector2();
+  sun.updateMatrixWorld(); sun.target.updateMatrixWorld();
+  cam.position.setFromMatrixPosition(sun.matrixWorld);
+  cam.lookAt(v.setFromMatrixPosition(sun.target.matrixWorld)); cam.updateMatrixWorld();
+  const add = () => { v.applyMatrix4(cam.matrixWorldInverse); all.expandByPoint(p2.set(v.x, v.y)); };
+  for (const {geometry:{attributes:{position}}} of still) for (let i=0; i<position.count; i++){ v.fromBufferAttribute(position, i); add(); }
+  /* and anywhere a soldier can stand or jump to */
+  for (const x of [-HALF-1, HALF+1]) for (const y of [0, 11]) for (const z of [-HALF-1, HALF+1]){ v.set(x,y,z); add(); }
+  const fit = (from, to, min, max) => {
+    const step = (to-from)/STEPS, a = Math.max(0, Math.floor((min-.5-from)/step)), b = Math.min(STEPS, Math.ceil((max+.5-from)/step));
+    return [from+a*step, from+b*step, (b-a)/STEPS];
+  };
+  const [l, r, wide] = fit(cam.left, cam.right, all.min.x, all.max.x), [b, t, high] = fit(cam.bottom, cam.top, all.min.y, all.max.y);
+  Object.assign(cam, {left:l, right:r, bottom:b, top:t}); cam.updateProjectionMatrix();
+  shadowPart = [wide, high];
+  setVisualProfile(visualMode, false);
+}
+
 /* Only soldiers and dropped things move through the sun, yet the whole yard used to be
    drawn into the shadow map again for every frame. Now the yard's own shadows are drawn
    once and kept. Each frame puts them back where something that moves was drawn last
@@ -9164,20 +9252,20 @@ function keepStillShadows(still){
   const fb = rt => renderer.properties.get(rt).__webglFramebuffer;
 
   function note(o, geo){
-    const size = sun.shadow.mapSize.x, perM = size/(cam.right-cam.left);
+    const {x:w, y:h} = sun.shadow.mapSize, perM = w/(cam.right-cam.left);
     let x0=Infinity, y0=Infinity, x1=-Infinity, y1=-Infinity;
     const add = (p, r) => {
-      p.applyMatrix4(m); const x = (p.x*.5+.5)*size, y = (p.y*.5+.5)*size; r = r*perM+2;
+      p.applyMatrix4(m); const x = (p.x*.5+.5)*w, y = (p.y*.5+.5)*h; r = r*perM+2;
       x0=Math.min(x0,x-r); x1=Math.max(x1,x+r); y0=Math.min(y0,y-r); y1=Math.max(y1,y+r);
     };
     m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
     if (o.isSkinnedMesh) for (const b of o.skeleton.bones) add(v.setFromMatrixPosition(b.matrixWorld), room);
-    else if (o.isInstancedMesh){ next.push([0,0,size,size]); return; }
+    else if (o.isInstancedMesh){ next.push([0,0,w,h]); return; }
     else {
       if (!geo.boundingSphere) geo.computeBoundingSphere();
       ball.copy(geo.boundingSphere).applyMatrix4(o.matrixWorld); add(ball.center, ball.radius);
     }
-    x0=Math.max(0,Math.floor(x0)); y0=Math.max(0,Math.floor(y0)); x1=Math.min(size,Math.ceil(x1)); y1=Math.min(size,Math.ceil(y1));
+    x0=Math.max(0,Math.floor(x0)); y0=Math.max(0,Math.floor(y0)); x1=Math.min(w,Math.ceil(x1)); y1=Math.min(h,Math.ceil(y1));
     if (x1>x0 && y1>y0) next.push([x0,y0,x1,y1]);
   }
   /* run three.js's own shadow pass, with `clear` for its clear and `see` told of each draw */
@@ -9201,17 +9289,17 @@ function keepStillShadows(still){
     if (args[0].length!==1 || args[0][0]!==sun || !renderer.shadowMap.enabled ||
         !(renderer.shadowMap.autoUpdate || renderer.shadowMap.needsUpdate)) return all.apply(this, args);
     if (!map || keptOf!==map){                         // first time, or another shadow size
-      const was = renderer.getRenderTarget(), size = sun.shadow.mapSize.x;
+      const was = renderer.getRenderTarget(), {x:w, y:h} = sun.shadow.mapSize;
       for (const o of still) o.castShadow = true;
       pass(args, null, o => still.includes(o));
       for (const o of still) o.castShadow = false;
       if (kept) kept.dispose();
-      kept = new THREE.WebGLRenderTarget(size, size,
+      kept = new THREE.WebGLRenderTarget(w, h,
         {minFilter:THREE.NearestFilter, magFilter:THREE.NearestFilter, format:THREE.RGBAFormat});
       renderer.setRenderTarget(kept);                  // makes it
       keptOf = sun.shadow.map; spots = [];
       renderer.state.setScissorTest(false);
-      copy(keptOf, kept, [0,0,size,size]);
+      copy(keptOf, kept, [0,0,w,h]);
       renderer.setRenderTarget(was);
       renderer.shadowMap.needsUpdate = true;
     }
@@ -9271,7 +9359,7 @@ function keepStillShadows(still){
     caster.onAfterRender  = () => geo.setDrawRange(0, Infinity);
     scene.add(caster); still.push(caster);
   }
-  keepStillShadows(still);
+  fitShadowMap(still); keepStillShadows(still);
   for (const list of solids.values()){
     if (list.length < 2) continue;
     const merged = new THREE.Mesh(
@@ -9457,6 +9545,15 @@ async function sendTextures(roots = [scene, vmScene]){
 /* Drawing something for the first time makes the browser build its shader and send
    its textures, which can stall a frame mid-fight. Draw one of everything now. */
 Promise.race([Promise.all(modelLoads), new Promise(r => setTimeout(r, 10000))]).then(() => sendTextures()).then(() => {
+/* Ask for every shader before using any. Checking each for errors would wait for it to be
+   built, one after another; without that the browser can build several side by side. */
+{
+  const {debug} = renderer, was = debug.checkShaderErrors;
+  renderer.setRenderTarget(sceneRT);
+  debug.checkShaderErrors = false;
+  renderer.compile(scene, camera); renderer.compile(vmScene, vmCamera);
+  debug.checkShaderErrors = was;
+}
 {
   const seen = new Set(), was = [];
   for (const root of [scene, vmScene]) root.traverse(o => {
