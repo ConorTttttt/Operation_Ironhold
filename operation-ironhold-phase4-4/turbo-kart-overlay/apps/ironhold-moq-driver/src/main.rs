@@ -220,13 +220,19 @@ async fn main() -> Result<()> {
                                 }
                                 let result=json!({"kind":"received","packet":packet,
                                 "session_id":cc.session_id,"peer_verified":true});
-                                if send_json(&outbound,result).is_err() {break;} }
+                                // The game side can stop reading for a while when the PC is busy.
+                                // Skip old positions then, but wait with events, and keep
+                                // the lane either way: a lane that ends never comes back.
+                                let open=if mode==DeliveryMode::Latest {
+                                    !matches!(outbound.try_send(result),Err(mpsc::error::TrySendError::Closed(_)))
+                                } else {outbound.send(result).await.is_ok()};
+                                if !open {break;} }
                             Err(e)=>{ eprintln!("Rejected remote {lane} packet: {e}"); }
                         }
                     }
-                    Ok(None)=>{let _ = send_json(&outbound,json!({"kind":"disconnected"}));break;},
+                    Ok(None)=>{let _ = outbound.send(json!({"kind":"disconnected"})).await;break;},
                     Err(e)=>{eprintln!("Remote {lane} subscription failed: {e}");
-                        let _ = send_json(&outbound,json!({"kind":"disconnected"}));break;}
+                        let _ = outbound.send(json!({"kind":"disconnected"})).await;break;}
                 }
             }
         }));
