@@ -38,6 +38,18 @@ def save(name, x, peak=.94):
 def punch(x, drive):
     x = x / np.abs(x).max(); return np.tanh(x * drive) / np.tanh(drive)
 
+def crack(seed, shot, seconds=.9):
+    """The snap of a bullet faster than sound, which no suppressor hides, and its slap off the containers."""
+    rng, n = np.random.default_rng(seed), int(seconds * SR); t = np.arange(n) / SR
+    snap = filt(rng.standard_normal((n, 2)), 'high', 1700) * (np.exp(-t / .0045) + .16 * np.exp(-t / .028))[:, None]
+    snap /= np.abs(snap).max()
+    real = fade(filt(shot[:n], 'high', 2200), .02, .004); snap[:len(real)] += .9 * real / np.abs(real).max()
+    wave = np.where(t < .0009, 1 - 2 * t / .0009, 0)[:, None]          # the pressure jump itself
+    out = snap + .7 * wave
+    for delay, level, dull in (.052, .26, 6500), (.097, .17, 4800), (.165, .10, 3400):
+        at = int((delay + rng.uniform(-.006, .006)) * SR); out[at:] += level * filt(snap, 'low', dull)[:n - at] * rng.uniform(.6, 1, 2)
+    return out
+
 for i in 1, 2, 3:
     rifle, pistol = load(f'rifle_{i}'), load(f'pistol_{i}')
     shotgun, sniper = load(f'shotgun_{i}'), load(f'sniper_{i}')
@@ -50,10 +62,11 @@ for i in 1, 2, 3:
     # A suppressor takes the crack off and leaves a puff and the working of the action.
     puff = lambda x, lo, hi, tail: fade(filt(filt(x, 'high', lo), 'low', hi, 4), tail, .012)
     save(f'q9_{i}', add((puff(pitched(pistol, 1.1), 110, 2100, .045), 1), (thump(.12, 190, 90, .012, .025), .30), (filt(load('pistol_bolt'), 'high', 900), .10)), .80)
-    save(f'sa8_{i}', punch(add((puff(sniper, 90, 6500, .14), 1), (filt(rifle, 'high', 1500), .30), (thump(.3, 140, 50, .022, .055), .40), (filt(load('rifle_bolt'), 'high', 900), .14)), 2.2))
+    body = punch(add((puff(sniper, 90, 6500, .14), 1), (filt(rifle, 'high', 1500), .30), (thump(.3, 140, 50, .022, .055), .40), (filt(load('rifle_bolt'), 'high', 900), .14)), 2.2)
+    save(f'sa8_{i}', punch(add((body, .62), (crack(i, sniper), 1)), 1.7))
 for i in 1, 2:
     save(f'wr62_far_{i}', pitched(load(f'rifle_far_{i}'), .82))
     save(f'ds12_far_{i}', pitched(load(f'shotgun_far_{i}'), 1.12))
     save(f'h50_far_{i}', add((pitched(load(f'pistol_far_{i}'), .74), 1), (filt(load(f'shotgun_far_{i}'), 'low', 700), .4)))
     save(f'q9_far_{i}', fade(filt(load(f'pistol_far_{i}'), 'low', 900, 4), .07, .02), .7)
-    save(f'sa8_far_{i}', fade(filt(load(f'sniper_far_{i}'), 'low', 2200, 4), .22, .05), .85)
+    save(f'sa8_far_{i}', add((fade(filt(load(f'sniper_far_{i}'), 'low', 2200, 4), .22, .05), .7), (filt(crack(i + 5, load(f'sniper_{i}')), 'low', 7000).mean(1, keepdims=True), 1)), .9)
