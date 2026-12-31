@@ -14,7 +14,7 @@
   'use strict';
   const FROM = [-33,0,-33], CELLS = [177,27,177], STEP = 0.375, GROUND = [792,792], TOP = 1.6, FADE = 1.5, OPEN = 0.62;
   const SIZE = CELLS.map(n => (n-1)*STEP), [X,Y,Z] = CELLS;
-  window.IronholdLight = {on:false, still:[], attach(){}, use:() => Promise.resolve(), fill:() => 1};
+  window.IronholdLight = {on:false, still:[], attach(){}, ready:() => Promise.resolve(), use:() => Promise.resolve(), fill:() => 1};
   if (typeof THREE==='undefined' || !THREE.DataTexture3D) return;
 
   const shared = t => { t.clone = () => t; return t; };       // three.js copies uniforms per material; one picture must do for all
@@ -84,6 +84,8 @@
     /** Whether the yard is lit by it now, and the footprints [x, z] that cast a baked shadow. */
     on:false, still:[],
     attach(where, onChange){ scene = where; changed = onChange; },
+    /** Fetches its file, so that use(true) then takes effect before the next frame. */
+    ready:() => load().catch(() => {}),
     /** Turns it on or off. Its file is fetched the first time; if that fails, the light stays as it was. */
     async use(want){
       wanted = want;

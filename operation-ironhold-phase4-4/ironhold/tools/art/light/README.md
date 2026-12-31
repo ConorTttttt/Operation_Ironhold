@@ -18,4 +18,4 @@ For another grid, change the numbers here and `FROM`, `CELLS`, `STEP` and `GROUN
 - Sun that has bounced counts 2.8 times (`BOUNCE` in bake.c), so that its warmth shows.
 
 To compare with another copy of the game, put its path in BEFORE: `see.cjs LEVEL` measures how much soldiers stand out, `perf.cjs LEVEL`
-the drawing time, `same.cjs LEVEL` whether the picture is the same, `switch.cjs` changes level mid-game. `shot.cjs` takes pictures.
+the drawing time, `same.cjs LEVEL` whether the picture is the same, `switch.cjs` changes level mid-game. `stall.cjs FOLDER NAME` lists the frames that build shaders when the level changes. `shot.cjs` takes pictures.

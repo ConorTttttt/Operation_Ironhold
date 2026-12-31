@@ -4350,7 +4350,17 @@ function updateSunShafts(){
    GRAPHICS CHOICES — see GRAPHICS at the top of the renderer
    ========================================================================= */
 let shadowPart=[1,1];               // how much of a full shadow map the yard needs; see fitShadowMap
-let chooseSurfaces=()=>{};           // see HIGH
+/* Fine grain, the better surfaces (see HIGH) and the baked light each rebuild most shaders, and each rebuild
+   stops the picture for a moment. So they wait for each other's files and go on or off in the same frame. */
+let fineOn=false;
+function grainNow(){
+  for (const m of grained) if (fineOn!==('FINE_GRAIN' in m.defines)){
+    if (fineOn) m.defines.FINE_GRAIN=''; else delete m.defines.FINE_GRAIN;
+    m.needsUpdate=true;
+  }
+}
+function fineNow(on){ fineOn=on; grainNow(); return IronholdLight.use(isGL2 && on); }
+let chooseSurfaces=()=>fineNow(graphics.pictures===2);           // see HIGH
 /** Puts the current choices into effect. Costs nothing where nothing changed. */
 function applyGraphics(){
   dustField.points.visible=!!graphics.extras;
@@ -4359,10 +4369,7 @@ function applyGraphics(){
     const next=graphics.extras?map:null;
     if (m.normalMap!==next){m.normalMap=next; m.needsUpdate=true;}
   }
-  for (const m of grained){
-    const on=graphics.pictures===2;
-    if (on!==('FINE_GRAIN' in m.defines)){ if(on)m.defines.FINE_GRAIN=''; else delete m.defines.FINE_GRAIN; m.needsUpdate=true; }
-  }
+  grainNow();                        // for anything loaded since
   const [sw,sh]=shadowPart.map(f=>f*(1024<<graphics.shadows));
   if (sun.shadow.mapSize.x!==sw || sun.shadow.mapSize.y!==sh){
     sun.shadow.mapSize.set(sw,sh);
@@ -4371,7 +4378,7 @@ function applyGraphics(){
     if (sun.shadow.map){sun.shadow.map.dispose(); sun.shadow.map=null;}
     renderer.shadowMap.needsUpdate=true;
   }
-  chooseSurfaces(); IronholdLight.use(isGL2 && graphics.pictures===2);
+  chooseSurfaces();
 }
 const GRAPHICS_SHOW={
   pictures:['HALF','FULL','FINE'], shadows:['SOFT','MEDIUM','CRISP'], shading:['OFF','ON','FINE'],
@@ -10614,7 +10621,6 @@ function keepStillShadows(still){
     walls.material.shadowSide = on ? THREE.FrontSide : null;
     redrawStillShadows();
   });
-  modelLoads.push(IronholdLight.use(isGL2 && graphics.pictures===2));
   for (const list of solids.values()){
     if (list.length < 2) continue;
     const merged = new THREE.Mesh(
@@ -10786,9 +10792,11 @@ const HIGH = (() => {
   const only = new URLSearchParams(location.search).get('hi');
   let on = false;
   chooseSurfaces = ready => {
-    if (!isGL2 || on===(graphics.pictures===2)) return;
-    on = !on;
-    return HIGH.use(on ? HIGH.NAMES.filter(n => !only || only.split(',').includes(n)) : [], ready);
+    if (on===(graphics.pictures===2)) return;
+    const want = on = !on;
+    if (!isGL2) return fineNow(on);
+    return HIGH.use(on ? HIGH.NAMES.filter(n => !only || only.split(',').includes(n)) : [], Promise.all([ready, on && IronholdLight.ready()]))
+      .then(() => { if (on===want) return fineNow(on); });
   };
   modelLoads.push(chooseSurfaces(Promise.all(modelLoads.slice())));
   dressGuns = m => HIGH.guns(m);
