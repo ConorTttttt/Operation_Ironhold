@@ -14,7 +14,7 @@
 })(typeof globalThis!=='undefined'?globalThis:this,function(){'use strict';
   const STORE='ironhold.keys.v1',SLOTS=2,PAD_STORE='ironhold.pad.v1';
   /* hold: works for as long as it is down, so the wheel can't do it.
-     pad: its usual controller button. Moving has none: it is on the left stick. */
+     pad: its usual controller button, '' for none. Moving can't have one: it is on the left stick. */
   const ACTIONS=Object.freeze([
     {id:'forward',name:'FORWARD',base:['KeyW'],hold:true},
     {id:'back',name:'BACK',base:['KeyS'],hold:true},
@@ -26,13 +26,15 @@
     {id:'fire',name:'FIRE',base:['Mouse0'],pad:'Pad7'},
     {id:'aim',name:'AIM',base:['Mouse2'],pad:'Pad6'},
     {id:'reload',name:'RELOAD',base:['KeyR'],pad:'Pad2'},
-    {id:'mode',name:'FIRE MODE',base:['KeyV'],pad:'Pad5'},
+    {id:'mode',name:'FIRE MODE',base:['KeyV'],pad:'Pad11'},
+    {id:'grenade',name:'THROW GRENADE',base:['KeyG'],pad:'Pad5'},
+    {id:'medkit',name:'MEDICAL KIT',base:['KeyQ'],pad:'Pad4'},
     {id:'gun1',name:'RIFLE',base:['Digit1'],pad:'Pad12'},
     {id:'gun2',name:'SHOTGUN',base:['Digit2'],pad:'Pad15'},
     {id:'gun3',name:'PISTOL',base:['Digit3'],pad:'Pad13'},
     {id:'gun4',name:'SNIPER',base:['Digit4'],pad:'Pad14'},
     {id:'next',name:'NEXT WEAPON',base:['WheelDown'],pad:'Pad3'},
-    {id:'previous',name:'PREVIOUS WEAPON',base:['WheelUp'],pad:'Pad4'}
+    {id:'previous',name:'PREVIOUS WEAPON',base:['WheelUp'],pad:''}
   ].map(Object.freeze));
   const BY_ID=Object.fromEntries(ACTIONS.map(a=>[a.id,a]));
   /* Esc always frees the mouse, and the rest belong to the browser, the system or the game. */
@@ -51,7 +53,7 @@
   const isPad=code=>typeof code==='string'&&/^Pad\d+$/.test(code);
   /** The same for a controller button. Start pauses, and Back and Home belong to the system or empty a box. */
   function refusePad(id,code){
-    if(!BY_ID[id].pad)return 'MOVING STAYS ON THE LEFT STICK';
+    if(BY_ID[id].pad===undefined)return 'MOVING STAYS ON THE LEFT STICK';
     if(!isPad(code)||/^Pad(8|9|1[6-9]|[2-9]\d+)$/.test(code))return "THAT BUTTON CAN'T BE USED";
     return '';
   }
@@ -93,7 +95,12 @@
       let saved=null;try{saved=JSON.parse(this.storage.getItem(this.kind.store));}catch(_){}
       if(!saved||typeof saved.binds!=='object'||!saved.binds)return;
       const used=new Set(),usable=(id,code)=>code&&!this.kind.refuse(id,code)&&!used.has(code)&&!!used.add(code);
-      const chosen=ACTIONS.filter(a=>Array.isArray(saved.binds[a.id]));
+      // Grenades and medical kits took over two controller buttons. Where those still did
+      // their old job when the choice was saved, that job moves too.
+      const old=this.kind===PAD&&!saved.binds.grenade?{mode:'Pad5',previous:'Pad4'}:{};
+      const onStick=Object.values(saved.binds).some(b=>Array.isArray(b)&&b.includes('Pad11'));
+      const moved=id=>!!old[id]&&!onStick&&Array.isArray(saved.binds[id])&&saved.binds[id][0]===old[id];
+      const chosen=ACTIONS.filter(a=>Array.isArray(saved.binds[a.id])&&!moved(a.id));
       for(const {id} of chosen)
         this.binds[id]=Array.from({length:this.kind.slots},(_,i)=>usable(id,saved.binds[id][i])?saved.binds[id][i]:null);
       // An action newer than the saved choice gets its usual keys, unless they were given away.

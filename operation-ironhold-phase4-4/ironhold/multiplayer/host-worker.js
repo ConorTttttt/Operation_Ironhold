@@ -11,7 +11,7 @@ const post=(type,data)=>self.postMessage({type,...data});
 function start({three,config,weapons,map,body}){
   importScripts(three);
   self.window=self; // the shared modules publish themselves on window
-  importScripts('arsenal.js','gun-skins.js','duo-core.js','hit-authority.js','weapon-accuracy.js','net-snapshot.js','shot-repeat.js','link-health.js','remote-shots.js',
+  importScripts('arsenal.js','gun-skins.js','items.js','duo-core.js','hit-authority.js','weapon-accuracy.js','net-snapshot.js','shot-repeat.js','link-health.js','remote-shots.js',
     'map-collision.js','spawn-points.js','host-match.js','ws-bridge.js','moq-bridge.js','group-tabs.js',
     ...(config.transport==='bot'?['bot-player.js']:[]));
   const {role,mode,rules,ids,teams,room,transport}=config;
@@ -19,7 +19,7 @@ function start({three,config,weapons,map,body}){
   channel=transport==='bot'?IronholdBot.connect({room,mode,skill:config.skill,world,body,weapons:weapons.slice(0,4)}):transport==='moq'?IronholdMoQ.connect({role,room,mode,token:config.moqToken,url:config.sidecar,players:ids.length>2?ids:null}):
     transport==='ws'?IronholdLAN.connect({role,room,mode,ticket:config.ticket,url:config.gateway}):
     ids.length>2?IronholdGroupTabs.connect({room,me:'p1'}):new BroadcastChannel('ironhold-phase35-'+room);
-  match=new IronholdHostMatch.HostMatch({mode,rules,ids,teams,bufferHost:true,weapons,worldRayDistance:world.worldRayDistance,
+  match=new IronholdHostMatch.HostMatch({mode,rules,ids,teams,bufferHost:true,weapons,worldRayDistance:world.worldRayDistance,surfaceAt:world.surfaceAt,
     env:{...IronholdMapCollision.motorEnv(world,body),...IronholdSpawns.duelOptions(world,body)},
     send:(type,payload,to)=>channel.postMessage({type,role,mode,room,...payload},to),
     hooks:{hit:e=>post('hit',e),hurt:e=>post('hurt',e),news:e=>post('news',e),shot:shot=>post('remote-shot',{shot}),
@@ -40,7 +40,7 @@ function publish(){
   const c=match.core;
   post('tick',{at:tickAt,stepMs,link:{waiting:match.link.waiting,leftMs:match.link.leftMs},dropped,connected:match.connected,rtt:match.rtt,shotSeq:match.localShotSeq,
     matchId:match.matchId,core:{tick:c.tick,state:c.state,reason:c.reason,countdownTicks:c.countdownTicks,
-      matchTicks:c.matchTicks,overtime:c.overtime,score:c.score,away:c.ids.filter(id=>c.away.has(id)),players:c.players,ackSeq:c.lastConsumedSeq.p1}});
+      matchTicks:c.matchTicks,overtime:c.overtime,score:c.score,away:c.ids.filter(id=>c.away.has(id)),players:c.players,items:match.items.list(),ackSeq:c.lastConsumedSeq.p1}});
 }
 function loop(){
   if(!running||paused)return;
@@ -59,7 +59,7 @@ self.onmessage=({data:m})=>{
   if(m.type==='start')start(m);
   else if(m.type==='input')match.hostInput(m.input);
   else if(m.type==='shot')match.fire(m);
-  else if(m.type==='ready')match.setReady(m.guns,m.kit,m.skins);
+  else if(m.type==='ready')match.setReady(m.guns,m.kit,m.gear,m.skins);
   else if(m.type==='pause'){ // only when playing alone
     clearTimeout(timer);paused=m.paused;
     if(!paused){channel.nudge();tickAt=servedAt=now();loop();}

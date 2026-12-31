@@ -114,7 +114,17 @@ function create({THREE,colliders,worldSolid,groundMesh,ceilMesh}){
     shotRay.far=range;const hits=shotRay.intersectObjects(worldSolid,false);
     return hits.length?hits[0].distance:Infinity;
   }
-  return {blocked,moveSlide,groundAt,ceilingAt,worldRayDistance};
+  /** The first solid thing a thrown item meets, and which way that surface faces. */
+  function surfaceAt(origin,dir,range){
+    shotRay.set(new THREE.Vector3(origin.x,origin.y,origin.z),new THREE.Vector3(dir.x,dir.y,dir.z));
+    shotRay.far=range;const hit=shotRay.intersectObjects(worldSolid,false)[0];
+    if(!hit)return null;
+    const n=hit.face.normal.clone();
+    if(hit.instanceId!==undefined){const m=new THREE.Matrix4();hit.object.getMatrixAt(hit.instanceId,m);n.transformDirection(m);}
+    n.transformDirection(hit.object.matrixWorld);
+    return {distance:hit.distance,normal:{x:n.x,y:n.y,z:n.z}};
+  }
+  return {blocked,moveSlide,groundAt,ceilingAt,worldRayDistance,surfaceAt};
 }
 /** What the shared player movement needs to know about the map. */
 function motorEnv({blocked,moveSlide,groundAt,ceilingAt},{radius,standHeight}){

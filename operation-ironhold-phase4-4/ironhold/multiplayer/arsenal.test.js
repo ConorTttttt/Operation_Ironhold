@@ -80,3 +80,16 @@ test('the network carries the choice, and refuses a made-up one',()=>{
   assert.ok(pack(msg).b,'still sent in the short form');
   assert.deepEqual(parse(encode(msg,'host',{compact:true}),'host','r','pvp').snapshot,JSON.parse(JSON.stringify(snapshot)));
 });
+
+test('every gun throws out a case the page knows, and every sound the page asks for is there', () => {
+  const page = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
+  const known = [...page.match(/const CASINGS = \{([\s\S]*?)\n\};/)[1].matchAll(/^ {2}(\w+)\s*:/gm)].map(m => m[1]);
+  const standard = [...page.matchAll(/casing:'(\w+)', build:/g)].map(m => m[1]);
+  assert.equal(standard.length, 4);
+  for (const kind of [...standard, ...A.NEW_GUNS.map(g => g.casing)]) assert.ok(known.includes(kind), kind);
+
+  const sounds = page.match(/const SOUNDS = \{([\s\S]*?)\n {2}\};/)[1].replace(/\/\/.*$/gm, '');
+  for (const [, name, n] of sounds.matchAll(/(\w+):(\d+)/g))
+    for (const file of +n ? Array.from({length:+n}, (_, i) => `${name}_${i+1}`) : [name])
+      assert.ok(fs.existsSync(path.join(__dirname, `../audio/${file}.flac`)), file);
+});
