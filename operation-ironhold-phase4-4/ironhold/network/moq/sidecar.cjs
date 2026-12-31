@@ -6,6 +6,11 @@
  * It will NOT run without an explicitly configured executable and SHA256 pin.
  * A real native driver must authenticate the remote QUIC peer and session;
  * its ready confirmation MUST only be emitted after admission verification.
+ *
+ * A host of three or four players gives `links`: one driver process per joining
+ * player, each pinned to that player alone. Then every text frame to and from
+ * the page starts with that player's id, as in `p3{"type":...}`. The id says
+ * which link a message came over, so a player can't pass for another.
  */
 const fs=require('node:fs'),crypto=require('node:crypto'),http=require('node:http'),cp=require('node:child_process'),path=require('node:path');
 const {parse,MAX_MESSAGE}=require('../game-wire.cjs');
@@ -13,6 +18,7 @@ const {seal,unseal,makeSeen,isFresh,authorizeMatch,group}=require('./contract.cj
 const {ReliableEvents,validateReceipt}=require('./delivery.cjs');
 const {snapshotFits}=require('./snapshot-budget.cjs');
 const ID=/^[A-Za-z0-9_-]{1,48}$/;
+const PLAYER=/^p[2-4]$/;
 const localAddress=a=>a==='127.0.0.1'||a==='::1'||a==='::ffff:127.0.0.1';
 function wsFrame(s){const raw=Buffer.from(s);if(raw.length>MAX_MESSAGE+2048)throw Error('oversize');
  let h;if(raw.length<126)h=Buffer.from([0x81,raw.length]);
@@ -25,7 +31,7 @@ function verifyDriver(executable,hash){if(typeof executable!=='string'||typeof h
  const buf=fs.readFileSync(executable),sum=crypto.createHash('sha256').update(buf).digest('hex');
  if(!sameString(sum.toLowerCase(),hash.toLowerCase()))throw Error('native MoQ driver hash mismatch');return executable;}
 function createSidecar({host='127.0.0.1',port=9564,role,room,mode,token,driver,driverSha256,
- driverArgs=[],env=process.env,allowTestFixture=false,
+ driverArgs=[],links=null,env=process.env,allowTestFixture=false,
  moqDialect='moq-ietf-draft14',admissionType='holochain'}={}){
  if(!localAddress(host)||!Number.isInteger(port)||(!(allowTestFixture&&port===0)&&(port<1024||port>65535))||!['host','client'].includes(role)||!ID.test(room||'')||
  !['coop','pvp'].includes(mode)||typeof token!=='string'||token.length<24||token.length>128)
@@ -37,22 +43,28 @@ function createSidecar({host='127.0.0.1',port=9564,role,room,mode,token,driver,d
  if(!['holochain','manual-pinned-lan'].includes(admissionType))throw Error('unsupported admission type');
  if(admissionType==='manual-pinned-lan'&&(moqDialect!=='moq-ietf-draft16'||env.IRONHOLD_ALLOW_MANUAL_LAN!=='1'))
   throw Error('manual pinned LAN requires explicit opt-in and draft16');
+ if(links&&(role!=='host'||!Array.isArray(links)||links.length<2||links.length>3||links.some((l,i)=>l?.id!=='p'+(i+2)||!PLAYER.test(l.id))))
+  throw Error('invalid list of joining players');
  verifyDriver(driver,driverSha256);
  const remoteRole=role==='host'?'client':'host';
  const server=http.createServer((_,res)=>res.writeHead(404).end());
- let browser=null,driverReady=false,peerVerified=false,session=null,lines=Buffer.alloc(0);
- let child=null,closed=false,seen=makeSeen(),received=0,rejected=0,oversizeSnapshots=0,events=null,eventsQueued=0,eventsAcked=0,eventsLost=0;
- let prevInput=-1,prevInputMatch=null;
+ let browser=null,closed=false,received=0,rejected=0,oversizeSnapshots=0,eventsQueued=0,eventsAcked=0,eventsLost=0;
  // The host sends 60 snapshots a second (hit-authority.js); leave room for bunching.
  const maxPerSecond={input:100,shot:35,snapshot:100,other:50};
+ function closeBrowser(){if(browser){browser.destroy();browser=null;}}
+ /** The connection to one other player. `id` is empty when there is only one. */
+ function makeLink(id,linkEnv){
+ let driverReady=false,peerVerified=false,failed='',session=null,lines=Buffer.alloc(0),child=null,seen=makeSeen(),events=null;
+ let prevInput=-1,prevInputMatch=null;
  const stamp={start:Date.now(),counts:{}};
  function rate(type){const now=Date.now();if(now-stamp.start>=1000){stamp.start=now;stamp.counts={};}
   const key=Object.hasOwn(maxPerSecond,type)?type:'other';
   stamp.counts[key]=(stamp.counts[key]||0)+1;return stamp.counts[key]<=maxPerSecond[key];}
- function clientSend(msg){if(!browser||browser.destroyed)return false;const data=JSON.stringify(msg);
+ function clientSend(msg){if(!browser||browser.destroyed)return false;const data=id+JSON.stringify(msg);
   if(browser.writableLength>=131072)return false;browser.write(wsFrame(data));return true;}
- function fail(message){driverReady=false;peerVerified=false;events?.clear();events=null;clientSend({kind:'moq-status',role,room,mode,state:'error',reason:String(message).slice(0,128),transport:moqDialect});}
- function closeBrowser(){if(browser){browser.destroy();browser=null;}}
+ function fail(message){driverReady=false;peerVerified=false;events?.clear();events=null;failed=String(message).slice(0,128);sayFailed();}
+ function sayFailed(){clientSend({kind:'moq-status',role,room,mode,state:'error',reason:failed,transport:moqDialect});}
+ function sayReady(){clientSend({kind:'moq-status',role,room,mode,state:'ready',transport:moqDialect,session});}
  function sendDriver(packet){if(!child||!driverReady||!peerVerified||!child.stdin.writable)return false;
   const str=JSON.stringify({kind:'publish',packet})+'\n';
   if(Buffer.byteLength(str)>MAX_MESSAGE+1024||child.stdin.writableLength>131072)return false;
@@ -85,21 +97,6 @@ function createSidecar({host='127.0.0.1',port=9564,role,room,mode,token,driver,d
     rejected++;
   }
  }
- function parseWs(peer){let buf=peer.buffer;
-  while(buf.length>=2){let opcode=buf[0]&15,fin=!!(buf[0]&128),masked=!!(buf[1]&128),len=buf[1]&127,off=2;
-   if(!fin||!masked||len===127){closeBrowser();return;}
-   if(len===126){if(buf.length<4)break;len=buf.readUInt16BE(2);off=4;}
-   if(len>MAX_MESSAGE){closeBrowser();return;}
-   if(buf.length<off+4+len)break;
-   const mask=buf.subarray(off,off+4),value=Buffer.from(buf.subarray(off+4,off+4+len));
-   buf=buf.subarray(off+4+len);
-   if(opcode===8){closeBrowser();return;}
-   if(opcode!==1){closeBrowser();return;}
-   for(let i=0;i<value.length;i++)value[i]^=mask[i%4];
-   browserText(value.toString('utf8'));
-  }
-  peer.buffer=buf;
- }
  function onNative(line){let message;try{message=JSON.parse(line);}catch{rejected++;return;}
   if(!message||typeof message!=='object')return;
   if(message.kind==='ready'){
@@ -114,7 +111,7 @@ function createSidecar({host='127.0.0.1',port=9564,role,room,mode,token,driver,d
    // An unanswered event means the other player's game page isn't open yet, or
    // has stalled. The driver says when the link itself is gone, so keep it.
    events?.clear();events=new ReliableEvents({role,room,mode,session,send:sendDriver,error:()=>{eventsLost++;}});
-   clientSend({kind:'moq-status',role,room,mode,state:'ready',transport:moqDialect,session});return;
+   failed='';sayReady();return;
   }
   if(message.kind==='disconnected'){fail('MoQ QUIC session disconnected');return;}
   if(message.kind==='received'&&driverReady&&peerVerified){
@@ -153,6 +150,39 @@ function createSidecar({host='127.0.0.1',port=9564,role,room,mode,token,driver,d
  function onDriverBytes(b){lines=Buffer.concat([lines,b]);
   let i;while((i=lines.indexOf(10))>=0){const row=lines.subarray(0,i).toString('utf8');lines=lines.subarray(i+1);if(row.length<=MAX_MESSAGE+1024)onNative(row);else rejected++;}
   if(lines.length>MAX_MESSAGE*4){fail('oversized native IPC');child?.kill();}}
+ function start(){
+  child=cp.spawn(driver,driverArgs,{stdio:['pipe','pipe','inherit'],env:{...env,...linkEnv,IRONHOLD_ROLE:role,IRONHOLD_ROOM:room,IRONHOLD_MODE:mode},shell:false});
+  child.stdout.on('data',onDriverBytes);child.stdin.on('error',()=>{});
+  child.on('error',e=>{fail('native MoQ process failed');});
+  child.on('exit',()=>{child=null;fail('native MoQ process exited');});
+ }
+ return {id,start,browserText,tick(){if(driverReady)events?.tick();},
+  // A lone player's page has always waited in silence for a link that ended before it opened.
+  greet(){if(driverReady)sayReady();else if(id&&failed)sayFailed();},
+  stop(){events?.clear();if(child){child.kill('SIGTERM');child=null;}},
+  stats:()=>({ready:driverReady,session,pendingEvents:events?.pending.size||0})};
+ }
+ const all=links?links.map(l=>makeLink(l.id,l.env)):[makeLink('',{})];
+ function fromPage(text){
+  if(!links){all[0].browserText(text);return;}
+  const link=all.find(l=>text.startsWith(l.id+'{'));
+  if(link)link.browserText(text.slice(link.id.length));else rejected++;
+ }
+ function parseWs(peer){let buf=peer.buffer;
+  while(buf.length>=2){let opcode=buf[0]&15,fin=!!(buf[0]&128),masked=!!(buf[1]&128),len=buf[1]&127,off=2;
+   if(!fin||!masked||len===127){closeBrowser();return;}
+   if(len===126){if(buf.length<4)break;len=buf.readUInt16BE(2);off=4;}
+   if(len>MAX_MESSAGE+2){closeBrowser();return;}
+   if(buf.length<off+4+len)break;
+   const mask=buf.subarray(off,off+4),value=Buffer.from(buf.subarray(off+4,off+4+len));
+   buf=buf.subarray(off+4+len);
+   if(opcode===8){closeBrowser();return;}
+   if(opcode!==1){closeBrowser();return;}
+   for(let i=0;i<value.length;i++)value[i]^=mask[i%4];
+   fromPage(value.toString('utf8'));
+  }
+  peer.buffer=buf;
+ }
  server.on('upgrade',(req,socket,head)=>{
   if(browser||!localAddress(socket.remoteAddress)){socket.destroy();return;}
   let u;try{u=new URL(req.url,'http://localhost');}catch{socket.destroy();return;}
@@ -169,22 +199,20 @@ function createSidecar({host='127.0.0.1',port=9564,role,room,mode,token,driver,d
    // One read can hold many messages after a stall. Only an unfinished one counts.
    if(socket===browser&&peer.buffer.length>MAX_MESSAGE+2048)closeBrowser();});
   socket.on('close',()=>{if(browser===socket)browser=null;});socket.on('error',()=>{if(browser===socket)browser=null;});
-  if(driverReady)clientSend({kind:'moq-status',role,room,mode,state:'ready',transport:moqDialect,session});
+  for(const l of all)l.greet();
   if(peer.buffer.length)parseWs(peer);
  });
  async function listen(){
   if(closed)throw Error('closed');
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,host,()=>{server.off('error',reject);resolve();});});
-  child=cp.spawn(driver,driverArgs,{stdio:['pipe','pipe','inherit'],env:{...env,IRONHOLD_ROLE:role,IRONHOLD_ROOM:room,IRONHOLD_MODE:mode},shell:false});
-  child.stdout.on('data',onDriverBytes);
-  child.on('error',e=>{fail('native MoQ process failed');});
-  child.on('exit',()=>{child=null;fail('native MoQ process exited');});
+  for(const l of all)l.start();
   return server.address();
  }
- const eventTimer=setInterval(()=>{if(driverReady)events?.tick();},100);eventTimer.unref();
- async function close(){closed=true;clearInterval(eventTimer);events?.clear();closeBrowser();if(child){child.kill('SIGTERM');child=null;}
+ const eventTimer=setInterval(()=>{for(const l of all)l.tick();},100);eventTimer.unref();
+ async function close(){closed=true;clearInterval(eventTimer);closeBrowser();for(const l of all)l.stop();
   if(server.listening)await new Promise(r=>server.close(r));}
- return {listen,close,stats:()=>({ready:driverReady,session,received,rejected,oversizeSnapshots,pendingEvents:events?.pending.size||0,eventsQueued,eventsAcked,eventsLost}),server};
+ return {listen,close,stats:()=>{const each=all.map(l=>({id:l.id,...l.stats()}));return {ready:each.every(l=>l.ready),session:each[0].session,received,rejected,oversizeSnapshots,
+  pendingEvents:each.reduce((n,l)=>n+l.pendingEvents,0),eventsQueued,eventsAcked,eventsLost,...(links?{links:each}:{})};},server};
 }
 if(require.main===module){
  const vars=process.env;

@@ -38,3 +38,52 @@ test('a joiner rejects a host that does not know the code',async()=>{
   await assert.rejects(p.joinPairing({code:p.makeCode('127.0.0.1',p.newSecret()),build:'b1',mine,port:s.address().port}),/could not be verified/);
   s.close();
 });
+
+/* Three or four players. */
+const PORTS=[47443,47453,47463],places=PORTS.map((udpPort,i)=>({endpointId:ID('def'[i]),udpPort}));
+const until=async(f,what)=>{for(let i=0;i<300;i++){if(f())return;await new Promise(r=>setTimeout(r,10));}throw Error('never happened: '+what);};
+async function lobby(game){
+  const secret=p.newSecret(),seen=[];
+  const h=p.hostLobby({secret,build:'b1',room:'match-1',expires:2000000000,game,mine:places,changed:v=>seen.push(v),port:0,bind:'127.0.0.1'});
+  const port=await h.listening,code=p.makeCode('127.0.0.1',secret);
+  const join=c=>{const stop=new AbortController(),j={views:[],stop:()=>stop.abort(),mine:{endpointId:ID(c),udpPort:47444}};
+    j.done=p.joinPairing({code,build:'b1',mine:j.mine,port,signal:stop.signal,onLobby:v=>j.views.push(v)});j.done.catch(()=>{});
+    j.in=until(()=>j.views.length,'joining').then(()=>j);return j.in;};
+  return {h,port,code,join,seen,last:()=>seen.at(-1)};
+}
+test('four players join with one code, and each gets their own link to the host',async()=>{
+  const l=await lobby('teams'),js=[];
+  for(const c of ['1','2','3']){assert.equal(l.h.start(),null);js.push(await l.join(c));}
+  await until(()=>js.every(j=>j.views.at(-1).players.length===4),'everyone sees everyone');
+  assert.deepEqual(js.map(j=>j.views.at(-1).you),['p2','p3','p4']);
+  assert.deepEqual(l.last().teams,{p1:0,p2:1,p3:0,p4:1});
+  l.h.setPartner('p4');await until(()=>js.every(j=>j.views.at(-1).teams.p4===0),'the new teams');
+  await assert.rejects(p.joinPairing({code:l.code,build:'b1',mine:{endpointId:ID('9'),udpPort:47444},port:l.port}),/already full/);
+  const go=l.h.start(),got=await Promise.all(js.map(j=>j.done));
+  assert.deepEqual(go.teams,{p1:0,p2:1,p3:1,p4:0});assert.equal(new Set(go.links.map(x=>x.session.id)).size,3);
+  got.forEach((g,i)=>{const link=go.links[i];
+    assert.deepEqual(g,{ip:'127.0.0.1',session:link.session,...places[i],you:link.id,players:go.players,teams:go.teams});
+    assert.deepEqual(link.peer,{ip:'127.0.0.1',...js[i].mine});});
+  assert.equal(l.h.start(),null);
+});
+test('when a player leaves, those behind move up and the place is free again',async()=>{
+  const l=await lobby('ffa'),a=await l.join('1'),b=await l.join('2');
+  l.h.setPartner('p3');assert.equal(l.last().teams,null);
+  a.stop();await assert.rejects(a.done,/Cancelled/);
+  await until(()=>b.views.at(-1).you==='p2','moving up');assert.equal(l.h.start(),null);
+  await l.join('3');await until(()=>l.last().players.length===3,'the new player');
+  const go=l.h.start();assert.equal((await b.done).you,'p2');assert.equal(go.links.length,2);assert.equal(go.teams,null);
+});
+test('players in the lobby hear when the host gives up',async()=>{
+  const l=await lobby('teams'),a=await l.join('1');l.h.close();await assert.rejects(a.done,/closed the match/);
+});
+test('a player who sends a line they did not sign is taken off the list',async()=>{
+  const l=await lobby('teams');await l.join('1');
+  // A joiner that proves the code, then sends something it did not sign.
+  const crypto=require('node:crypto'),key=crypto.scryptSync(p.readCode(l.code).secret,'ironhold-pair-v1',32,{N:1<<15,r:8,p:1,maxmem:64<<20});
+  const s=net.connect({host:'127.0.0.1',port:l.port}),me={endpointId:ID('5'),udpPort:47444};let closed=false;s.on('close',()=>{closed=true;}).on('error',()=>{});
+  const {nonce}=JSON.parse(await new Promise(r=>s.once('data',d=>r(String(d)))));
+  s.write(JSON.stringify({build:'b1',nonce:'ab',...me,mac:crypto.createHmac('sha256',key).update(JSON.stringify(['join',nonce,'ab','b1',me.endpointId,me.udpPort])).digest('hex')})+'\n');
+  await until(()=>l.last().players.length===3,'joining');
+  s.write(JSON.stringify({n:1,mac:'0'.repeat(64)})+'\n');await until(()=>closed&&l.last().players.length===2,'removal');l.h.close();
+});

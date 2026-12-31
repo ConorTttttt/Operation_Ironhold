@@ -41,3 +41,18 @@ test('browser closes fail-closed with no fallback',()=>{
  socket.readyState=1;socket.onmessage({data:JSON.stringify({kind:'moq-status',transport:'moq-ietf-draft14',room:'demo',mode:'coop',role:'client',state:'ready'})});
  assert.equal(session.ready,true);socket.close();assert.equal(session.ready,false);
 });
+test('a host of three talks to each joining player separately',()=>{
+ let socket;class WS{static OPEN=1;constructor(){socket=this;this.readyState=1;this.sent=[];}send(s){this.sent.push(s);}close(){}}
+ const ctx={window:{},WebSocket:WS,URL,console};vm.runInNewContext(script,ctx);
+ const me={room:'demo',mode:'pvp',role:'host'},got=[],states=[];
+ const session=ctx.window.IronholdMoQ.connect({...opts,...me,players:['p1','p2','p3']});
+ session.onmessage=e=>got.push([e.from,e.data.nonce]);session.onstatus=e=>states.push([e.player,e.state]);
+ const status=(id,state)=>socket.onmessage({data:id+JSON.stringify({kind:'moq-status',transport:'moq-ietf-draft16',...me,state})});
+ status('p3','ready');
+ session.postMessage({type:'ping',nonce:1,...me},'p2');session.postMessage({type:'ping',nonce:2,...me},'p3');
+ session.postMessage({type:'ping',nonce:3,...me});session.postMessage({type:'ping',nonce:4,...me},'p4');
+ assert.deepEqual(socket.sent.map(s=>[s.slice(0,2),JSON.parse(s.slice(2)).nonce]),[['p3',2]]);
+ for(const id of ['p2','p3','p4',''])socket.onmessage({data:id+JSON.stringify({type:'ping',nonce:5,room:'demo',mode:'pvp',role:'client'})});
+ assert.deepEqual(got,[['p2',5],['p3',5]]);
+ status('p2','ready');status('p3','error');assert.deepEqual(states,[['p3','ready'],['p2','ready'],['p3','error']]);assert.equal(session.ready,true);
+});

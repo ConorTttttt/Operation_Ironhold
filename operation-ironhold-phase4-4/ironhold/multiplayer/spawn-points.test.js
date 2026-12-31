@@ -23,7 +23,7 @@ test('both start far apart, and each life starts far from the enemy',()=>{
   assert.ok(places.size>2,'not the same place every time');
 });
 test('a hidden place beats a further one in plain view, unless it is close',()=>{
-  const enemy={x:26,y:0,z:26},hides=p=>new DuoHost({mode:'pvp',...flat,spawnPoints:POINTS,canSee:(a,b)=>!(b.x===p.x&&b.z===p.z)}).chooseSpawn(enemy);
+  const enemy={x:26,y:0,z:26},hides=p=>new DuoHost({mode:'pvp',...flat,spawnPoints:POINTS,canSee:(a,b)=>!(b.x===p.x&&b.z===p.z)}).chooseSpawn([enemy]);
   assert.deepEqual(hides(POINTS[4]),POINTS[4]);
   assert.notDeepEqual(hides(POINTS[5]),POINTS[5],'26 units away, with 74 on offer');
 });

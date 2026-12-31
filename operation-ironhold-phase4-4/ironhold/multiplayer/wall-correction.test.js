@@ -47,5 +47,5 @@ test('only the joining player\'s motion is exact, and the host sends it that way
   const out=compact(s,{exactPlayer:'p2'});
   assert.equal(out.players.p2.x,1.23456789);assert.equal(out.players.p1.x,1.235);assert.equal(out.players.p2.hp,66.667);
   s.players.p2.mantleT=.2;assert.equal(compact(s,{exactPlayer:'p2'}).players.p2.x,1.235);
-  assert.match(fs.readFileSync(path.join(__dirname,'host-match.js'),'utf8'),/NetSnapshot\.compact\(\{\.\.\.world,[\s\S]{0,900}\},\{exactPlayer:'p2'\}\);/);
+  assert.match(fs.readFileSync(path.join(__dirname,'host-match.js'),'utf8'),/NetSnapshot\.compact\(\{\.\.\.world,[\s\S]{0,900}\},\{exactPlayer:to\}\);/);
 });

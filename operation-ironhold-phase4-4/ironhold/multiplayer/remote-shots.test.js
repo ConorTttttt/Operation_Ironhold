@@ -36,7 +36,7 @@ test('the fullest snapshot with shots still fits one packet',t=>{
   for(const [mode,ai] of [['pvp',0],['coop',10]]){
     const {m,snaps}=playing({world:()=>({ai:Array.from({length:ai},(_,i)=>({x:Math.sin(i*1.13)*28.1523,y:i%3?0:4.42,z:Math.cos(i*1.9)*25.138,yaw:i*1.7-6,hp:63.4,dead:false}))})},mode);
     const from={x:-27.123,y:5.987,z:25.456},shot=(seq,weapon,n)=>({tick:10800+seq,seq:900+seq,weapon,from,aim:at({x:0,y:0,z:0},{x:.7,y:-.3,z:.4}),spread:.071,hits:Array(n).fill(31.237)});
-    for(const s of [shot(1,'shotgun',9),shot(2,'shotgun',9),shot(3,'rifle',1),shot(4,'rifle',1)])m.recentShots.add(s);
+    for(const s of [shot(1,'shotgun',9),shot(2,'shotgun',9),shot(3,'rifle',1),shot(4,'rifle',1)])m.recentShots.p1.add(s);
     Object.assign(m.core.players.p1,{x:-27.1234567,z:25.9876543,vx:4.1234567,vz:-3.7654321});Object.assign(m.core.players.p2,{x:21.1234567,z:-25.9876543,vx:4.1234567,vz:-3.7654321});
     const plain=size(snaps[0]);m.core.tick=10805;const full={...snaps[0],snapshot:m.snapshot()};
     assert.equal(full.snapshot.shots.length,4);const p=size(full);

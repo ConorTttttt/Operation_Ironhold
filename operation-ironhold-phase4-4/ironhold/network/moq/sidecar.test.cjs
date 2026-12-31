@@ -99,3 +99,22 @@ test('a burst of messages after a stall does not close either side',async()=>{
   socket.write(Buffer.from([0x81,0xfe,0xff,0xff,0,0,0,0]));await until(()=>closed);assert.equal(closed,true);
  }finally{socket?.destroy();await sidecar.close();}
 });
+test('a host of three keeps each joining player on their own link',async()=>{
+ const mock=path.join(__dirname,'fixtures/receipt-driver-v16.cjs'),options={room:'room1',role:'host',mode:'pvp',token,driver:mock,port:0,allowTestFixture:true,
+  driverSha256:crypto.createHash('sha256').update(fs.readFileSync(mock)).digest('hex'),moqDialect:'moq-ietf-draft16',admissionType:'manual-pinned-lan',
+  env:{...process.env,IRONHOLD_ALLOW_MANUAL_LAN:'1'}},links=[{id:'p2',env:{}},{id:'p3',env:{}}];
+ for(const bad of [[],[links[0]],[links[1],links[0]],[...links,{id:'p4'},{id:'p5'}]])assert.throws(()=>createSidecar({...options,links:bad}),/joining players/);
+ assert.throws(()=>createSidecar({...options,role:'client',links}),/joining players/);
+ const sidecar=createSidecar({...options,links}),until=async f=>{for(let i=0;i<200&&!f();i++)await new Promise(r=>setTimeout(r,10));};let socket;
+ try{
+  const addr=await sidecar.listen();await until(()=>sidecar.stats().ready);
+  const link=await socketTo(addr.port,{mode:'pvp'});socket=link.socket;assert.equal(link.accepted,true);
+  assert.match(link.header,/p2\{"kind":"moq-status"/);
+  const ack=JSON.stringify({room:'room1',mode:'pvp',role:'host',type:'ack',matchId:'m1',matchRevision:1,you:'p3'});
+  socket.write(maskedText('p3'+ack));await until(()=>sidecar.stats().eventsAcked===1);assert.equal(sidecar.stats().eventsAcked,1);
+  // The same match is new to the other link, and a message for nobody goes nowhere.
+  socket.write(maskedText('p2'+ack));await until(()=>sidecar.stats().eventsAcked===2);assert.equal(sidecar.stats().eventsAcked,2);
+  for(const x of [ack,'p4'+ack,'p1'+ack])socket.write(maskedText(x));
+  await until(()=>sidecar.stats().rejected===3);assert.equal(sidecar.stats().rejected,3);assert.equal(sidecar.stats().eventsQueued,2);
+ }finally{socket?.destroy();await sidecar.close();}
+});

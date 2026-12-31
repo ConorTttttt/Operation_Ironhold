@@ -1,6 +1,6 @@
 /* Operation Ironhold 3.5: shared fixed-tick player physics and match rules.
  * Pure JS: a PORTABLE REFERENCE MODEL, not a secure authority while run in a tab.
- * Both p1 and p2 must use this same code path. No renderer-owned hit decisions.
+ * Every player must use this same code path. No renderer-owned hit decisions.
  */
 (function (root, factory) {
   const api=factory();
@@ -8,7 +8,7 @@
   if(typeof window!=='undefined')window.IronholdDuo=api;
 })(typeof globalThis!=='undefined'?globalThis:this,function(){
   'use strict';
-  const DT=1/60, RATE=60;
+  const DT=1/60, RATE=60, MAX_PLAYERS=4;
   const finite=Number.isFinite, clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
   const PI=Math.PI;
   const cfg=Object.freeze({walk:4.9,sprint:7.9,crouch:2.35,aimSpeed:.6,aimBrake:25,accel:64,airAccel:11,
@@ -181,42 +181,75 @@
   class DuoHost{
     constructor({mode='coop',rules='duel',bufferInputs=false,bufferHost=false,move,ground,ceiling=null,mantle=null,
       spawnPoints=[],canSee=()=>false,protectTicks=0,random=Math.random,
-      spawns={p1:{x:0,y:0,z:24},p2:{x:3,y:0,z:24}}}={}){
+      ids=['p1','p2'],teams=null,scoreLimit=null,spawns=null}={}){
       if(!['coop','pvp'].includes(mode)||!Object.hasOwn(RULES,rules)||(mode==='coop'&&rules!=='duel')||typeof move!=='function'||typeof ground!=='function'||
           (ceiling!==null&&typeof ceiling!=='function')||
           (mantle!==null&&typeof mantle!=='function'))throw Error('invalid host options');
-      this.mode=mode;this.rules=RULES[rules];this.overtime=false;this.env={move,ground,ceiling,mantle};
-      // A duel picks a place for every life. Co-op, or a yard with too few, keeps the fixed pair.
+      if(!Array.isArray(ids)||ids.length<2||ids.length>MAX_PLAYERS||ids.some((id,i)=>id!=='p'+(i+1))||
+          (teams&&(mode!=='pvp'||ids.some(id=>![0,1].includes(teams[id]))||new Set(ids.map(id=>teams[id])).size!==2)))
+        throw Error('invalid players');
+      // p1 is always the host. teams is null when everyone in a PvP match is an enemy.
+      this.ids=Object.freeze([...ids]);this.teams=teams?Object.freeze(Object.fromEntries(ids.map(id=>[id,teams[id]]))):null;
+      const each=make=>Object.fromEntries(ids.map((id,i)=>[id,make(id,i)]));
+      this.rules=RULES[rules];this.overtime=false;
+      // A side of two needs twice the kills.
+      this.scoreLimit=scoreLimit??this.rules.winKills*(teams?Math.ceil(ids.length/2):1);
+      this.mode=mode;this.env={move,ground,ceiling,mantle};
+      // PvP picks a place for every life. Co-op, or a yard with too few, keeps the fixed row.
       this.spawnPoints=mode==='pvp'&&spawnPoints.length>1?spawnPoints:null;
       Object.assign(this,{canSee,random,protectTicks:mode==='pvp'?protectTicks:0});
-      if(this.spawnPoints){const p1=this.chooseSpawn({x:0,y:0,z:0});spawns={p1,p2:this.chooseSpawn(p1)};}
-      this.spawns=spawns;
-      this.players={p1:createPlayer(spawns.p1.x,spawns.p1.z),p2:createPlayer(spawns.p2.x,spawns.p2.z)};
-      for(const id of ['p1','p2']){this.players[id].y=spawns[id].y||0;this.players[id].yaw=spawns[id].yaw||0;}
+      if(this.spawnPoints){
+        spawns={};
+        for(const id of ids){const placed=Object.keys(spawns),foes=placed.filter(o=>this.areEnemies(id,o));
+          spawns[id]=this.chooseSpawn(foes.length?foes.map(o=>spawns[o]):[{x:0,y:0,z:0}],placed.map(o=>spawns[o]));}
+      }
+      this.spawns=spawns=spawns||each((_,i)=>({x:[0,3,-3,6][i],y:0,z:24}));
+      this.players=each(id=>createPlayer(spawns[id].x,spawns[id].z));
+      for(const id of ids){this.players[id].y=spawns[id].y||0;this.players[id].yaw=spawns[id].yaw||0;}
       this.remote=this.players.p2; // compatibility with Phase 3 adapter
-      this.lastSeq={p1:-1,p2:-1};this.lastConsumedSeq={p1:-1,p2:-1};
-      this.actionCounters={p1:{jumpPress:0,reloadPress:0},p2:{jumpPress:0,reloadPress:0}};
-      this.pendingActions={p1:{jump:false,reload:false},p2:{jump:false,reload:false}};
-      this.lastCommand={p1:null,p2:null};this.commandAge={p1:Infinity,p2:Infinity};
-      this.inputBuffer=bufferInputs?{p2:new InputBuffer()}:{};
+      this.lastSeq=each(()=>-1);this.lastConsumedSeq=each(()=>-1);
+      this.actionCounters=each(()=>({jumpPress:0,reloadPress:0}));
+      this.pendingActions=each(()=>({jump:false,reload:false}));
+      this.lastCommand=each(()=>null);this.commandAge=each(()=>Infinity);
+      this.inputBuffer=bufferInputs?Object.fromEntries(ids.slice(1).map(id=>[id,new InputBuffer()])):{};
       // The host player is only buffered when their page predicts movement too.
       if(bufferHost)this.inputBuffer.p1=new InputBuffer();
-      this.tick=0;this.score={p1:0,p2:0};this.state='lobby';
-      this.ready={p1:false,p2:false};this.countdownTicks=0;this.matchTicks=this.rules.matchTicks;
+      this.tick=0;this.score=each(()=>0);this.state='lobby';this.away=new Set();
+      this.ready=each(()=>false);this.countdownTicks=0;this.matchTicks=this.rules.matchTicks;
     }
     pickFrom(list){return list[Math.min(list.length-1,Math.floor(this.random()*list.length))];}
-    /** Far from the enemy and out of their sight. Any of the better ones, so it can't be predicted. */
-    chooseSpawn(enemy){
-      const far=p=>Math.hypot(p.x-enemy.x,p.z-enemy.z);
-      const most=Math.max(...this.spawnPoints.map(far)),half=this.spawnPoints.filter(p=>far(p)>=most*.5);
-      const hidden=half.filter(p=>!this.canSee(enemy,p)),pool=hidden.length?hidden:half;
+    /** Whether two different players can hurt each other. */
+    areEnemies(a,b){return a!==b&&this.mode==='pvp'&&(!this.teams||this.teams[a]!==this.teams[b]);}
+    /** A side's kills: a team's together, or one player's. */
+    sideScore(id){return this.teams?this.ids.reduce((n,o)=>n+(this.teams[o]===this.teams[id]?this.score[o]:0),0):this.score[id];}
+    /** The players of the one side that is ahead, or nobody when the lead is shared. */
+    leaders(){
+      const best=Math.max(...this.ids.map(id=>this.sideScore(id))),top=this.ids.filter(id=>this.sideScore(id)===best);
+      return top.some(id=>this.areEnemies(id,top[0]))?[]:top;
+    }
+    /** Far from every enemy and out of their sight. Any of the better ones, so it can't be predicted.
+        `taken` are places where someone already stands. */
+    chooseSpawn(enemies,taken=[]){
+      const far=p=>Math.min(...enemies.map(e=>Math.hypot(p.x-e.x,p.z-e.z)));
+      const clear=this.spawnPoints.filter(p=>!taken.some(t=>Math.hypot(p.x-t.x,p.z-t.z)<2)),open=clear.length?clear:this.spawnPoints;
+      const most=Math.max(...open.map(far)),half=open.filter(p=>far(p)>=most*.5);
+      const hidden=half.filter(p=>!enemies.some(e=>this.canSee(e,p))),pool=hidden.length?hidden:half;
       const best=Math.max(...pool.map(far));
       return this.pickFrom(pool.filter(p=>far(p)>=best*.6));
     }
     /** A new life can't be hurt for a moment, or until it shoots. The page also takes its first view from here. */
     protect(id){if(this.protectTicks)this.players[id].shield={until:this.tick+this.protectTicks,yaw:this.spawns[id].yaw||0};}
     endProtection(id){delete this.players[id].shield;}
-    beginPlay(){this.state='playing';this.protect('p1');this.protect('p2');}
+    beginPlay(){this.state='playing';for(const id of this.ids)if(!this.away.has(id))this.protect(id);}
+    /** Takes a player who lost contact off the field, or puts them back with a new life. No kill
+        or death is counted. PvP only, as co-op gives nobody a second life. */
+    setAway(id,yes=true){
+      const p=this.players[id];
+      if(!p||this.mode!=='pvp'||this.state==='finished'||this.away.has(id)===!!yes)return false;
+      if(yes){this.away.add(id);p.alive=false;p.respawnAt=0;}
+      else{this.away.delete(id);p.respawnAt=Math.max(1,this.tick);}
+      return true;
+    }
     accept(c,id='p2'){
       if(!this.players[id]||!validateInput(c)||c.seq<=this.lastSeq[id])return false;
       const buffer=this.inputBuffer[id];
@@ -236,26 +269,29 @@
     }
     setReady(id,yes=true){if(!this.players[id]||this.state==='finished')return false;
       this.ready[id]=!!yes;
-      if(this.ready.p1&&this.ready.p2&&this.state==='lobby'){this.state='countdown';this.countdownTicks=120;}
+      if(this.ids.every(i=>this.ready[i])&&this.state==='lobby'){this.state='countdown';this.countdownTicks=120;}
       return true;
     }
     startImmediately(){if(this.state!=='lobby'&&this.state!=='countdown')return false;
-      this.beginPlay();this.ready.p1=true;this.ready.p2=true;this.countdownTicks=0;return true;}
+      this.beginPlay();for(const id of this.ids)this.ready[id]=true;this.countdownTicks=0;return true;}
     finish(reason='complete'){if(this.state==='finished')return false;this.state='finished';this.reason=reason;return true;}
     step(){
       this.tick++;
       if(this.state==='countdown'){if(--this.countdownTicks<=0)this.beginPlay();return;}
       if(this.state!=='playing')return;
       this.matchTicks=Math.max(0,this.matchTicks-1);
-      for(const id of ['p1','p2']){
+      for(const id of this.ids){
         const p=this.players[id],buffer=this.inputBuffer[id];
         if(!p.alive){
           // Nothing pressed before or during death may carry into the next life.
           const stale=buffer?.clear();
           if(stale){this.useCommand(id,stale);this.pendingActions[id]={jump:false,reload:false};this.lastConsumedSeq[id]=stale.seq;}
           if(this.mode==='pvp'&&p.respawnAt&&this.tick>=p.respawnAt){
-          const other=this.players[id==='p1'?'p2':'p1'];
-          if(this.spawnPoints)this.spawns[id]=this.chooseSpawn(other);
+          if(this.spawnPoints){
+            const alive=this.ids.filter(o=>o!==id&&this.players[o].alive),foes=this.ids.filter(o=>this.areEnemies(id,o));
+            const near=foes.filter(o=>alive.includes(o)),at=list=>list.map(o=>this.players[o]);
+            this.spawns[id]=this.chooseSpawn(at(near.length?near:foes),at(alive));
+          }
           const next=createPlayer(this.spawns[id].x,this.spawns[id].z);
           Object.assign(p,next,{y:this.spawns[id].y||0,yaw:this.spawns[id].yaw||0,lifeId:p.lifeId+1,kills:p.kills,deaths:p.deaths});
           if(this.rules.ladder)giveGun(p,ladderGun(p.kills,this.rules),this.tick,true);
@@ -280,12 +316,12 @@
         this.commandAge[id]++;
         this.playCommand(id);
       }
-      if(this.mode==='coop'&&!this.players.p1.alive&&!this.players.p2.alive)this.finish('squad-eliminated');
-      else if(this.mode==='pvp'&&Math.max(this.score.p1,this.score.p2)>=this.rules.winKills)this.finish('score-limit');
-      else if(this.overtime&&this.score.p1!==this.score.p2)this.finish('next-kill');
+      if(this.mode==='coop'&&this.ids.every(id=>!this.players[id].alive))this.finish('squad-eliminated');
+      else if(this.mode==='pvp'&&this.ids.some(id=>this.sideScore(id)>=this.scoreLimit))this.finish('score-limit');
+      else if(this.overtime&&this.leaders().length)this.finish('next-kill');
       else if(this.matchTicks===0){
         // Level on time: the next kill wins, and it is a draw if nobody gets one.
-        if(this.rules.overtimeTicks&&!this.overtime&&this.score.p1===this.score.p2){
+        if(this.rules.overtimeTicks&&!this.overtime&&!this.leaders().length){
           this.overtime=true;this.matchTicks=this.rules.overtimeTicks;
         }else this.finish('timeout');
       }
@@ -315,7 +351,7 @@
     }
     damage(id,damage,attacker='ai'){
       const p=this.players[id];if(!p||!finite(damage)||damage<0||damage>500||!p.alive||p.shield||
-        (this.mode==='coop'&&this.players[attacker]))return false;
+        (attacker!==id&&this.players[attacker]&&!this.areEnemies(attacker,id)))return false;
       const absorbed=Math.min(p.armor,damage*.5);p.armor-=absorbed;p.hp=Math.max(0,p.hp-(damage-absorbed));
       if(p.hp===0){p.alive=false;p.deaths++;if(attacker!==id&&this.players[attacker]){
         this.score[attacker]++;const killer=this.players[attacker];killer.kills++;
@@ -325,9 +361,10 @@
     }
     damageRemote(dmg,attacker='p1'){return this.damage('p2',dmg,attacker);}
     snapshot(){return {tick:this.tick,mode:this.mode,state:this.state,remainingTicks:this.matchTicks,
-      countdownTicks:this.countdownTicks,players:{p1:{...this.players.p1},p2:{...this.players.p2}},
+      countdownTicks:this.countdownTicks,players:Object.fromEntries(this.ids.map(id=>[id,{...this.players[id]}])),
       remote:{...this.players.p2},score:{...this.score},...(this.overtime?{overtime:true}:{}),
+      ...(this.teams?{teams:{...this.teams}}:{}),...(this.away.size?{away:this.ids.filter(id=>this.away.has(id))}:{}),
       ...(this.state==='finished'?{reason:this.reason||'complete'}:{})};}
   }
-  return Object.freeze({DuoHost,FixedClock,movePlayer,createPlayer,validateInput,WEAPON_LOADOUT,RULES,ladderGun,DT,RATE,config:cfg});
+  return Object.freeze({DuoHost,FixedClock,movePlayer,createPlayer,validateInput,WEAPON_LOADOUT,RULES,ladderGun,DT,RATE,MAX_PLAYERS,config:cfg});
 });
