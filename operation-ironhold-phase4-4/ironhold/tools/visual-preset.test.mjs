@@ -8,7 +8,7 @@ const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const cut = (from, to) => { const a = html.indexOf(from), b = html.indexOf(to, a); assert.ok(a>=0 && b>a, from); return html.slice(a, b); };
 const table = cut('const GRAPHICS = Object.freeze', "const canvas   = document.getElementById('c')");
 const runtime = cut('let shadowPart=[1,1];', '/* =========================================================================\n   GAME SETTINGS');
-const LEVELS = ['low','medium','high','ultra'], CHOICES = ['pictures','shadows','shading','edges','sharp','extras'];
+const LEVELS = ['low','medium','high','ultra'], CHOICES = ['pictures','shadows','shading','edges','sharp','extras','scans'];
 function fixture(saved = {}) {
   const listen = o => Object.assign(o, {listeners:{}, addEventListener(k,fn){this.listeners[k]=fn;}});
   const buttons = [...LEVELS, ...LEVELS].map(name => listen({dataset:{graphics:name}, attributes:{}, setAttribute(k,v){this.attributes[k]=v;}}));
@@ -66,6 +66,16 @@ test('High and Ultra add to Medium, and going back takes it away again',()=>{
 test('one choice alone makes it Custom',()=>{
   const f=fixture(), el=f.sliders[CHOICES.indexOf('sharp')]; el.value='0'; el.listeners.input();
   assert.equal(f.labels[0].textContent,'CUSTOM'); assert.equal(f.state().scale,.76); assert.equal(el.nextElementSibling.textContent,'75%');
+});
+test('scanned props come with High and Ultra, and can be chosen alone',()=>{
+  const f=fixture(), el=f.sliders[CHOICES.indexOf('scans')];
+  for(const [name, on] of [['low',0],['medium',0],['high',1],['ultra',1]]){ f.pick(name); assert.equal(f.state().scans,on,name); }
+  f.pick('high'); el.value='0'; el.listeners.input();
+  assert.equal(f.state().name,'custom'); assert.equal(f.state().pictures,2); assert.equal(el.nextElementSibling.textContent,'OFF');
+  assert.equal(fixture(Object.fromEntries(f.storage)).state().scans,0,'stays off');
+  /* saved before there was a choice */
+  assert.equal(fixture({'ironhold.graphics.v2':'{"pictures":2,"shadows":2,"shading":1,"edges":1,"sharp":1,"extras":1}'}).state().name,'high');
+  assert.equal(fixture({'ironhold.graphics.v2':'{"pictures":0,"shadows":0,"shading":0,"edges":0,"sharp":1,"extras":0}'}).state().name,'low');
 });
 test('old and broken choices still load',()=>{
   assert.equal(fixture({'ironhold.visual.v1':'competitive'}).state().name,'low');

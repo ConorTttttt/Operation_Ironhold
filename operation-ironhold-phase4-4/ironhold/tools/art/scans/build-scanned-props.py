@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""Makes the scanned tyre in assets/props/scanned-props.glb, and its
-sharper pictures for High and Ultra in assets/textures/high/scan_*.jpg.
+"""Makes the scanned tyre in assets/props/scanned-props.glb, which SCANNED PROPS turns on.
 
     pip install bpy numpy pillow
     python3 tools/art/scans/fetch.py FOLDER && python3 tools/art/scans/build-scanned-props.py FOLDER
@@ -37,9 +36,7 @@ for name, (a, paint, size, tris) in THINGS.items():
     c, n = paint(); files = {}
     for k, v in (('', srgb(np.clip(c, 0, 1))), ('_n', n)):
         im = Image.fromarray((np.clip(v, 0, 1)*255+.5).astype(np.uint8))
-        # models hold their pictures upside down compared with the yard's
-        im.transpose(Image.FLIP_TOP_BOTTOM).save(ROOT/'textures'/'high'/f'scan_{name}{k}.jpg', quality=92, subsampling=0)
-        files[k] = TMP/f'{name}{k}.jpg'; im.resize((512, 512), Image.LANCZOS).save(files[k], quality=93, subsampling=0)
+        files[k] = TMP/f'{name}{k}.jpg'; im.save(files[k], quality=93, subsampling=0)
     before = set(bpy.data.objects); bpy.ops.import_scene.gltf(filepath=str(SRC/a/f'{a}.gltf'))
     new = [o for o in bpy.data.objects if o not in before]; mesh = [o for o in new if o.type == 'MESH']
     for o in mesh: o.data.transform(o.matrix_world); o.parent = None; o.matrix_world = Matrix()

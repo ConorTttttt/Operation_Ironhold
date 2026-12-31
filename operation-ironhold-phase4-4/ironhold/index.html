@@ -584,6 +584,7 @@
       <label>CORNER SHADING <input type="range" data-gfx="shading"><output></output></label>
       <label>SURFACE DETAIL <input type="range" data-gfx="pictures"><output></output></label>
       <label>BUMPS AND DUST <input type="range" data-gfx="extras"><output></output></label>
+      <label>SCANNED PROPS <input type="range" data-gfx="scans"><output></output></label>
     </details>
     <div class="visual-note" data-graphics-note>Only changes your own screen. High and Ultra are for PCs with a separate graphics card.</div>
   </div>
@@ -638,6 +639,7 @@
         <label>CORNER SHADING <input type="range" data-gfx="shading"><output></output></label>
         <label>SURFACE DETAIL <input type="range" data-gfx="pictures"><output></output></label>
         <label>BUMPS AND DUST <input type="range" data-gfx="extras"><output></output></label>
+        <label>SCANNED PROPS <input type="range" data-gfx="scans"><output></output></label>
       </details>
       <div class="visual-note" data-graphics-note>Only changes your own screen. High and Ultra are for PCs with a separate graphics card.</div>
     </div>
@@ -1428,14 +1430,15 @@ function hearFootfalls(dt){
      shading   0, 1, 2: darker corners and undersides; off, half resolution, full
      edges     0, 1, 2: each dot's outline is sampled 2, 4 or 8 times
      sharp     how big the drawing may be against the window, at most: see SHARPNESS
-     extras    surface bumps, dust in the air and shafts of sun */
+     extras    surface bumps, dust in the air and shafts of sun
+     scans     scanned tyres and rusty steel. Nothing of them is fetched while this is 0 */
 const GRAPHICS = Object.freeze({
-  low    : {pictures:0, shadows:0, shading:0, edges:0, sharp:1, extras:0},
-  medium : {pictures:1, shadows:1, shading:0, edges:1, sharp:1, extras:1},
-  high   : {pictures:2, shadows:2, shading:1, edges:1, sharp:1, extras:1},
-  ultra  : {pictures:2, shadows:2, shading:2, edges:2, sharp:3, extras:1}
+  low    : {pictures:0, shadows:0, shading:0, edges:0, sharp:1, extras:0, scans:0},
+  medium : {pictures:1, shadows:1, shading:0, edges:1, sharp:1, extras:1, scans:0},
+  high   : {pictures:2, shadows:2, shading:1, edges:1, sharp:1, extras:1, scans:1},
+  ultra  : {pictures:2, shadows:2, shading:2, edges:2, sharp:3, extras:1, scans:1}
 });
-const GRAPHICS_MOST = {pictures:2, shadows:2, shading:2, edges:2, sharp:3, extras:1};
+const GRAPHICS_MOST = {pictures:2, shadows:2, shading:2, edges:2, sharp:3, extras:1, scans:1};
 const GRAPHICS_KEY = 'ironhold.graphics.v2', GRAPHICS_TRIAL = 'ironhold.graphics.trial';
 const heavyGraphics = g => Object.keys(g).some(k => g[k] > GRAPHICS.medium[k]);
 /** What was saved, or Medium. The old Competitive choice becomes Low; the old Cinematic one only changed colours. */
@@ -1445,6 +1448,7 @@ function readGraphics(store){
     const saved = JSON.parse(store.getItem(GRAPHICS_KEY));
     if (!saved && store.getItem('ironhold.visual.v1')==='competitive') return {...GRAPHICS.low};
     for (const k in out) if (Number.isInteger(saved?.[k]) && saved[k]>=0 && saved[k]<=GRAPHICS_MOST[k]) out[k] = saved[k];
+    if (saved && saved.scans===undefined) out.scans = out.pictures===2 ? 1 : 0;      // saved before there was a choice
     /* still marked as being tried: the PC or the browser went down soon after it was turned on */
     if (heavyGraphics(out) && store.getItem(GRAPHICS_TRIAL)){
       store.removeItem(GRAPHICS_TRIAL); store.setItem(GRAPHICS_KEY, JSON.stringify(GRAPHICS.medium));
@@ -2647,7 +2651,7 @@ for (const k in MAT) MAT[k].name = MAT[k].name || k;      // copies keep it; sou
 
 /* Surface relief for the lighting only: collision, raycasts and physics don't
    see it. The graphics choices switch these on and off together. */
-const relief = [], scanMats = [];    // [material, normal map]; the scanned props' materials
+const relief = [];                   // [material, normal map]
 for (const name of ['floor','concrete','wall','crate','barrel'])
   relief.push([MAT[name], loadPicture(plainTex('#8080ff',false), name+'_n')]);
 /* Viewed at a slant, up to 16 samples go into each dot. Colour is worth that; these aren't. */
@@ -3664,7 +3668,7 @@ function cardTex(){
   }
 }
 
-const scannedTyres = [], rustMats = [MAT.rust];    // for scanned-props.glb and the high rust
+const scanTyres = {spots:[], ready(){}, show(){}}, rustMats = [MAT.rust];    // for SCANNED PROPS
 /* -------------------------------------------------------------------------
    Yard clutter.
 
@@ -3708,7 +3712,7 @@ const scannedTyres = [], rustMats = [MAT.rust];    // for scanned-props.glb and 
     const t = rand(0.74,1.16), warm = rand(0.94,1.07);
     for (let i=0;i<n;i++){ col[i*3]=t*warm; col[i*3+1]=t; col[i*3+2]=t/warm; }
     g.setAttribute('color', new THREE.BufferAttribute(col,3));
-    if (bucket===standIns.tyre) scannedTyres.push({at, tint:[t*warm, t, t/warm]});
+    if (bucket===standIns.tyre) scanTyres.spots.push({at, tint:[t*warm, t, t/warm]});
     if (!bucket.has(mat)) bucket.set(mat, []);
     bucket.get(mat).push(g);
   }
@@ -4389,7 +4393,7 @@ function applyGraphics(){
 }
 const GRAPHICS_SHOW={
   pictures:['HALF','FULL','FINE'], shadows:['SOFT','MEDIUM','CRISP'], shading:['OFF','ON','FINE'],
-  edges:['2×','4×','8×'], sharp:['75%','100%','125%','150%'], extras:['OFF','ON']
+  edges:['2×','4×','8×'], sharp:['75%','100%','125%','150%'], extras:['OFF','ON'], scans:['OFF','ON']
 };
 function showGraphics(){
   const name=Object.keys(GRAPHICS).find(n=>Object.keys(graphics).every(k=>graphics[k]===GRAPHICS[n][k]))||'custom';
@@ -10672,38 +10676,48 @@ function keepStillShadows(still){
     redrawStillShadows();
   });
 
-  /* Tyres from one of Poly Haven's free scans (tools/art/scans/). Again only looks and shadows change. */
-  loadModel('assets/props/scanned-props.glb', ({scene:model}) => {
-    const o = model.getObjectByName('tyre'), m = o.material; o.updateMatrixWorld(true);
-    const shape = o.geometry.clone().applyMatrix4(o.matrixWorld);
-    m.name = 'scan_tyre'; m.vertexColors = true; m.map.anisotropy = Math.min(8, MAXANISO);
-    relief.push([m, m.normalMap]); if (!graphics.extras) m.normalMap = null;
-    scanMats.push(m);
-    const geo = mergeGeoms(scannedTyres.map(({at, tint}) => {
-      const g = shape.clone().applyMatrix4(at), col = new Float32Array(g.attributes.position.count*3);
-      for (let i=0;i<col.length;i++) col[i] = tint[i%3];
-      g.setAttribute('color', new THREE.BufferAttribute(col,3));
-      return g;
-    }));
-    const tyres = new THREE.Mesh(geo, m);
-    tyres.receiveShadow = true; scene.add(tyres);
-    for (const plain of standIns.get('tyre')) plain.visible = false;
-    const old = standInCaster.tyre;
-    scene.remove(old); still.splice(still.indexOf(old), 1);
-    castOnly(geo.clone(), m);
-    redrawStillShadows();
-  });
+  /* Tyres from one of Poly Haven's free scans (tools/art/scans/). Again only looks and shadows change.
+     Fetched the first time SCANNED PROPS is on; the plain ones come back when it goes off. */
+  let asked = null, swap = null, scansShown = false;
+  scanTyres.ready = () => {
+    if (asked) return asked;
+    loadModel('assets/props/scanned-props.glb', ({scene:model}) => {
+      const o = model.getObjectByName('tyre'), m = o.material, pictures = [m.map, m.normalMap]; o.updateMatrixWorld(true);
+      const shape = o.geometry.clone().applyMatrix4(o.matrixWorld);
+      m.name = 'scan_tyre'; m.vertexColors = true; m.map.anisotropy = Math.min(8, MAXANISO);
+      relief.push([m, m.normalMap]); if (!graphics.extras) m.normalMap = null;
+      const geo = mergeGeoms(scanTyres.spots.map(({at, tint}) => {
+        const g = shape.clone().applyMatrix4(at), col = new Float32Array(g.attributes.position.count*3);
+        for (let i=0;i<col.length;i++) col[i] = tint[i%3];
+        g.setAttribute('color', new THREE.BufferAttribute(col,3));
+        return g;
+      }));
+      const tyres = new THREE.Mesh(geo, m), plain = standInCaster.tyre, scanned = castOnly(geo.clone(), m);
+      tyres.receiveShadow = true; tyres.visible = false; scene.add(tyres);
+      scene.remove(scanned); still.pop();                // not until it is shown
+      swap = on => {
+        tyres.visible = on;
+        for (const p of standIns.get('tyre')) p.visible = !on;
+        const [off, now] = on ? [plain, scanned] : [scanned, plain];
+        scene.remove(off); scene.add(now); still.splice(still.indexOf(off), 1, now);
+        for (const t of pictures){ t.idle = !on; if (!on) t.dispose(); }      // off the graphics card
+        redrawStillShadows();
+      };
+    });
+    return asked = modelLoads[modelLoads.length-1];
+  };
+  scanTyres.show = on => { if (swap && on!==scansShown) swap(scansShown = on); };
 }
 
 /* =========================================================================
    HIGH SURFACES
-   Better ground, brick, cast concrete, containers, fence, far buildings, crates, guns,
-   rust and scanned tyres for the higher graphics levels. Each is a small script beside its pictures in
+   Better ground, brick, cast concrete, containers, fence, far buildings, crates,
+   guns and scanned rust for the higher graphics levels. Each is a small script beside its pictures in
    assets/textures/high/, fetched the first time a level asks for it. Only looks
    change: nothing here moves a surface, so cover and bullets are the same as ever.
    ========================================================================= */
 const HIGH = (() => {
-  const NAMES = ['ground', 'brick', 'concrete', 'containers', 'fence', 'far', 'crates', 'guns', 'rust', 'scans'], known = {}, plain = new Map();
+  const NAMES = ['ground', 'brick', 'concrete', 'containers', 'fence', 'far', 'crates', 'guns', 'rust'], known = {}, plain = new Map();
   const fetched = {}; let wanted = [];
   /* world position and direction, and the shared helpers, for a surface's own GLSL */
   const HEAD = '\nvarying vec3 vHiPos;\nvarying vec3 vHiDir;\n', COMMON = `
@@ -10794,7 +10808,7 @@ const HIGH = (() => {
     ground:() => [MAT.floor], brick:() => [MAT.wall], concrete:() => [MAT.concrete],
     containers:() => relief.map(r => r[0]).filter(m => /^container_/.test(m.name)),
     fence:() => [MAT.fence], far:() => farMats, crates:() => relief.map(r => r[0]).filter(m => m.name==='crate'), guns:() => [...gunMats],
-    rust:() => rustMats, scans:() => scanMats
+    rust:() => rustMats
   };
   return {
     NAMES,
@@ -10820,13 +10834,15 @@ const HIGH = (() => {
 /* ?hi=ground,brick shows only some of them, for comparing. */
 {
   const only = new URLSearchParams(location.search).get('hi');
-  let on = false;
+  let fine = false, scans = false, turn = 0;
   chooseSurfaces = ready => {
-    if (on===(graphics.pictures===2)) return;
-    const want = on = !on;
-    if (!isGL2) return fineNow(on);
-    return HIGH.use(on ? HIGH.NAMES.filter(n => !only || only.split(',').includes(n)) : [], Promise.all([ready, on && IronholdLight.ready()]))
-      .then(() => { if (on===want) return fineNow(on); });
+    if (fine===(graphics.pictures===2) && scans===!!graphics.scans) return;
+    fine = graphics.pictures===2; scans = !!graphics.scans;
+    const mine = ++turn, files = Promise.all([ready, fine && IronholdLight.ready(), scans && scanTyres.ready()]);
+    const names = HIGH.NAMES.filter(n => (n==='rust' ? scans : fine) && (!only || only.split(',').includes(n)));
+    return (isGL2 ? HIGH.use(names, files) : files).then(() => {
+      if (mine===turn){ scanTyres.show(scans); return fineNow(fine); }
+    });
   };
   modelLoads.push(chooseSurfaces(Promise.all(modelLoads.slice())));
   dressGuns = m => HIGH.guns(m);
