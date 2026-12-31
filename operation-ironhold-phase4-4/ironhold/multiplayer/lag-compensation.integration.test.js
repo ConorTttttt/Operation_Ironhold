@@ -56,5 +56,5 @@ test('game wires the drawn delay into hit checks from one shared constant',()=>{
   assert.doesNotMatch(html,/RemoteTimeline\(\{delayMs:\d/);
   const hostMatch=fs.readFileSync(path.join(__dirname,'host-match.js'),'utf8');
   assert.match(hostMatch,/maxRewindTicks:LAG\.maxRewindTicks/);
-  assert.match(hostMatch,/this\.rtt\+Math\.max\(0,waited-1\)\*1000\/60\+LAG\.interpolationMs/);
+  assert.match(hostMatch,/this\.peers\[id\]\.rtt\+Math\.max\(0,waited-1\)\*1000\/60\+LAG\.interpolationMs/);
 });

@@ -6,9 +6,12 @@
  *
  * Packing never loses anything. The packed form is decoded and compared with the
  * original first, and any message it can't represent exactly goes as plain JSON.
+ *
+ * Two players use the first format. Three or four use the second, which adds the
+ * number of players, their teams, who is away, and who fired each shot.
  */
 const {isDeepStrictEqual}=require('node:util');
-const FORMAT=3,STATES=['lobby','countdown','playing','finished'],WEAPONS=['rifle','shotgun','pistol','sniper'];
+const FORMAT=3,GROUP_FORMAT=4,IDS=['p1','p2','p3','p4'],STATES=['lobby','countdown','playing','finished'],WEAPONS=['rifle','shotgun','pistol','sniper'];
 class Writer{
  constructor(){this.b=[];}
  byte(v){this.b.push(v&255);}
@@ -61,28 +64,36 @@ function getPlayer(r){
  if(shield)p.shield={until:r.uint(),yaw:r.milli()};
  return p;
 }
+const isGroup=s=>Object.keys(s.players).length>2;
 function putSnapshot(w,s){
+ const group=isGroup(s),ids=group?IDS.slice(0,Object.keys(s.players).length):['p1','p2'];
+ if(group){w.uint(ids.length);w.flags(s.teams,s.away);if(s.teams)w.flags(...ids.map(id=>s.teams[id]));if(s.away)w.flags(...ids.map(id=>s.away.includes(id)));}
  w.uint(s.tick);w.int(s.ackSeq);w.uint(s.matchRevision);w.text(s.matchId);
  w.uint(STATES.indexOf(s.state)+1);w.uint(s.remainingTicks);w.uint(s.countdownTicks);w.milli(s.time);
- w.uint(s.kills);w.uint(s.score.p1);w.uint(s.score.p2);
+ w.uint(s.kills);for(const id of ids)w.uint(s.score[id]);
  w.flags(s.over,s.win,s.mode==='pvp',s.reason!==undefined,s.shots);
  if(s.reason!==undefined)w.text(s.reason);
- putPlayer(w,s.players.p1);putPlayer(w,s.players.p2);
+ for(const id of ids)putPlayer(w,s.players[id]);
  w.uint(s.ai.length);
  for(const a of s.ai){w.flags(a.dead);point(w,a);w.milli(a.yaw);w.milli(a.hp);}
- if(s.shots){w.uint(s.shots.length);for(const x of s.shots){w.uint(x.tick);w.uint(x.seq);w.uint(WEAPONS.indexOf(x.weapon));
+ if(s.shots){w.uint(s.shots.length);for(const x of s.shots){if(group)w.uint(IDS.indexOf(x.by));w.uint(x.tick);w.uint(x.seq);w.uint(WEAPONS.indexOf(x.weapon));
   point(w,x.from);point(w,x.aim);w.milli(x.spread);w.uint(x.hits.length);for(const d of x.hits)w.milli(d);}}
 }
-function getSnapshot(r){
- const s={tick:r.uint(),ackSeq:r.int(),matchRevision:r.uint(),matchId:r.text(),state:STATES[r.uint()-1],
-  remainingTicks:r.uint(),countdownTicks:r.uint(),time:r.milli(),kills:r.uint(),score:{p1:r.uint(),p2:r.uint()}};
+function getSnapshot(r,group){
+ const count=group?r.uint():2;if(count<2||count>IDS.length||group&&count<3)throw Error('wrong number of players');
+ const ids=IDS.slice(0,count),each=read=>Object.fromEntries(ids.map(id=>[id,read()])),extra={};
+ if(group){const [teams,away]=r.flags(2);
+  if(teams){const t=r.flags(count);extra.teams=Object.fromEntries(ids.map((id,i)=>[id,+t[i]]));}
+  if(away){const a=r.flags(count);extra.away=ids.filter((_,i)=>a[i]);}}
+ const s={...extra,tick:r.uint(),ackSeq:r.int(),matchRevision:r.uint(),matchId:r.text(),state:STATES[r.uint()-1],
+  remainingTicks:r.uint(),countdownTicks:r.uint(),time:r.milli(),kills:r.uint(),score:each(()=>r.uint())};
  const [over,win,pvp,reason,shots]=r.flags(5);Object.assign(s,{over,win,mode:pvp?'pvp':'coop'});
  if(reason)s.reason=r.text();
- s.players={p1:getPlayer(r),p2:getPlayer(r)};
+ s.players=each(()=>getPlayer(r));
  const n=r.uint();if(n>64)throw Error('too many enemies');
  s.ai=Array.from({length:n},()=>{const [dead]=r.flags(1);return {...readPoint(r),yaw:r.milli(),hp:r.milli(),dead};});
  if(shots){const n=r.uint();if(n>8)throw Error('too many shots');
-  s.shots=Array.from({length:n},()=>{const x={tick:r.uint(),seq:r.uint(),weapon:WEAPONS[r.uint()],from:readPoint(r),aim:readPoint(r),spread:r.milli()},hits=r.uint();
+  s.shots=Array.from({length:n},()=>{const x={...(group?{by:IDS[r.uint()]}:{}),tick:r.uint(),seq:r.uint(),weapon:WEAPONS[r.uint()],from:readPoint(r),aim:readPoint(r),spread:r.milli()},hits=r.uint();
    if(hits>32)throw Error('too many bullets');x.hits=Array.from({length:hits},()=>r.milli());return x;});}
  return s;
 }
@@ -117,7 +128,7 @@ const packable=t=>t==='snapshot'||t==='input';
 function pack(msg){
  if(!packable(msg.type))return msg;
  try{
-  const w=new Writer();w.byte(FORMAT);
+  const w=new Writer();w.byte(msg.type==='snapshot'&&isGroup(msg.snapshot)?GROUP_FORMAT:FORMAT);
   if(msg.type==='snapshot')putSnapshot(w,msg.snapshot);else putInputs(w,msg);
   const out={type:msg.type,room:msg.room,mode:msg.mode,role:msg.role,b:Buffer.from(w.b).toString('base64')};
   return isDeepStrictEqual(unpack(out),JSON.parse(JSON.stringify(msg)))?out:msg;
@@ -128,8 +139,8 @@ function unpack(m){
  if(!m||typeof m!=='object'||typeof m.b!=='string'||!packable(m.type))return m;
  try{
   const r=new Reader(Buffer.from(m.b,'base64')),head={type:m.type,room:m.room,mode:m.mode,role:m.role};
-  if(r.byte()!==FORMAT)return null;
-  const body=m.type==='snapshot'?{snapshot:getSnapshot(r)}:getInputs(r);
+  const format=r.byte();if(format!==FORMAT&&!(format===GROUP_FORMAT&&m.type==='snapshot'))return null;
+  const body=m.type==='snapshot'?{snapshot:getSnapshot(r,format===GROUP_FORMAT)}:getInputs(r);
   r.end();return {...head,...body};
  }catch{return null;}
 }

@@ -1,5 +1,5 @@
-/* The host's side of a match: both players, shots, damage, score and the
- * messages to the joining player. It knows nothing about drawing, so it runs
+/* The host's side of a match: the players, shots, damage, score and the
+ * messages to the joining players. It knows nothing about drawing, so it runs
  * either in the page's drawing loop or in a background worker (host-worker.js).
  */
 (function(root,factory){
@@ -12,7 +12,7 @@
   if(typeof window!=='undefined')window.IronholdHostMatch=api;
 })(typeof globalThis!=='undefined'?globalThis:this,function(Duo,Hits,Accuracy,NetSnapshot,Repeat,Link,RemoteShots){
   'use strict';
-  const IDS=['p1','p2'],LAG=Hits?.LAG_COMPENSATION;
+  const LAG=Hits?.LAG_COMPENSATION;
   function playerActor(id,p,team){const height=p.crouch?1.08:1.72;
     return {id,kind:'player',team,alive:p.alive,lifeId:p.lifeId,
       eye:{x:p.x,y:p.y+height*.92,z:p.z},hitboxes:p.alive?[
@@ -25,23 +25,47 @@
    *   actors()                  enemies' hitboxes
    *   hitActor(id,pellet,aim)   damage an enemy; true if it counted
    *   hit({part,seq,killed,target}) the host player's shot landed
-   *   hurt({part,seq,killed,from}) the host player was hit, from that spot
-   *   shot(shot)                the joining player fired; see remote-shots.js
+   *   hurt({part,seq,killed,from,by}) the host player was hit, from that spot
+   *   shot(shot)                a joining player fired; see remote-shots.js
    *   world(core)               extra snapshot fields
    *   ticked(core)              after each tick, before its snapshot is sent
    *   state(core)               the match changed state
    *   finished(core)            once, when the match ends                        */
+  const UP=Object.freeze({state:'up',waiting:false,leftMs:0,clear(){}});
+  /* One joining player's connection. */
+  const newPeer=()=>({link:new Link.LinkHealth(),connected:false,lastReceived:0,lastPing:0,pingSeq:0,rtt:0});
+  /* send(type,payload,to): `to` is the player the message is for. With one joining
+   * player it can be ignored. With more, the transport must deliver to that player
+   * only, and must say who each message came from in receive(); a message can't.
+   *
+   * With two players a dropout freezes the match. In PvP with more, the others play
+   * on. The missing player stands still at first, so dropping out can't dodge a
+   * bullet, then is off the field until their messages come back.                 */
+  const AWAY_MS=3000,MAX_SHOTS=8; // the newest shots in one snapshot, so it fits a packet
   class HostMatch{
-    constructor({mode,env,weapons,worldRayDistance,send,hooks={},bufferHost=false}){
-      Object.assign(this,{bufferHost,mode,env,weapons,worldRayDistance,send,hooks});
-      this.link=new Link.LinkHealth();
-      this.connected=false;this.lastReceived=0;this.lastPing=0;this.pingSeq=0;this.rtt=0;
+    constructor({mode,env,weapons,worldRayDistance,send,hooks={},bufferHost=false,ids=['p1','p2'],teams=null}){
+      Object.assign(this,{bufferHost,mode,env,weapons,worldRayDistance,send,hooks,ids,teams});
+      this.clients=ids.slice(1);this.peers=Object.fromEntries(this.clients.map(id=>[id,newPeer()]));
+      this.many=this.clients.length>1;this.playOn=this.many&&mode==='pvp';
       this.reset({matchId:null,matchRevision:0,announce:false});this.ready=false;
     }
+    /* The page and worker ask about the connection as a whole. */
+    get connected(){return this.clients.some(id=>this.peers[id].connected);}
+    set connected(yes){for(const id of this.clients)this.peers[id].connected=yes;}
+    get rtt(){return Math.max(...this.clients.map(id=>this.peers[id].rtt));}
+    set rtt(ms){for(const id of this.clients)this.peers[id].rtt=ms;}
+    /** The link that is holding the match up, if any. */
+    get link(){
+      if(this.playOn)return UP;
+      return (this.clients.map(id=>this.peers[id].link).find(l=>l.waiting))||this.peers.p2.link;
+    }
+    toAll(type,payload){for(const id of this.clients)this.send(type,payload,id);}
+    ackFor(id){return {matchId:this.matchId,matchRevision:this.matchRevision,...(this.many?{you:id}:{})};}
     reset({matchId,matchRevision,announce=true}){
-      this.link.clear();this.ready=true;this.connected=false;this.ended=false;this.lastState='lobby';this.localSeq=0;
-      this.shotQueue=[];this.shotInbox=new Repeat.Inbox();this.recentShots=new RemoteShots.Recent();this.localShotSeq=0;this.matchId=matchId;this.matchRevision=matchRevision;
-      this.core=new Duo.DuoHost({mode:this.mode,bufferInputs:true,bufferHost:this.bufferHost,...this.env});
+      for(const id of this.clients)this.peers[id].link.clear();
+      this.ready=true;this.connected=false;this.ended=false;this.lastState='lobby';this.localSeq=0;
+      this.shotQueue=[];this.shotInbox={};this.recentShots={};this.localShotSeq=0;this.matchId=matchId;this.matchRevision=matchRevision;
+      this.core=new Duo.DuoHost({mode:this.mode,bufferInputs:true,bufferHost:this.bufferHost,ids:this.ids,teams:this.teams,...this.env});
       this.history=new Hits.HitHistory({maxHistoryTicks:LAG.maxHistoryTicks});
       this.shots=new Hits.ShotAuthority({history:this.history,mode:this.mode,tickRate:60,maxRewindTicks:LAG.maxRewindTicks,
         weapons:this.weapons.map(w=>({id:w.id,rpm:w.rpm,range:w.range,damage:w.damage,
@@ -49,67 +73,78 @@
           falloffStart:w.falloffStart,falloffRange:w.falloffRange,falloffMin:w.falloffMin})),
         worldRayDistance:this.worldRayDistance});
       this.accuracy={};
-      for(const id of IDS){this.accuracy[id]=new Accuracy.AccuracyTracker(this.weapons);
+      for(const id of this.ids){this.accuracy[id]=new Accuracy.AccuracyTracker(this.weapons);
+        this.shotInbox[id]=new Repeat.Inbox();this.recentShots[id]=new RemoteShots.Recent();
         this.shots.admit('local-'+id,id,'rifle');}
       // prompt any already-started client to advertise readiness again
-      if(announce)this.send('ack',{matchId,matchRevision});
+      if(announce)for(const id of this.clients)this.send('ack',this.ackFor(id),id);
     }
     setReady(){this.core.setReady('p1');}
+    queuedBy(id){return this.shotQueue.reduce((n,s)=>n+(s.id===id),0);}
     /** view: the tick the host player's screen was showing, if it runs behind. */
     fire({seq,aim,weapon,view}){
-      if(this.shotQueue.length>=64){this.localShotSeq=seq;return;}
+      if(this.queuedBy('p1')>=64){this.localShotSeq=seq;return;}
       this.shotQueue.push({id:'p1',seq,aim,weapon,view,
         receivedTick:this.core.tick,afterSeq:this.core.lastSeq.p1,lifeId:this.core.players.p1.lifeId});
     }
-    /** End the match for both players. */
+    /** End the match for everyone. */
     end(win){this.core.finish('completed');
-      this.send('match-end',{win,matchId:this.matchId,score:{...this.core.score}});}
-    receive(m,now){
-      const core=this.core,playing=core.state==='playing';
+      this.toAll('match-end',{win,matchId:this.matchId,score:{...this.core.score}});}
+    /** from: the player the transport received this from, never what the message claims. */
+    receive(m,now,from='p2'){
+      const core=this.core,playing=core.state==='playing',peer=this.peers[from];
+      if(!peer)return;
       if(m.type==='hello'||m.type==='ready'){
-        this.connected=true;this.lastReceived=now;
-        const ack={matchId:this.matchId,matchRevision:this.matchRevision};
+        peer.connected=true;peer.lastReceived=now;
+        const ack=this.ackFor(from);
         if(m.type==='ready'&&m.matchId===this.matchId&&m.revision===1){
-          core.setReady('p2');ack.readyRevision=m.revision;
+          core.setReady(from);ack.readyRevision=m.revision;
         }
-        this.send('ack',ack);
-      }else if(!this.connected)return;
+        this.send('ack',ack,from);
+      }else if(!peer.connected)return;
       else if(m.type==='input'&&m.matchId===this.matchId&&playing){
-        this.lastReceived=now;
-        for(const c of m.prev||[])core.accept(c,'p2');
-        core.accept(m.input,'p2');
-        for(const shot of m.shots||[])this.receiveShot(shot);
+        peer.lastReceived=now;
+        for(const c of m.prev||[])core.accept(c,from);
+        core.accept(m.input,from);
+        for(const shot of m.shots||[])this.receiveShot(shot,from);
       }else if(m.type==='shot'&&m.matchId===this.matchId&&playing&&Number.isSafeInteger(m.seq)&&m.seq>=0){
-        this.lastReceived=now;
-        this.receiveShot(m);
+        peer.lastReceived=now;
+        this.receiveShot(m,from);
       }else if(m.type==='ping'&&Number.isSafeInteger(m.nonce)){
-        this.lastReceived=now;this.send('pong',{nonce:m.nonce});
-      }else if(m.type==='pong'&&Number.isSafeInteger(m.nonce)&&m.nonce===this.pingSeq){
-        const took=Math.max(0,now-this.lastPing);
-        this.rtt=Math.min(500,this.rtt?this.rtt*.8+took*.2:took);
+        peer.lastReceived=now;this.send('pong',{nonce:m.nonce},from);
+      }else if(m.type==='pong'&&Number.isSafeInteger(m.nonce)&&m.nonce===peer.pingSeq){
+        const took=Math.max(0,now-peer.lastPing);
+        peer.rtt=Math.min(500,peer.rtt?peer.rtt*.8+took*.2:took);
       }
     }
-    /** Queue a shot from the joining player, once however many copies arrive. */
-    receiveShot(m){
+    /** Queue a shot from a joining player, once however many copies arrive. */
+    receiveShot(m,from){
       const {core}=this;
-      if(this.shotQueue.length>=64||!this.weapons.some(w=>w.id===m.weapon)||!this.shotInbox.isNew(m.seq))return;
+      if(this.queuedBy(from)>=64||!this.weapons.some(w=>w.id===m.weapon)||!this.shotInbox[from].isNew(m.seq))return;
       // A shot held up by a dropout is too old to be fair.
-      if(m.after<core.lastConsumedSeq.p2-30)return;
+      if(m.after<core.lastConsumedSeq[from]-30)return;
       // Wait for the movement sent before the shot, but not for a made-up later one.
-      const afterSeq=Number.isSafeInteger(m.after)?Math.min(m.after,core.lastSeq.p2+4):core.lastSeq.p2;
-      this.shotQueue.push({id:'p2',seq:m.seq,weapon:m.weapon,aim:m.aim,view:m.view,
-        receivedTick:core.tick,afterSeq,lifeId:core.players.p2.lifeId});
+      const afterSeq=Number.isSafeInteger(m.after)?Math.min(m.after,core.lastSeq[from]+4):core.lastSeq[from];
+      this.shotQueue.push({id:from,seq:m.seq,weapon:m.weapon,aim:m.aim,view:m.view,
+        receivedTick:core.tick,afterSeq,lifeId:core.players[from].lifeId});
     }
     /** Pings and dropouts, called often. Returns 'lost', 'resumed' or ''. While
      *  link.waiting, call this but not tick(): the match is frozen. */
     service(now,elapsedMs){
-      const {core,link}=this;
-      const change=link.update({active:!this.ended&&core.state==='playing',quietMs:now-this.lastReceived,frameMs:elapsedMs});
-      if(change==='lost')core.finish('peer-disconnected');
-      // The joining player sends nothing else during the countdown.
-      const every=link.waiting||core.state==='countdown'?Link.LINK.pingMs:1000;
-      if(this.connected&&now-this.lastPing>every){this.lastPing=now;this.send('ping',{nonce:++this.pingSeq});}
-      return change;
+      const {core}=this,wasWaiting=this.link.waiting;let lost=false;
+      for(const id of this.clients){
+        const peer=this.peers[id],{link}=peer;
+        const change=link.update({active:!this.ended&&core.state==='playing',quietMs:now-peer.lastReceived,frameMs:elapsedMs});
+        if(this.playOn){if(core.state==='playing')core.setAway(id,link.state==='lost'||link.waiting&&link.waitedMs>=AWAY_MS);}
+        else if(change==='lost')lost=true;
+        // A joining player sends nothing else during the countdown.
+        const every=link.state!=='up'||core.state==='countdown'?Link.LINK.pingMs:1000;
+        if(peer.connected&&now-peer.lastPing>every){peer.lastPing=now;this.send('ping',{nonce:++peer.pingSeq},id);}
+      }
+      // Playing on needs someone to play against, or the hope of their return.
+      if(this.playOn&&core.state==='playing')lost=!this.ids.some(a=>!core.away.has(a)&&this.ids.some(b=>core.areEnemies(a,b)&&this.peers[b]?.link.state!=='lost'));
+      if(lost){core.finish('peer-disconnected');return 'lost';}
+      return wasWaiting&&!this.link.waiting&&core.state==='playing'?'resumed':'';
     }
     /** A numbered command from a page that predicts the host player's movement. */
     hostInput(input){if(this.core.state==='playing')this.core.accept(input,'p1');}
@@ -121,21 +156,21 @@
       core.step();
       if(core.state==='playing'){
         hooks.stepWorld?.();
-        this.history.record(core.tick,[playerActor('p1',core.players.p1,'allies'),
-          playerActor('p2',core.players.p2,mode==='pvp'?'opponents':'allies'),...(hooks.actors?.()||[])]);
-        for(const id of IDS){
+        this.history.record(core.tick,[...this.ids.map(id=>playerActor(id,core.players[id],
+          mode==='coop'?'allies':'side-'+(core.teams?core.teams[id]:id))),...(hooks.actors?.()||[])]);
+        for(const id of this.ids){
           const peer=shots.peers.get('local-'+id),p=core.players[id],weapon=this.weapons[p.weapon].id;
           if(peer.weaponId!==weapon||(!p.reloadUntil&&p.mag>peer.mag))shots.hostEquip('local-'+id,weapon,p.mag);
           this.accuracy[id].step(p,core.lastCommand[id]?.ads,core.tick,Duo.DT);
         }
         this.resolveShots();
-        for(const id of IDS){
+        for(const id of this.ids){
           const p=core.players[id];p.mag=shots.peers.get('local-'+id).mag;p.inventory[p.weapon].mag=p.mag;
         }
       }else if(this.shotQueue.length&&core.state==='finished')this.shotQueue=[];
       hooks.ticked?.(core);
       const changed=core.state!==this.lastState;
-      if(core.tick%LAG.snapshotTicks===0||changed)this.send('snapshot',{snapshot:this.snapshot()});
+      if(core.tick%LAG.snapshotTicks===0||changed)this.sendSnapshots();
       if(changed){this.lastState=core.state;hooks.state?.(core);}
       if(core.state==='finished'&&!this.ended){this.ended=true;hooks.finished?.(core);}
     }
@@ -143,7 +178,7 @@
       // Consume bounded, authenticated-intent *test* queue. In real MoQ the peer id
       // MUST come from a cryptographically admitted transport session.
       const {core,mode,hooks}=this;
-      for(const req of this.shotQueue.splice(0,16)){
+      for(const req of this.shotQueue.splice(0,8*this.ids.length)){
         const id=req.id,p=core.players[id],waited=core.tick-req.receivedTick;
         // Movement sent before the shot may still be queued. Play it first, so the
         // shot leaves from where the shooter stood, and rewind by the extra wait.
@@ -156,8 +191,8 @@
         const aim=req.aim||{x:-Math.sin(p.yaw)*Math.cos(p.pitch),
           y:Math.sin(p.pitch),z:-Math.cos(p.yaw)*Math.cos(p.pitch)};
         // Judge each shot against what its shooter saw: the network and display
-        // delay for the joining player, only the display delay for the host.
-        const estimate=id==='p1'?0:this.rtt+Math.max(0,waited-1)*1000/60+LAG.interpolationMs;
+        // delay for a joining player, only the display delay for the host.
+        const estimate=id==='p1'?0:this.peers[id].rtt+Math.max(0,waited-1)*1000/60+LAG.interpolationMs;
         const shot=this.shots.receive('local-'+id,{seq:req.seq,aim},
           {nowTick:core.tick,interpolationMs:Math.min(500,Hits.shownDelayMs(core.tick,req.view,estimate,
             {trustMs:id==='p1'?250:LAG.viewTrustMs})),
@@ -168,30 +203,36 @@
         p.mag=shot.remainingMag;p.inventory[p.weapon].mag=p.mag;
         const from=playerActor(id,p).eye;
         const seen=RemoteShots.describe({tick:core.tick,seq:req.seq,weapon:req.weapon,from,aim,spread,pellets:shot.pellets});
-        if(id==='p1')this.recentShots.add(seen);else hooks.shot?.(seen);
+        if(this.many)seen.by=id;
+        this.recentShots[id].add(seen);if(id!=='p1')hooks.shot?.(seen);
         for(const pellet of shot.pellets){
           if(pellet.status!=='hit')continue;
           const target=pellet.targetId;let hit=false,killed=false;
-          if(mode==='pvp'&&IDS.includes(target)){
+          if(mode==='pvp'&&this.ids.includes(target)){
             hit=core.damage(target,pellet.damage,id);killed=hit&&!core.players[target].alive;
-            if(hit&&target==='p1')hooks.hurt?.({part:pellet.part,seq:req.seq,killed,from});
+            if(hit&&target==='p1')hooks.hurt?.({part:pellet.part,seq:req.seq,killed,from,...(this.many?{by:id}:{})});
           }else if(mode==='coop'&&target.startsWith('ai-')){
             const result=hooks.hitActor?.(target,pellet,aim);hit=!!result;killed=!!result?.killed;
           }
           if(!hit)continue;
-          this.send('hit-confirmed',{seq:req.seq,shooter:id,part:pellet.part,target,killed});
+          // Everyone hears of a kill; a hit concerns only the two players in it.
+          for(const to of this.clients)if(!this.many||killed||to===id||to===target)
+            this.send('hit-confirmed',{seq:req.seq,shooter:id,part:pellet.part,target,killed},to);
           if(id==='p1')hooks.hit?.({part:pellet.part,seq:req.seq,killed,target});
         }
       }
     }
-    snapshot(){
+    sendSnapshots(){for(const id of this.clients)this.send('snapshot',{snapshot:this.snapshot(id)},id);}
+    /** The match as sent to one joining player: their own motion exact, and others' shots. */
+    snapshot(to='p2'){
       // Transport-only quantization: authoritative simulation and hitboxes retain
       // full precision. MoQ Latest has a strict 1024-byte compressed object cap.
-      // `remote` duplicates players.p2; dropping it pays for p2's exact motion.
-      const {core}=this,{remote,...world}=core.snapshot(),shots=this.recentShots.at(core.tick);
-      return NetSnapshot.compact({...world,ackSeq:core.lastConsumedSeq.p2,matchRevision:this.matchRevision,
+      // `remote` duplicates players.p2; dropping it pays for the exact motion.
+      const {core}=this,{remote,...world}=core.snapshot(),shots=(this.many?this.ids.filter(id=>id!==to):['p1']).flatMap(id=>this.recentShots[id].at(core.tick))
+        .sort((a,b)=>a.tick-b.tick).slice(-MAX_SHOTS);
+      return NetSnapshot.compact({...world,ackSeq:core.lastConsumedSeq[to],matchRevision:this.matchRevision,
         time:core.matchTicks/60,kills:0,ai:[],matchId:this.matchId,over:core.state==='finished',
-        win:core.score.p1>core.score.p2,...(shots.length?{shots}:{}),...this.hooks.world?.(core)},{exactPlayer:'p2'});
+        win:this.mode==='pvp'&&this.ids.every(id=>!core.areEnemies('p1',id)||core.sideScore('p1')>core.sideScore(id)),...(shots.length?{shots}:{}),...this.hooks.world?.(core)},{exactPlayer:to});
     }
   }
   return Object.freeze({HostMatch,playerActor});

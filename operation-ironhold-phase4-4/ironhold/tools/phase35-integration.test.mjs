@@ -10,7 +10,7 @@ test('multiplayer bootstraps shared simulation and host shot authority',()=>{
  assert.match(section,/new coreAPI\.DuoHost/);
  assert.match(section,/new coreAPI\.FixedClock/);
  assert.match(hostMatch,/new Hits\.ShotAuthority/);
- assert.match(hostMatch,/for\(const id of IDS\)[\s\S]*shots\.admit\('local-'\+id,id,'rifle'\)/);
+ assert.match(hostMatch,/for\(const id of (?:this\.)?ids\)[\s\S]*shots\.admit\('local-'\+id,id,'rifle'\)/);
 });
 test('multiplayer does not apply renderer-ray player or AI damage',()=>{
  const shooter=html.slice(html.indexOf('function fireWeapon(shown)'),html.indexOf('function damageEnemy('));

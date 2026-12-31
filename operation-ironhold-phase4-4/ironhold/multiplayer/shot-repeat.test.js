@@ -35,6 +35,6 @@ test('the game page repeats shots and lets each one through once',()=>{
   assert.match(html,/send\('input',\{\.\.\.outbox\.packet\(input\),matchId\}\)/);
   assert.match(html,/outbox\.clear\(\);localView/);
   const hostMatch=fs.readFileSync(path.join(__dirname,'host-match.js'),'utf8');
-  assert.equal(hostMatch.match(/shotQueue\.push\(\{id:'p2'/g).length,1);
-  assert.match(hostMatch,/!this\.shotInbox\.isNew\(m\.seq\)\)return;/);
+  assert.equal(hostMatch.match(/shotQueue\.push\(\{id:from/g).length,1);
+  assert.match(hostMatch,/!this\.shotInbox\[from\]\.isNew\(m\.seq\)\)return;/);
 });
