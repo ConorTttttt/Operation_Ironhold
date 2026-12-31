@@ -1376,6 +1376,14 @@ THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begi
   .replace('getDirectionalDirectLightIrradiance( directionalLight, geometry, directLight );',
     'if ( dot( geometry.normal, directionalLight.direction ) > 0.0 ) { getDirectionalDirectLightIrradiance( directionalLight, geometry, directLight );')
   .replace(/(RE_Direct\( directLight, geometry, material, reflectedLight \);)(\s*\}\s*#pragma unroll_loop_end\s*#endif\s*#if \( NUM_RECT)/, '$1 }$2');
+/* Seen towards the sun, wet ground and barrel lids mirror so much of it that they went pure white.
+   Shine up to 0.15 is left as it is; anything stronger is eased in and never passes 0.42. The gun in
+   your hands has lights of its own (no sky light) and keeps its look. */
+THREE.ShaderChunk.lights_fragment_end += `
+  #if NUM_HEMI_LIGHTS > 0
+    { float shine = max( reflectedLight.directSpecular.r, max( reflectedLight.directSpecular.g, reflectedLight.directSpecular.b ) );
+      if ( shine > 0.15 ) reflectedLight.directSpecular *= ( 0.15 + 0.27 * ( shine - 0.15 ) / ( shine + 0.12 ) ) / shine; }
+  #endif`;
 /* Lets the same corner land on exactly the same spot in two different shaders, which
    drawing depth first relies on (see DEPTH_FIRST). */
 THREE.ShaderChunk.clipping_planes_pars_vertex += '\ninvariant gl_Position;\n';
