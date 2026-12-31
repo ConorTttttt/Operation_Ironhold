@@ -4748,14 +4748,20 @@ function armSoldier(p, i){
   /* shots, flashes and tracers all start at this point */
   gun.object.add(p.gunMuzzle); p.gunMuzzle.position.copy(gun.muzzle);
 }
-/** Lighter bodies for men who are only a few pixels tall. */
-function soldierDetail(p){
-  const s = p.soldier, d = s.root.position.distanceTo(camera.position) * camera.fov/BASE_FOV;
-  s.setLod(d < (s.lod===0 ? 13 : 11) ? 0 : d < (s.lod===2 ? 28 : 32) ? 1 : 2);
+/** Lighter bodies for men who are only a few pixels tall, and never more than two of the full ones. */
+function soldierDetail(p, mayBeFull = true){
+  const s = p.soldier, d = soldierRange(s);
+  s.setLod(mayBeFull && d < (s.lod===0 ? 13 : 11) ? 0 : d < (s.lod===2 ? 28 : 32) ? 1 : 2);
 }
+const soldierRange = s => s.root.visible ? s.pos.distanceTo(camera.position) * camera.fov/BASE_FOV : Infinity;
 const _foePose = {};
 /** Every enemy, once a frame, from wherever the game has just put them. */
 function updateSoldiers(dt){
+  let near = Infinity, second = Infinity;
+  for (const e of enemies) if (e.p.soldier){
+    const d = soldierRange(e.p.soldier);
+    if (d < near){ second = near; near = d; } else if (d < second) second = d;
+  }
   for (const e of enemies){
     const p = e.p, s = p.soldier;
     if (!s) continue;
@@ -4765,7 +4771,7 @@ function updateSoldiers(dt){
       s.die(d, e.deathHead);
     }
     s.root.visible = e.obj.visible || s.dead;
-    soldierDetail(p);
+    soldierDetail(p, soldierRange(s) <= second);
     s.update(Object.assign(_foePose, {x:e.obj.position.x, y:e.obj.position.y, z:e.obj.position.z, yaw:e.obj.rotation.y,
       pitch:e.aimPitch, crouch:false, grounded:true, reloading:e.reloadT > 0, reloadSeconds:2.45,
       aim:!!localMP?.isClient || e.state===ST.COMBAT || e.state===ST.ALERT}), dt);

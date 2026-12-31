@@ -114,7 +114,7 @@ class Soldier{
   }
   /** A shot: the weapon jumps back into the shoulder. */
   fire(strength=1){this.kickV+=9*strength;}
-  setLod(i){i=Math.min(i,this.lods.length-1);if(i===this.lod)return;this.lod=i;this.lods.forEach((l,j)=>l.forEach(m=>{m.visible=j===i;}));}
+  setLod(i){i=Math.min(i,this.lods.length-1);if(i===this.lod)return;this.lod=i;this.lods.forEach((l,j)=>l.forEach(m=>{m.visible=j===i;}));this.shade.forEach(m=>{m.visible=i===0;});}
   dispose(){this.scene.remove(this.root);if(this.weapon)this.scene.remove(this.weapon.object);this.skeleton.dispose();}
 
   /** s: {x,y,z,yaw,pitch,crouch,grounded,aim,reloading}. Call once per drawn frame. */
@@ -451,12 +451,16 @@ class Soldier{
 const foot=sd=>({sd,at:new V(),from:new V(),yaw:0,fromYaw:0,planted:true,lift:0,heel:0,u:0,u0:0,p:0});
 
 /** A copy of the model with its own bones; shapes and materials are shared. */
+const SHADE=new THREE.MeshBasicMaterial({colorWrite:false,depthWrite:false,skinning:true});
 function cloneBody(scene,out){
   const copy=scene.clone(true),bones={};copy.traverse(o=>{if(o.isBone)bones[o.name]=o;});
   let src=null;scene.traverse(o=>{if(o.isSkinnedMesh&&!src)src=o.skeleton;});
   out.skeleton=new THREE.Skeleton(src.bones.map(b=>bones[b.name]),src.boneInverses);out.bones=bones;
   copy.traverse(o=>{if(!o.isSkinnedMesh)return;o.bind(out.skeleton,o.bindMatrix);o.receiveShadow=true;
-    const l=+(/LOD(\d)/.exec(o.name)||[0,0])[1];(out.lods[l]=out.lods[l]||[]).push(o);o.castShadow=true;});
+    const l=+(/LOD(\d)/.exec(o.name)||[0,0])[1];(out.lods[l]=out.lods[l]||[]).push(o);o.castShadow=l>0;});
+  /* up close the next lighter body casts the shadow, unseen itself */
+  out.shade=(out.lods[1]||[]).map(o=>{const c=o.clone();c.name='shade';c.material=SHADE;c.castShadow=true;c.receiveShadow=false;c.renderOrder=1e3;c.bind(out.skeleton,o.bindMatrix);o.parent.add(c);return c;});
+  if(!out.shade.length)out.lods[0].forEach(o=>{o.castShadow=true;});
   return copy;
 }
 /** Prepares a loaded GLB for any number of soldiers. */
