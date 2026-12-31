@@ -50,6 +50,13 @@ def crack(seed, shot, seconds=.9):
         at = int((delay + rng.uniform(-.006, .006)) * SR); out[at:] += level * filt(snap, 'low', dull)[:n - at] * rng.uniform(.6, 1, 2)
     return out
 
+def roar(shot, tail):
+    """The rolling part of a big shot. The recording's own dies in a moment, so its level is evened out and faded afresh."""
+    x = filt(filt(shot, 'high', 420), 'low', 5200)
+    level = np.sqrt(filt((x ** 2).mean(1, keepdims=True), 'low', 25, 1).clip(1e-9))
+    x = x / (level + .002 * level.max()); t = np.arange(len(x)) / SR
+    return x * (np.exp(-t / tail) * np.minimum(1, t / .002))[:, None]
+
 for i in 1, 2, 3:
     rifle, pistol = load(f'rifle_{i}'), load(f'pistol_{i}')
     shotgun, sniper = load(f'shotgun_{i}'), load(f'sniper_{i}')
@@ -63,7 +70,8 @@ for i in 1, 2, 3:
     puff = lambda x, lo, hi, tail: fade(filt(filt(x, 'high', lo), 'low', hi, 4), tail, .012)
     save(f'q9_{i}', add((puff(pitched(pistol, 1.1), 110, 2100, .045), 1), (thump(.12, 190, 90, .012, .025), .30), (filt(load('pistol_bolt'), 'high', 900), .10)), .80)
     body = punch(add((puff(sniper, 90, 6500, .14), 1), (filt(rifle, 'high', 1500), .30), (thump(.3, 140, 50, .022, .055), .40), (filt(load('rifle_bolt'), 'high', 900), .14)), 2.2)
-    save(f'sa8_{i}', punch(add((body, .62), (crack(i, sniper), 1)), 1.7))
+# Loud on a small speaker too, which plays nothing under about 400 Hz: a long roar above that, not more thump.
+    save(f'sa8_{i}', punch(add((body, .50), (crack(i, sniper), 1), (roar(sniper, .10), .80), (roar(sniper, .32), .16)), 2.6))
 for i in 1, 2:
     save(f'wr62_far_{i}', pitched(load(f'rifle_far_{i}'), .82))
     save(f'ds12_far_{i}', pitched(load(f'shotgun_far_{i}'), 1.12))

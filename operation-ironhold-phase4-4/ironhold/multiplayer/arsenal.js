@@ -54,7 +54,7 @@
       adsFov:46,adsSpread:.30,adsTime:.20,noise:9,shellBig:false,flash:.18,
       model:{...SHORT,file:'q9_pistol',grips:'q9',far:.44}},
     {id:'sa8',slot:3,name:'SA-8 HUSH',blurb:'Fires as you click, two body shots to kill',
-      sound:'sa8',volume:.62,handling:'rifle',handlingRate:.84,suppressed:true,
+      sound:'sa8',volume:1.15,handling:'rifle',handlingRate:.84,
       magSize:10,reserve:40,maxReserve:40,damage:80,headMult:2.0,lowerMult:.75,rpm:140,auto:false,semiToggle:false,pellets:1,
       spreadBase:.100,spreadMax:.150,spreadShot:.030,spreadRecover:.30,moveSpread:.080,airSpread:.170,crouchMult:.55,
       recoilKick:.100,recoilRot:.120,camPitch:.034,camYaw:.008,fovKick:1.3,
