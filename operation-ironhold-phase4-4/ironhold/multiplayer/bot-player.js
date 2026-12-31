@@ -4,10 +4,10 @@
  * It can only miss, wait or look the wrong way, never cheat on speed, ammo or damage.
  */
 (function(root,factory){
-  const api=factory();
+  const api=factory(typeof module==='object'&&module.exports?require('./items.js'):root.IronholdItems);
   if(typeof module==='object'&&module.exports)module.exports=api;
   if(typeof window!=='undefined')window.IronholdBot=api;
-})(typeof globalThis!=='undefined'?globalThis:this,function(){
+})(typeof globalThis!=='undefined'?globalThis:this,function(Items){
   'use strict';
   const TICK=1/60,PI=Math.PI,clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
   const turn=(to,from)=>Math.atan2(Math.sin(to-from),Math.cos(to-from));
@@ -16,11 +16,12 @@
    * target. error: how far off its aim wanders, in radians. settle: seconds on target
    * until that has halved. burst and rest: rounds and seconds. head: share of fights
    * where it goes for the head, and aimAt how far below the top of it it aims otherwise:
-   * the chest, or for the easy bot the belly, where a sniper round doesn't kill. sprint: whether it runs between fights. */
+   * the chest, or for the easy bot the belly, where a sniper round doesn't kill. sprint: whether it runs between fights.
+   * items: how often it throws a grenade after someone who got away; 0 means it uses none. */
   const SKILLS=Object.freeze({
-    easy:Object.freeze({react:.75,lag:15,error:.06,settle:2.4,turnRate:3.2,burst:[2,4],rest:[.6,1.1],tap:.42,head:0,aimAt:.66,strafe:.45,sprint:false}),
-    regular:Object.freeze({react:.42,lag:10,error:.048,settle:1.3,turnRate:5.5,burst:[3,6],rest:[.3,.6],tap:.27,head:.12,aimAt:.44,strafe:.8,sprint:true}),
-    hard:Object.freeze({react:.24,lag:6,error:.028,settle:.7,turnRate:9,burst:[5,10],rest:[.14,.32],tap:.19,head:.35,aimAt:.44,strafe:1,sprint:true})
+    easy:Object.freeze({react:.75,lag:15,error:.06,settle:2.4,turnRate:3.2,burst:[2,4],rest:[.6,1.1],tap:.42,head:0,aimAt:.66,strafe:.45,sprint:false,items:0}),
+    regular:Object.freeze({react:.42,lag:10,error:.048,settle:1.3,turnRate:5.5,burst:[3,6],rest:[.3,.6],tap:.27,head:.12,aimAt:.44,strafe:.8,sprint:true,items:.35}),
+    hard:Object.freeze({react:.24,lag:6,error:.028,settle:.7,turnRate:9,burst:[5,10],rest:[.14,.32],tap:.19,head:.35,aimAt:.44,strafe:1,sprint:true,items:.6})
   });
   /* How it likes to use each gun: the distance it tries to keep, and how often it picks it. */
   const GUNS=Object.freeze({rifle:{range:14,pick:5},shotgun:{range:5,pick:2},pistol:{range:11,pick:2},sniper:{range:26,pick:1}});
@@ -109,14 +110,14 @@
     constructor({world,body,weapons,skill='regular',random=Math.random,paths=null}){
       Object.assign(this,{world,weapons,random,skill:SKILLS[skill]||SKILLS.regular});
       this.paths=paths||new Paths(world,body);
-      this.lifeId=null;this.seq=0;this.shots=0;this.reload=0;this.jump=0;this.newLife(null);
+      this.lifeId=null;this.seq=0;this.shots=0;this.reload=0;this.jump=0;this.toss=0;this.smoke=[];this.newLife(null);
     }
     between([a,b]){return a+(b-a)*this.random();}
     newLife(p){
       this.lifeId=p?p.lifeId:null;this.yaw=p?.shield?.yaw??p?.yaw??0;this.pitch=0;this.hp=p?p.hp+p.armor:0;
       this.sees=false;this.onTarget=0;this.unseen=Infinity;this.known=null;this.way=[];this.goal=null;this.thinkAt=0;
       this.trail=[];this.off={x:0,y:0,goalX:0,goalY:0,until:0};
-      this.side=this.random()<.5?1:-1;this.sideFor=0;this.pause=0;this.left=0;this.nextShot=0;this.stuck=0;this.was=null;this.stale=0;this.foeHealth=0;this.duck=false;this.wishFor=0;
+      this.side=this.random()<.5?1:-1;this.sideFor=0;this.pause=0;this.left=0;this.nextShot=0;this.stuck=0;this.was=null;this.stale=0;this.foeHealth=0;this.duck=false;this.wishFor=0;this.heal=false;this.tossUntil=0;
       const guns=this.weapons.map((w,i)=>[i,GUNS[w.id]?.pick||0]);
       let n=this.random()*guns.reduce((t,g)=>t+g[1],0);
       this.gun=(guns.find(g=>(n-=g[1])<0)||[0])[0];
@@ -125,22 +126,24 @@
     eye(p){return {x:p.x,y:p.y+(p.crouch?1.08:1.72)*.92,z:p.z};}
     clear(from,to){
       const d={x:to.x-from.x,y:to.y-from.y,z:to.z-from.z},n=Math.hypot(d.x,d.y,d.z);
-      return n<.1||this.world.worldRayDistance(from,{x:d.x/n,y:d.y/n,z:d.z/n},n)>=n-.05;
+      return n<.1||!Items.hidden(from,to,this.smoke)&&this.world.worldRayDistance(from,{x:d.x/n,y:d.y/n,z:d.z/n},n)>=n-.05;
     }
     /** One 60th of a second. me and foe are players from the snapshot; shots are the
      *  other player's recent ones. Returns an input, and a shot when it fires. */
-    think({me,foe,tick,shots=[]}){
+    think({me,foe,tick,shots=[],items=[]}){
       const s=this.skill;
       if(this.lifeId!==me.lifeId)this.newLife(me);
       const idle={seq:++this.seq,forward:0,strafe:0,yaw:this.yaw,pitch:this.pitch,sprint:false,crouch:false,
-        jump:false,reload:false,weapon:this.gun,ads:false,jumpPress:this.jump,reloadPress:this.reload};
+        jump:false,reload:false,weapon:this.gun,ads:false,jumpPress:this.jump,reloadPress:this.reload,throwPress:this.toss,heal:false};
       if(!me.alive)return {input:idle};
       // The match may choose the gun, as in a mode where it is earned.
       this.wishFor=me.weapon===this.gun?0:this.wishFor+1;if(this.wishFor>45){this.gun=idle.weapon=me.weapon;this.wishFor=0;}
       const gun=this.weapons[me.weapon],like=GUNS[gun.id]||GUNS.rifle;
       const eye=this.eye(me),dist=Math.hypot(foe.x-me.x,foe.y-me.y,foe.z-me.z);
       this.trail.push({x:foe.x,y:foe.y,z:foe.z});if(this.trail.length>s.lag+1)this.trail.shift();
+      this.smoke=Items.clouds(items,tick);
       this.notice({me,foe,eye,dist,tick,shots});
+      const run=this.flee(me,items,tick),throwing=!run&&this.lob(me,eye,tick);this.mend(me,!!run||throwing);
 
       /* ---- looking ---- */
       const engaged=this.sees&&this.onTarget>=s.react;
@@ -174,6 +177,7 @@
           else if(this.open(me,forward,0))strafe=0;
           else forward=strafe=0;
         }
+      }else if(this.heal||throwing){             // stands still for it
       }else if(!this.sees||dist>keep){
         walk=this.travel(me,foe,tick);
         if(walk&&!this.sees){lookYaw=walk.yaw;
@@ -181,6 +185,7 @@
           if(this.known&&(tick<this.faceUntil||(this.unseen<6&&Math.hypot(this.known.x-me.x,this.known.z-me.z)<9)))lookYaw=Math.atan2(me.x-this.known.x,me.z-this.known.z);
         }
       }
+      if(throwing){lookYaw=throwing.yaw;lookPitch=throwing.pitch;}
       const most=s.turnRate*TICK*(this.sees?1:.7),dy=turn(lookYaw,this.yaw);
       this.yaw+=clamp(dy*.22,-most,most);
       this.pitch=clamp(this.pitch+clamp((lookPitch-this.pitch)*.22,-most,most),-1.5,1.5);
@@ -189,14 +194,16 @@
         sprint=s.sprint&&walk.far&&forward>.9&&!this.sees;
       }
 
+      if(run){const a=turn(run.yaw,this.yaw);forward=Math.cos(a);strafe=-Math.sin(a);sprint=forward>.9;}
+
       /* ---- the gun ---- */
-      const busy=me.reloadUntil>tick||tick<me.switchUntil||me.weapon!==this.gun;
+      const busy=throwing||this.heal||me.healT>0||me.reloadUntil>tick||tick<me.switchUntil||me.weapon!==this.gun;
       if(!busy&&me.reserve>0&&(me.mag===0||(this.unseen>1.5&&me.mag<gun.magSize*.5)))this.reload++;
       if(me.mag===0&&me.reserve===0&&!busy)this.gun=this.weapons.findIndex((w,i)=>me.inventory?.[i]&&me.inventory[i].mag+me.inventory[i].reserve>0);
       if(this.gun<0)this.gun=me.weapon;
       const ads=this.sees&&!busy&&(gun.id==='sniper'||(gun.id!=='shotgun'&&dist>9));
       const input={...idle,forward,strafe,sprint,yaw:this.yaw,pitch:this.pitch,crouch:engaged&&this.duck&&!forward,ads,
-        weapon:this.gun,reloadPress:this.reload,jumpPress:this.jump};
+        weapon:this.gun,reloadPress:this.reload,jumpPress:this.jump,throwPress:this.toss,heal:this.heal};
       let shot=null;
       if(engaged&&aimed&&!busy&&me.mag>0&&!foe.shield&&foe.alive&&tick>=this.nextShot&&dist<gun.range*.8){
         shot={seq:++this.shots,after:input.seq,weapon:gun.id,view:tick,
@@ -219,6 +226,8 @@
         const near=foe.alive&&dist<62&&inView,chest=near&&this.clear(eye,{x:foe.x,y:foe.y+head*.63,z:foe.z});
         this.headOnly=near&&!chest&&this.clear(eye,{x:foe.x,y:foe.y+head-.12,z:foe.z});
         this.sees=chest||this.headOnly;
+        // Out of sight for now: a frag may bring them out.
+        if(was&&!this.sees&&foe.alive&&me.grenades&&this.random()<this.skill.items)this.tossUntil=tick+90;
         if(this.sees&&!was&&this.unseen>1.2){this.onTarget=0;this.high=this.random()<this.skill.head;}
       }
       if(this.sees){this.onTarget+=TICK;this.unseen=0;this.known={x:foe.x,y:foe.y,z:foe.z};return;}
@@ -235,6 +244,34 @@
         this.unseen=Math.min(this.unseen,3);
         if(hurt)this.faceUntil=tick+45;
       }
+    }
+    /** Uses its medical kit once it is hurt and nobody is in sight. */
+    mend(me,busy){
+      const safe=!this.sees&&!busy&&me.medkits>0&&me.hp<100;
+      this.heal=!!this.skill.items&&safe&&(this.heal||me.hp<=55&&this.unseen>1.2);
+    }
+    /** Which way to aim a grenade at where the player was last seen, or null when it won't throw. */
+    lob(me,eye,tick){
+      if(me.throwAt)return this.aim||null;
+      const k=this.known;this.aim=null;
+      if(tick>=this.tossUntil||!me.grenades||this.sees||!k||me.reloadUntil>tick||tick<me.switchUntil)return null;
+      const d=Math.hypot(k.x-me.x,k.z-me.z),yaw=Math.atan2(me.x-k.x,me.z-k.z),pitch=clamp((d-13)*.035,-.3,.4);
+      const out={x:eye.x-Math.sin(yaw)*3.5,y:eye.y+pitch*3.5,z:eye.z-Math.cos(yaw)*3.5};
+      if(d<8||d>24||!this.clear(eye,out)){this.tossUntil=0;return null;} // too near, or it would come back
+      if(Math.abs(turn(yaw,this.yaw))<.05&&Math.abs(pitch-this.pitch)<.05){this.toss++;this.tossUntil=0;}
+      return this.aim={yaw,pitch};
+    }
+    /** Away from a frag at its feet, once it has had time to notice it. */
+    flee(me,items,tick){
+      if(!this.skill.items)return null;
+      const near=items.find(i=>i.kind===Items.FRAG&&!i.off&&i.at-tick<Items.BLAST.fuse-25&&Math.hypot(i.x-me.x,i.y-me.y,i.z-me.z)<Items.BLAST.reach);
+      if(!near)return null;
+      const away=Math.atan2(near.x-me.x,near.z-me.z);
+      for(const a of [0,.6,-.6,1.2,-1.2,1.8,-1.8]){
+        const yaw=away+a,to={x:me.x-Math.sin(yaw)*1.2,y:me.y,z:me.z-Math.cos(yaw)*1.2};
+        if(this.paths.straight({x:me.x,y:me.y,z:me.z},to))return {yaw};
+      }
+      return null;
     }
     /** Its aim drifts around the target like a hand does, rather than jumping about. */
     wander(tick,size){
@@ -296,7 +333,7 @@
         if(m.type==='ack'&&m.matchId!==matchId){matchId=m.matchId;brain.newLife(null);send('ready',{matchId,revision:1});}
         else if(m.type==='ping'){send('pong',{nonce:m.nonce});channel.nudge();}
         else if(m.type==='snapshot'&&m.snapshot.state==='playing'&&m.snapshot.matchId===matchId){
-          const {players,tick,shots}=m.snapshot,{input,shot}=brain.think({me:players.p2,foe:players.p1,tick,shots});
+          const {players,tick,shots,items}=m.snapshot,{input,shot}=brain.think({me:players.p2,foe:players.p1,tick,shots,items});
           send('input',{matchId,input});if(shot)send('shot',{matchId,...shot});
         }
       }};
