@@ -85,10 +85,13 @@ function closeHand(rest,sd,amount,index,thumb){
 /* ---- weapons ----------------------------------------------------------- */
 /* Where the hands go, in the weapon's own space (muzzle -Z, up +Y), and where the
    weapon sits when it is up: relative to the middle of the shoulders. */
+/* The hollow between the vest's strap and the right arm, from the middle of the shoulders
+   and turning with the chest. The butt of a gun with a stock sits here. */
+const POCKET=[.138,.028,-.076],BLADE=.36;
 const HOLDS={
-  long:{right:[0,-.095,.088],left:[0,-.026,-.30],up:[.085,.075,-.315]},
-  shotgun:{right:[0,-.082,.104],left:[0,-.044,-.34],up:[.085,.075,-.315]},
-  sniper:{right:[0,-.088,.095],left:[0,-.036,-.30],up:[.085,.075,-.36]},
+  long:{right:[0,-.095,.088],left:[0,-.026,-.235],up:[.085,.075,-.315]},
+  shotgun:{right:[0,-.082,.104],left:[0,-.044,-.285],up:[.085,.075,-.315]},
+  sniper:{right:[0,-.088,.095],left:[0,-.036,-.245],up:[.085,.075,-.36]},
   pistol:{right:[0,-.050,.033],left:[-.012,-.058,.030],up:[.03,.10,-.50]}
 };
 
@@ -295,18 +298,20 @@ class Soldier{
     const swing=Math.cos(mid)*go; // +1 left foot under the body, -1 right
     const stride=Math.sin(mid)*go*clamp(speed/3.5,.3,1); // left foot going back
     /* Weapon up: shoulders bladed a little; the hips keep going where the legs go. */
-    const hipYaw=this.hipYaw+lerp(-.20,0,go)*(1-air),pelvis=turn(-(leanF*.45+k*lerp(.34,.62,go)+air*.05),hipYaw-stride*.12*fwd,-leanS*.5+swing*.045*(1-k*.5),new Q());
+    const stock=!!(this.weapon&&this.weapon.butt),up0=this.aimK*(1-this.sprintK),blade=stock?BLADE:.16,tuck=stock?up0*(1-this.healK):0;
+    const hipYaw=this.hipYaw+lerp(stock?-.28:-.20,0,go)*(1-air),pelvis=turn(-(leanF*.45+k*lerp(.34,.62,go)+air*.05),hipYaw-stride*.12*fwd,-leanS*.5+swing*.045*(1-k*.5),new Q());
     const hands=1-this.healK,up=this.pitch*this.aimK*(1-this.sprintK)*hands;
     /* standing still he shifts his weight from one leg to the other, and never quite stops moving */
     const idle=(1-go)*(1-air),shift=Math.sin(this.time*.55)*.6+Math.sin(this.time*.23+1)*.4,toss=this.throwT<0?0:curve(TOSS.turn,this.throwT);
     pelvis.multiply(turn(0,shift*.035*idle,shift*.030*idle*(1-k),tq[0]));
     const hurt=this.hurt;
-    const chest=turn(-(leanF+k*lerp(.58,.86,go)+air*.12+this.land*1.1)+up*.42+this.kick*.35+hurt*this.hurtBack*.55,-.16*this.aimK*(1-this.sprintK)+stride*(.07+.11*this.sprintK)+this.sprintK*.05+hurt*this.hurtTurn*.75+toss,-leanS-swing*.02+.02*this.kick-hurt*this.hurtSide*.55-shift*.018*idle,new Q());
-    const look=turn(clamp(this.pitch*.9,-.8,.8)*hands-.45*this.healK-.03*this.aimK-leanF*.15+hurt*this.hurtBack*.25,stride*-.01,-.07*this.aimK*(1-this.sprintK),new Q());
+    const chest=turn(-(leanF+k*lerp(.58,.86,go)+air*.12+this.land*1.1)+up*.42+this.kick*.35+hurt*this.hurtBack*.55,-blade*up0+stride*(.07+.11*this.sprintK)+this.sprintK*.05+hurt*this.hurtTurn*.75+toss,-leanS-swing*.02+.02*this.kick-hurt*this.hurtSide*.55-shift*.018*idle,new Q());
+    const look=turn(clamp(this.pitch*.9,-.8,.8)*hands-.45*this.healK-.03*this.aimK-leanF*.15+hurt*this.hurtBack*.25,stride*-.01,-.07*up0-.09*tuck,new Q());
     const at=(n,q)=>{if(n!=='pelvis')this.follow(n);this.set(n,q);};
     wp.pelvis.set(0,0,0);at('pelvis',pelvis);
     at('spine_01',tq[0].copy(pelvis).slerp(chest,.35));at('spine_02',tq[0].copy(pelvis).slerp(chest,.72));at('spine_03',chest);
-    at('neck_01',tq[0].copy(chest).slerp(look,.45));at('head',look);
+    /* with a stock in his shoulder he brings his head over and down to the sights */
+    at('neck_01',tq[0].copy(chest).slerp(look,.45).premultiply(turn(-.22*tuck,0,-.26*tuck,tq[1])));at('head',look);
     /* hang it all from the head */
     const bob=(lerp(.015,-.026,run)*Math.cos(2*mid))*go*(1-k*.6),hang=tmp[0].copy(this.model.headCentre).applyQuaternion(look).add(wp.head);
     const headY=HEAD_Y-CROUCH_DROP*k-.012*this.aimK-.032*run*(1-k)-.015*go*(1-k)-this.land*(1-k)+bob+breath*.0025;
@@ -350,11 +355,14 @@ class Soldier{
     /* It rides on the chest, but stays level in the hands. */
     g.applyQuaternion(tq[3].copy(chest).slerp(tq[4].identity(),.72));g.add(cs);
     g.y+=go*Math.sin(2*mid)*.006;g.x+=go*Math.sin(mid)*.008;
+    /* The butt stays in the shoulder, so the gun turns about it whatever the chest and the aim do. */
+    const seat=stock?(1-sp)*(1-smooth(this.swapT>TAKEN?(SWAP-this.swapT)/(SWAP-TAKEN):this.swapT/TAKEN)):0;
+    if(seat>0){tmp[4].set(...POCKET).applyQuaternion(chest).add(cs);g.lerp(tmp[4].sub(tmp[3].set(0,w.butt[0],w.butt[1]-this.kick*.05).applyQuaternion(gq)),seat);}
 
     /* arms: shoulders, then hands on the weapon */
     let magMoves=false,magSeen=true;chestAt.copy(cs);
     for(const sd of 'rl'){
-      const sgn=sd==='l'?-1:1,cl=tmp[2].set(sgn,sd==='l'?-.12:-.14,sd==='l'?-.42+.2*sp:-.16);this.follow('clavicle_'+sd);
+      const sgn=sd==='l'?-1:1,cl=tmp[2].set(sgn,sd==='l'?-.12:-.14+.16*tuck,sd==='l'?-.42+.2*sp-.10*tuck:-.16);this.follow('clavicle_'+sd);
       const d=tq[2].setFromUnitVectors(tmp[3].copy(R.dir('clavicle_'+sd,'upperarm_'+sd)),cl.normalize());this.set('clavicle_'+sd,d.premultiply(chest));
       this.follow('upperarm_'+sd);
       const hand=sd==='r'?h.right:h.left,grip=tmp[4].set(...hand),fd=tmp[2],kd=tmp[3];
