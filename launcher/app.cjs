@@ -16,7 +16,7 @@ function runSidecar(){
   const {createSidecar}=require(process.env.IRONHOLD_SIDECAR),v=process.env;
   const app=createSidecar({role:v.IRONHOLD_ROLE,room:v.IRONHOLD_ROOM,mode:v.IRONHOLD_MODE,port:+v.IRONHOLD_LOCAL_PORT,
     token:v.IRONHOLD_LOCAL_TOKEN,driver:v.IRONHOLD_MOQ_DRIVER,driverSha256:v.IRONHOLD_MOQ_DRIVER_SHA256,
-    moqDialect:'moq-ietf-draft16',admissionType:'manual-pinned-lan'});
+    moqDialect:'moq-ietf-draft16',admissionType:'manual-pinned-lan',links:v.IRONHOLD_LINKS?JSON.parse(v.IRONHOLD_LINKS):null});
   const stop=()=>app.close().finally(()=>process.exit(0));
   // The app holds the other end of stdin, so this also fires if the app dies.
   process.stdin.on('end',stop).on('error',stop).resume();
@@ -54,7 +54,7 @@ function openBrowser(url){
 }
 
 /* ---- the app ------------------------------------------------------------- */
-async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairing.PORT}){
+async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairing.PORT,groups=process.env.IRONHOLD_GROUPS==='1'}){
   const page=fs.readFileSync(path.join(__dirname,'page.html'),'utf8');
   const contentSha=sha256(fs.readFileSync(path.join(game,'index.html'))),driverSha=sha256(fs.readFileSync(driver));
   const apiToken=crypto.randomBytes(24).toString('base64url');
@@ -65,7 +65,8 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
   let state={phase:'idle'},current=null,port=0;
 
   // These follow the page's port, so two copies on one PC never pick the same one.
-  const udpPort=()=>freePort(47443+port-8123,true);
+  // A host of three or four uses one port per joining player, ten apart.
+  const udpPort=(place=0)=>freePort(47443+place*10+port-8123,true);
   function configFor({role,session,mine,peer,key}){
     const file=path.join(temp,`config-${crypto.randomBytes(4).toString('hex')}.json`);
     fs.writeFileSync(file,JSON.stringify({role,room:session.room,mode:session.mode,session_id:session.id,
@@ -85,17 +86,20 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
     if(!/^[0-9a-f]{64}$/.test(id))throw Error('The network driver gave an unexpected answer.');
     return {key,mine:{endpointId:id,udpPort}};
   }
-  async function connect(run,role,session,{key,mine},peer){
+  /** `group` is {players, teams, you} in a match of three or four. Their host has
+   *  `links`, one per joining player, instead of a single peer. */
+  async function connect(run,role,session,me,peer,group=null,links=null){
     const sidecarPort=await freePort(9564+port-8123),token=crypto.randomBytes(27).toString('base64url');
     if(run.cancelled)return;
-    const file=configFor({role,session,mine,peer,key});
+    const env=links?{IRONHOLD_LINKS:JSON.stringify(links.map(l=>({id:l.id,env:{IRONHOLD_MOQ_CONFIG:configFor({role,...l})}})))}
+      :{IRONHOLD_MOQ_CONFIG:configFor({role,session,...me,peer})};
     // Packaged, process.execPath is this app, so the variable picks what it does.
     const args=require('node:sea').isSea()?[]:[__filename];
     const child=cp.spawn(process.execPath,args,{stdio:['pipe','pipe','pipe'],windowsHide:true,env:{...process.env,
       IRONHOLD_RUN:'sidecar',IRONHOLD_SIDECAR:path.join(game,'network/moq/sidecar.cjs'),
       IRONHOLD_LOCAL_PORT:String(sidecarPort),IRONHOLD_ROLE:role,IRONHOLD_ROOM:session.room,IRONHOLD_MODE:session.mode,
       IRONHOLD_LOCAL_TOKEN:token,IRONHOLD_ALLOW_MANUAL_LAN:'1',IRONHOLD_MOQ_DRIVER:driver,
-      IRONHOLD_MOQ_DRIVER_SHA256:driverSha,IRONHOLD_MOQ_CONFIG:file}});
+      IRONHOLD_MOQ_DRIVER_SHA256:driverSha,...env}});
     run.child=child;child.stdin.on('error',()=>{});
     await new Promise((ok,no)=>{
       child.stdout.on('data',b=>{if(String(b).includes('SIDECAR_LISTENING'))ok();});
@@ -107,8 +111,11 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
     if(run.cancelled)return;
     const q=new URLSearchParams({localmp:role,mode:session.mode,room:session.room,transport:'moq',moqToken:token});
     if(sidecarPort!==9564)q.set('sidecar',`ws://127.0.0.1:${sidecarPort}/game`);
-    state={phase:'ready',role,mode:session.mode,peer:peer.ip,url:`/index.html?${q}`};
-    note(`Paired with ${peer.ip}. Opening the game.`);
+    if(group){q.set('players',group.players.length);q.set('you',group.you);
+      if(group.teams)q.set('teams',group.players.map(id=>group.teams[id]).join(''));}
+    const ips=links?links.map(l=>l.peer.ip).join(', '):peer.ip;
+    state={phase:'ready',role,mode:session.mode,peer:ips,url:`/index.html?${q}`};
+    note(`Paired with ${ips}. Opening the game.`);
   }
   function stop(){
     if(current){current.cancelled=true;current.pair?.close();current.abort?.abort();current.child?.stdin.end();}
@@ -136,16 +143,38 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
     const peer=await run.pair.done;
     if(!run.cancelled)await connect(run,'host',session,me,peer);
   });
+  /** Three or four players: everyone waits in the lobby until the host starts. */
+  const hostGroup=game=>begin(async run=>{
+    state={phase:'starting'};
+    const ips=await addresses();
+    if(!ips.length)throw Error('This PC is not connected to a network.');
+    const places=[];for(let i=0;i<3;i++)places.push(await identity(await udpPort(i)));
+    const secret=pairing.newSecret(),session={room:'match-'+crypto.randomBytes(4).toString('hex'),mode:'pvp'};
+    if(run.cancelled)return;
+    const codes=ips.map(a=>({...a,code:pairing.makeCode(a.ip,secret)}));
+    const show=view=>{if(!run.cancelled)state={phase:'lobby',role:'host',you:'p1',codes,...view};};
+    const lobby=run.pair=run.lobby=pairing.hostLobby({secret,build,...session,expires:Math.floor(Date.now()/1000)+HOURS*3600,
+      game,mine:places.map(p=>p.mine),changed:show,port:pairPort});
+    await lobby.listening.catch(e=>{throw e.code==='EADDRINUSE'?Error('Another copy of Ironhold is already hosting on this PC.'):e;});
+    if(run.cancelled){lobby.close();return;}
+    show(lobby.view());
+    const go=await Promise.race([lobby.failed,new Promise(r=>{run.go=()=>{const g=lobby.start();if(g)r(g);};})]);
+    if(run.cancelled)return;
+    state={phase:'starting'};
+    await connect(run,'host',session,null,null,{...go,you:'p1'},go.links.map((l,i)=>({...l,key:places[i].key})));
+  });
   const join=code=>begin(async run=>{
     pairing.readCode(code);state={phase:'joining'};
     const me=await identity(await udpPort());
     if(run.cancelled)return;
     run.abort=new AbortController();
-    const peer=await pairing.joinPairing({code,build,mine:me.mine,port:pairPort,signal:run.abort.signal});
+    const peer=await pairing.joinPairing({code,build,mine:me.mine,port:pairPort,signal:run.abort.signal,
+      onLobby:l=>{if(!run.cancelled)state={phase:'lobby',role:'client',...l};}});
+    state={phase:'joining'};
     const now=Math.floor(Date.now()/1000);
     if(peer.session.expires<=now||peer.session.expires>now+24*3600)
       throw Error('The clocks on the two PCs are hours apart. Set both to the right time and try again.');
-    if(!run.cancelled)await connect(run,'client',peer.session,me,peer);
+    if(!run.cancelled)await connect(run,'client',peer.session,me,peer,peer.players?peer:null);
   });
 
   const files=new Map();
@@ -172,6 +201,9 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
       req.on('data',d=>{body+=d;if(body.length>1000)req.destroy();});
       req.on('end',()=>{let v;try{v=JSON.parse(body||'{}');}catch{json(400,{});return;}
         if(pathname==='/api/host'&&['pvp','coop'].includes(v.mode))host(v.mode);
+        else if(pathname==='/api/lobby'&&groups&&['teams','ffa'].includes(v.game))hostGroup(v.game);
+        else if(pathname==='/api/partner')current?.lobby?.setPartner(v.id);
+        else if(pathname==='/api/start')current?.go?.();
         else if(pathname==='/api/join')join(v.code);
         else if(pathname==='/api/stop')stop();
         else{json(404,{});return;}
@@ -179,7 +211,7 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
       return;
     }
     if(req.method!=='GET'){reply(405,'text/plain','');return;}
-    if(pathname==='/'){reply(200,TYPES['.html'],page.replace('__TOKEN__',apiToken).replace('__BUILD__',build).replace('__LOG__',logFile.replace(/&/g,'&amp;').replace(/</g,'&lt;')));return;}
+    if(pathname==='/'){reply(200,TYPES['.html'],page.replace('__TOKEN__',apiToken).replace('__GROUPS__',groups?'1':'').replace('__BUILD__',build).replace('__LOG__',logFile.replace(/&/g,'&amp;').replace(/</g,'&lt;')));return;}
     const file=files.get(pathname);
     if(!file){reply(404,'text/plain','Not found');return;}
     try{reply(200,TYPES[path.extname(pathname)]||'application/octet-stream',file());}catch{reply(500,'text/plain','');}

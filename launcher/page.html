@@ -5,11 +5,11 @@
 main{width:min(620px,100%)}h1{font-size:30px;letter-spacing:.06em;margin:0 0 28px}h2{font-size:20px;margin:0 0 6px}
 section{background:#1e2327;border:1px solid #343b40;border-radius:8px;padding:22px;margin-bottom:16px}
 p{margin:0 0 14px;color:#b9bdb9}button{font:600 17px system-ui,sans-serif;padding:11px 20px;border-radius:6px;border:1px solid #d9a441;background:#d9a441;color:#14171a;cursor:pointer}
-button.plain{background:none;color:#e8e6df;border-color:#59636a}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #8fc7ff;outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}button.plain{background:none;color:#e8e6df;border-color:#59636a}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #8fc7ff;outline-offset:2px}
 input,select{font:18px system-ui,sans-serif;padding:10px 12px;border-radius:6px;border:1px solid #59636a;background:#14171a;color:inherit}
 #code{width:100%;margin-bottom:12px;font:22px ui-monospace,Consolas,monospace;text-transform:uppercase}
-#show{font:700 clamp(24px,6.5vw,38px) ui-monospace,Consolas,monospace;color:#f0c674;margin:6px 0 14px;white-space:nowrap;user-select:all}
-.row{display:flex;gap:12px;flex-wrap:wrap}small{color:#8d9592;overflow-wrap:anywhere}#error{color:#ff9d8a}[hidden]{display:none!important}
+#groupShow,#show{font:700 clamp(24px,6.5vw,38px) ui-monospace,Consolas,monospace;color:#f0c674;margin:6px 0 14px;white-space:nowrap;user-select:all}
+ul{list-style:none;margin:10px 0 14px;padding:0}li{padding:7px 0;border-top:1px solid #343b40}.row{display:flex;gap:12px;flex-wrap:wrap}small{color:#8d9592;overflow-wrap:anywhere}#error{color:#ff9d8a}[hidden]{display:none!important}
 </style>
 <main><h1>OPERATION IRONHOLD</h1>
 <p id="error" role="alert" hidden></p>
@@ -23,6 +23,15 @@ input,select{font:18px system-ui,sans-serif;padding:10px 12px;border-radius:6px;
 <p>On the other PC, open Ironhold, type this code and click Join. The game then opens on both screens.</p>
 <p id="nets" hidden><label>If the other PC can't connect, try another network: <select id="net"></select></label></p>
 <button class="plain stop">Cancel</button></section>
+<section id="group" data-on="__GROUPS__" hidden>
+<div id="groupHost"><h2>Host for three or four players</h2><p>Everyone joins with the same code. You start when all are in.</p>
+<div class="row"><button id="teams" class="plain">Host 2v2</button><button id="ffa" class="plain">Host free-for-all</button></div></div>
+<div id="lobby"><div id="groupCode"><h2>Join code</h2><div id="groupShow"></div>
+<p>Everyone else opens Ironhold, types this code and clicks Join.</p>
+<p id="groupNets" hidden><label>If someone can't connect, try another network: <select id="groupNet"></select></label></p></div>
+<h2 id="lobbyTitle"></h2><ul id="lobbyList"></ul>
+<p id="mates" hidden><label>Your teammate: <select id="mate"></select></label></p>
+<p id="lobbyNote" role="status"></p><div class="row"><button id="go">Start match</button><button class="plain stop">Leave</button></div></div></section>
 <section id="busy" hidden><h2 id="busyText"></h2><p>If your firewall asks, allow Ironhold on private networks.</p><button class="plain stop">Cancel</button></section>
 <small>Version __BUILD__. Both PCs need the same one. Log: __LOG__</small></main>
 <script>
@@ -45,4 +54,32 @@ $('join').onsubmit=e=>{e.preventDefault();call('join',{code:$('code').value});};
 document.querySelectorAll('.stop').forEach(b=>b.onclick=()=>call('stop'));
 // Coming back here from a match ends that match's connection.
 call('stop').then(()=>setInterval(()=>leaving||fetch('/api/state',{headers}).then(r=>r.json()).then(draw).catch(lost),700));
+
+/* Three or four players. */
+let groupCodes='',lobbyWas='';
+function drawGroup(s){
+  if(leaving)return;
+  const idle=['idle','error'].includes(s.phase),lobby=s.phase==='lobby',host=s.role==='host';
+  $('group').hidden=!(lobby||idle&&$('group').dataset.on);$('groupHost').hidden=lobby;$('lobby').hidden=!lobby;
+  if(!lobby){groupCodes=lobbyWas='';return;}
+  if(lobbyWas===JSON.stringify(s))return;lobbyWas=JSON.stringify(s);
+  $('groupCode').hidden=!host;
+  if(host&&groupCodes!==JSON.stringify(s.codes)){groupCodes=JSON.stringify(s.codes);
+    $('groupNet').replaceChildren(...s.codes.map(c=>new Option(`${c.name} (${c.ip})`,c.code)));
+    $('groupNets').hidden=s.codes.length<2;$('groupShow').textContent=s.codes[0].code;}
+  const n=s.players.length,number=id=>'Player '+id.slice(1),full=s.teams&&n===s.most,rest=s.players.filter(id=>id!==s.you);
+  $('lobbyTitle').textContent=(s.game==='teams'?'2v2':'Free-for-all')+`: ${n} of ${s.most} players`;
+  $('lobbyList').replaceChildren(...s.players.map((id,i)=>{const li=document.createElement('li');
+    li.textContent=number(id)+(id===s.you?' (you)':'')+(id==='p1'&&!host?' (host)':'')+(host&&i?`, ${s.ips[i-1]}`:'')
+      +(full&&id!==s.you?s.teams[id]===s.teams[s.you]?', your teammate':', opponent':'');return li;}));
+  $('mates').hidden=!(host&&full);$('mate').replaceChildren(...rest.map(id=>new Option(number(id),id)));
+  if(full)$('mate').value=rest.find(id=>s.teams[id]===s.teams[s.you]);
+  $('go').hidden=!host;$('go').disabled=n<s.least;
+  $('lobbyNote').textContent=n<s.least?`Waiting for ${s.least-n} more.`:host?(n<s.most?'You can start now or wait for one more.':'Everyone is in.'):'Waiting for the host to start.';
+}
+{const drawPair=draw;draw=s=>{drawPair(s);drawGroup(s);};}
+drawGroup({phase:'idle'});
+$('groupNet').onchange=()=>$('groupShow').textContent=$('groupNet').value;
+$('mate').onchange=()=>call('partner',{id:$('mate').value});$('go').onclick=()=>call('start');
+$('teams').onclick=()=>call('lobby',{game:'teams'});$('ffa').onclick=()=>call('lobby',{game:'ffa'});
 </script></html>
