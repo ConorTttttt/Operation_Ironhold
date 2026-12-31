@@ -5497,15 +5497,20 @@ function gunRig(gltf){
     if (!a.isScheduled()){ a.reset(); a.play(); }
     a.paused = true; a.time = clamp(t, 0, a.getClip().duration); a.setEffectiveWeight(weight);
   };
+  let reloadAt = 0;
   return {
     at:name => gltf.scene.getObjectByName(name), mixer, act, pose, stop,
-    /** Reloading, being drawn, or just held. reload and draw run 0..1, or are -1. */
-    hold(reload, draw, ads){
+    /** Reloading, being drawn, or just held. reload and draw run 0..1, or are -1.
+        cut goes from 1 to 0 after a reload was broken off, while its parts go back. */
+    hold(reload, draw, ads, cut=0){
       const now = reload >= 0 ? 'Reload' : draw >= 0 ? 'Draw' : 'Idle', T = act[now].getClip().duration;
-      stop(...['Reload','Draw','Idle'].filter(n => n !== now));
-      if (now === 'Idle') pose('Idle', (perfNow/1000) % T, 1-ads);
-      else pose(now, (now==='Reload' ? reload : draw)*T);
+      stop(...['Reload','Draw','Idle'].filter(n => n !== now && !(cut > 0 && n === 'Reload')));
+      if (now === 'Idle') pose('Idle', (perfNow/1000) % T, (1-ads)*(1-cut));
+      else pose(now, (now==='Reload' ? reload : draw)*T, now==='Reload' ? 1 : 1-cut);
+      if (now === 'Reload') reloadAt = act.Reload.time;
+      else if (cut > 0) pose('Reload', reloadAt, cut);
     },
+    knocks:reloadKnocks(act.Reload),
     /** Puts the model in the viewmodel, with its Socket_ADS on the line of sight, `far` from the eye. */
     install(vm, far, hip, hipRot){
       for (const o of vm.group.children.slice()) vm.group.remove(o);
@@ -5513,10 +5518,29 @@ function gunRig(gltf){
       const sight = this.at('Socket_ADS').position;
       vm.muzzle = this.at('Socket_Muzzle');
       vm.basePos.set(...hip); vm.baseRot.set(...hipRot);
+      vm.knocks = this.knocks; vm.cut = 0; vm.reloaded = -1;
       vm.adsPos.set(0, -sight.y*VM_SCALE, -far);
       vm.adsRef = far - sight.z*VM_SCALE;
     }
   };
+}
+
+/** When a part leaves its place or comes home in a reload, as [how far through, how hard].
+    Read from the clip, so the gun is knocked exactly when the hands do it. */
+function reloadKnocks({_clip:clip}){
+  const out = [];
+  for (const {name, times, values} of clip.tracks){
+    if (!/^(Magazine|Bolt|Slide|Forend|Handle|Shell).*\.position$/.test(name)) continue;
+    const far = i => Math.hypot(...[0,1,2].map(a => values[i*3+a]-values[a]));
+    for (let i=1; i<times.length-1; i++){
+      const t = times[i]/clip.duration;
+      if (/^Shell/.test(name)){                    // starts in the pouch: it is home at its highest
+        if (values[i*3+1] > values[i*3-2] && values[i*3+1] >= values[i*3+4]) out.push([t, .6]);
+      } else if (far(i)<.002 && far(i+1)>=.002) out.push([t, /^Mag/.test(name) ? .5 : .4]);
+      else if (far(i)<.002 && far(i-1)>=.002) out.push([t, /^Mag/.test(name) ? 1 : .8]);
+    }
+  }
+  return out;
 }
 
 /* The player's own arms: one gloved pair that every gun shares, as only one gun is out
@@ -5539,7 +5563,7 @@ loadModel('assets/weapons/hands_fp.glb', gltf => {
   });
   const side = (s, x) => ({
     arm:gltf.scene.getObjectByName('Arm_'+s), hand:gltf.scene.getObjectByName('hand_'+s), fore:gltf.scene.getObjectByName('lowerarm_'+s),
-    fingers:bones.map(b => gltf.scene.getObjectByName(b+'_'+s)), back:new THREE.Vector3(forearm[0]*x, forearm[1], forearm[2]),
+    fingers:bones.map(b => gltf.scene.getObjectByName(b+'_'+s)), was:{at:new THREE.Vector3(), turns:[...bones, 0].map(() => new THREE.Quaternion())}, back:new THREE.Vector3(forearm[0]*x, forearm[1], forearm[2]),
     across:new THREE.Vector3(across[0]*x, across[1], across[2]), up:new THREE.Vector3(up[0]*x, up[1], up[2])
   });
   /* the elbows stay beside the body, so the forearms swing as the hands move */
@@ -5550,12 +5574,16 @@ loadModel('assets/weapons/hands_fp.glb', gltf => {
   /* how far a wrist goes, in radians: a lot up and down, little to the thumb's side or the little finger's */
   const WRIST_UP = 0.96, WRIST_THUMB = 0.35, WRIST_LITTLE = 0.61;
   /** One hand, k of the way from grip a to grip b, carried by the point `at`. The fingers open on the way. */
-  const place = (h, root, from, at, a, b, k) => {
+  const place = (h, root, from, cut, at, a, b, k) => {
+    if (cut === 1){ h.was.at.copy(h.arm.position); [h.hand, ...h.fingers].forEach((f, i) => h.was.turns[i].copy(f.quaternion)); }
     a = poses[a]; b = poses[b] || a;
     h.arm.position.copy(a.at).lerp(b.at, k).add(at);
     h.hand.quaternion.copy(a.turn).slerp(b.turn, k);
     const open = Math.sin(k*PI)*0.55;
     h.fingers.forEach((f, i) => { f.quaternion.copy(a.bones[i]).slerp(b.bones[i], k); if (open > 0.001) f.quaternion.slerp(OPEN, open); });
+    if (cut > 0){                                  // a reload was broken off: from wherever the hand had got to
+      h.arm.position.lerp(h.was.at, cut); [h.hand, ...h.fingers].forEach((f, i) => f.quaternion.slerp(h.was.turns[i], cut));
+    }
     root.worldToLocal(vmSway.localToWorld(elbow.copy(from))).sub(h.arm.position).normalize();
     elbow.applyQuaternion(bend.copy(h.hand.quaternion).invert());        // as the hand sees it
     const x = elbow.dot(h.across), y = elbow.dot(h.up), off = Math.hypot(x, y) || 1;
@@ -5571,7 +5599,7 @@ loadModel('assets/weapons/hands_fp.glb', gltf => {
     pose(vm, root, right, left, sinceShot){
       if (gltf.scene.parent !== root){ root.add(gltf.scene); for (const o of vm.boxHands) o.visible = false; }
       const [r, l] = vm.elbows || ELBOWS;
-      place(R, root, r, ...right); place(L, root, l, ...items.leftHand(root, left));
+      place(R, root, r, vm.cut, ...right); place(L, root, l, vm.cut, ...items.leftHand(root, left));
       const squeeze = 1 - clamp(sinceShot/0.11, 0, 1);
       if (squeeze > 0) R.fingers[1].quaternion.multiply(bend.copy(OPEN).slerp(pull, squeeze));
     }
@@ -5603,7 +5631,7 @@ const M4_MODEL = {file:'m4_carbine', use(w, gltf){
   const toMag = new THREE.Vector3(), ORIGIN = new THREE.Vector3(), CATCH = new THREE.Vector3(-0.062, -0.050, -0.050);
 
   vm.animate = ({reload, draw, sinceShot, ads}) => {
-    rig.hold(reload, draw, ads);
+    rig.hold(reload, draw, ads, vm.cut);
     rig.pose('Fire', sinceShot);
     rig.mixer.update(0);
 
@@ -5655,7 +5683,7 @@ function useGunModel(w, g, gltf){
     return [at, grips+'_'+side, grips+'_'+other, other ? visit(t, ...times) : 0];
   };
   vm.animate = ({reload, draw, sinceShot, ads, cycle}) => {
-    rig.hold(reload, draw, ads);
+    rig.hold(reload, draw, ads, vm.cut);
     const t = g.cycle==='Fire' ? sinceShot : cycle*rig.act[g.cycle].getClip().duration;
     if (reload < 0 && t >= 0) rig.pose(g.cycle, t); else rig.stop(g.cycle);
     rig.mixer.update(0);
@@ -6173,18 +6201,54 @@ function flattenGun(root, hold){
   const byMat = new Map(), out = new THREE.Group();
   root.updateMatrixWorld(true);
   const inv = new THREE.Matrix4().copy(root.matrixWorld).invert(), m = new THREE.Matrix4();
+  const partOf = o => { for (; o; o = o.parent) for (const k in GUN_PARTS) if (GUN_PARTS[k].test(o.name)) return k; return ''; };
   root.traverse(o => {
     if (!o.isMesh || !shown(o) || o.material.transparent || o.material.blending!==THREE.NormalBlending) return;
     if (!byMat.has(o.material)) byMat.set(o.material, []);
-    byMat.get(o.material).push(o.geometry.clone().applyMatrix4(m.multiplyMatrices(inv, o.matrixWorld)));
+    byMat.get(o.material).push([partOf(o), o.geometry.clone().applyMatrix4(m.multiplyMatrices(inv, o.matrixWorld))]);
   });
-  for (const [mat, geos] of byMat){
+  for (const [mat, pieces] of byMat){
+    pieces.sort((a, b) => a[0]<b[0] ? -1 : a[0]>b[0] ? 1 : 0);      // so that each part is one stretch of the mesh
+    const geos = pieces.map(p => p[1]), parts = {}; let at = 0;
+    for (const [part, g] of pieces){ const n = (g.index || g.attributes.position).count; (parts[part] = parts[part] || [at, 0])[1] += n; at += n; }
     /* the tangents don't survive merging; the shader works them out instead */
     if (mat.vertexTangents){ mat.vertexTangents = false; mat.needsUpdate = true; }
     const mesh = new THREE.Mesh(mergeGeoms(geos), mat);
-    mesh.castShadow = mesh.receiveShadow = true; out.add(mesh);
+    mesh.castShadow = mesh.receiveShadow = true; mesh.userData.parts = parts; out.add(mesh);
   }
-  return {model:out, hold};
+  const pin = root.getObjectByName('Bolt_Animated');
+  return {model:out, hold, pin:pin && pin.position.clone()};
+}
+const GUN_PARTS = {mag:/^Magazine_Animated/, pump:/^Forend_Animated/, bolt:/^Bolt_Animated/};
+/** The gun again, in pieces that can move. They share the whole gun's points, so they take no more
+    room, and are shown in its place only while something moves. Returns move(part, position, turn). */
+function gunInPieces(object, pin){
+  const whole = object.children.filter(o => o.isMesh), apart = new THREE.Group(), pieces = {};
+  for (const mesh of whole) for (const [part, [from, count]] of Object.entries(mesh.userData.parts || {'':[0, Infinity]})){
+    const cut = mesh.geometry.userData.cut || (mesh.geometry.userData.cut = {});      // one set for everyone who carries it
+    let g = cut[part];
+    if (!g){
+      g = cut[part] = new THREE.BufferGeometry();
+      for (const k in mesh.geometry.attributes) g.setAttribute(k, mesh.geometry.attributes[k]);
+      g.setDrawRange(from, count); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 2);
+    }
+    const piece = new THREE.Mesh(g, mesh.material);
+    piece.castShadow = piece.receiveShadow = true;
+    if (!pieces[part]) apart.add(pieces[part] = new THREE.Group());
+    pieces[part].add(piece);
+  }
+  apart.visible = false; object.add(apart);
+  const around = new THREE.Vector3();
+  return {
+    has:part => !!pieces[part],
+    show(on){ if (apart.visible===on) return; apart.visible = on; for (const m of whole) m.visible = !on; },
+    /** at: how far it has moved. turn: about the bolt's own axis. */
+    move(part, at, turn=0, seen=true){
+      const p = pieces[part]; if (!p) return;
+      p.visible = seen; p.rotation.z = turn; p.position.copy(at);
+      if (turn && pin) p.position.add(pin).sub(around.copy(pin).applyAxisAngle(p.up.set(0,0,1), turn));
+    }
+  };
 }
 /** A gun's material in one skin, for everyone who carries it so. It shares the gun's own pictures. */
 const soldierPaint = new Map();
@@ -6224,7 +6288,9 @@ function soldierGun(i, kit, skin){
   }
   const object = g.model.clone();
   if (skin) object.traverse(o => { if (o.isMesh && window.IronholdSkins.isGunMaterial(o.material)) o.material = paintedFor(o.material, i, skin); });
-  return {object, hold:g.hold, muzzle:g.muzzle || new THREE.Vector3(0,.01,-.495)};
+  const {pumpTime, boltTime} = GUNS[i].base;
+  return {object, hold:g.hold, muzzle:g.muzzle || new THREE.Vector3(0,.01,-.495), parts:gunInPieces(object, g.pin),
+    cycle:pumpTime ? {part:'pump', time:pumpTime} : boltTime ? {part:'bolt', time:boltTime} : null};
 }
 /* Whose side someone is on. Blue is a friend and red is an enemy, everywhere: on the
    uniform, over the head, on the minimap and in tracers. Every marker also has its own
@@ -6247,7 +6313,7 @@ function dressSoldiers(){
 }
 function armSoldier(p, i, kit = 0, skin = 0){
   const key = i+'+'+kit+'+'+skin, gun = p.guns[key] || (p.guns[key] = soldierGun(i, kit, skin));
-  if (p.soldier.weapon === gun) return;
+  if (p.soldier.wanted === gun) return;
   p.soldier.setWeapon(gun);
   /* shots, flashes and tracers all start at this point */
   gun.object.add(p.gunMuzzle); p.gunMuzzle.position.copy(gun.muzzle);
@@ -7633,6 +7699,7 @@ function damageEnemy(e, dmg, head, dir, point){
   e.alerted = true;
   e.lastSeen = 0;
   if (e.state===ST.PATROL){ e.state=ST.ALERT; e.reactT = rand(0.14,0.30); }
+  e.p.soldier?.hit(dir, head ? 1.3 : dmg/40);
   if (e.hp<=0){
     killEnemy(e, head, dir);
     return true;
@@ -7668,7 +7735,7 @@ const vmRec = { pz:0, py:0, rx:0, ry:0, rz:0, vz:0, vy:0, vrx:0, vry:0, vrz:0 };
 function vmKick(w){
   vmRec.vz += w.recoilKick*46;
   vmRec.vy += w.recoilKick*13;
-  vmRec.vrx -= w.recoilRot*46;
+  vmRec.vrx += w.recoilRot*46;                 // the muzzle climbs
   vmRec.vry += (Math.random()-0.5)*w.recoilRot*24;
   vmRec.vrz += (Math.random()-0.5)*w.recoilRot*30;
 }
@@ -8727,9 +8794,39 @@ function updatePlayer(dt){
    18. VIEWMODEL ANIMATION
    ========================================================================= */
 let swayX=0, swayY=0, swayLagX=0, swayLagY=0;
+/* The gun's weight: it sinks when you land, trails when you set off and is knocked by
+   its own magazine. y, rx and rz are springs, and everything here fades out while aiming. */
+const vmWeight = {y:0, rx:0, rz:0, vy:0, vrx:0, vrz:0, side:0, ahead:0, float:0, fell:0, ground:true};
+function weighGun(dt, vm, reload){
+  const g = vmWeight, c = Math.cos(player.yaw), s = Math.sin(player.yaw), {x, y, z} = player.vel;
+  if (player.onGround !== g.ground){
+    if (!player.onGround){ if (y > 1){ g.vy -= .30; g.vrx += .45; } g.fell = 0; }
+    else { const hard = clamp(-g.fell/9, 0, 1.5); g.vy -= hard*1.15; g.vrx -= hard*1.5; g.vrz += hard*.7; }
+    g.ground = player.onGround;
+  }
+  if (!player.onGround) g.fell = Math.min(g.fell, y);
+  g.float = damp(g.float, player.onGround ? 0 : clamp(y*.010, -.09, .09), 13, dt);
+  if (reload >= 0 && vm.knocks) for (const [t, hard] of vm.knocks) if (vm.reloaded < t && reload >= t){
+    g.vy += hard*.26; g.vrx += hard*.85; g.vrz -= hard*.9;
+  }
+  for (let left=dt; left>1e-6; left-=1/60){        // the same at any frame rate
+    const h = Math.min(left, 1/60);
+    for (const [a, v] of [['y','vy'], ['rx','vrx'], ['rz','vrz']]){ g[v] += (-190*g[a]-17*g[v])*h; g[a] += g[v]*h; }
+  }
+  const right = c*x-s*z, ahead = -(s*x+c*z);
+  g.side = damp(g.side, right, 7, dt); g.ahead = damp(g.ahead, ahead, 7, dt);
+  return {right, ahead, lagX:g.side-right, lagZ:g.ahead-ahead};
+}
 function updateViewmodel(dt, mdx, mdy){
   const w = WEAPONS[player.weapon];
   const vm = w.vm;
+  /* a reload broken off by a switch or a throw: ease back from where it was */
+  const reload = player.reloadT>0 ? 1-player.reloadT/w.reloadTime : -1;
+  const broken = reload<0 && vm.reloaded>0 && vm.reloaded<.95;
+  vm.cut = broken ? 1 : reload>=0 ? 0 : Math.max(0, (vm.cut||0)-dt/.20);
+  const weight = weighGun(dt, vm, reload);
+  vm.reloaded = reload;
+  if (dt > 0){ mdx /= dt*60; mdy /= dt*60; }       // as far as in 1/60 s, so a fast screen sways as much
 
   /* sway from mouse movement */
   swayX = damp(swayX, clamp(-mdx*0.0016, -0.055, 0.055), 12, dt);
@@ -8737,13 +8834,15 @@ function updateViewmodel(dt, mdx, mdy){
   swayLagX = damp(swayLagX, swayX, 9, dt);
   swayLagY = damp(swayLagY, swayY, 9, dt);
 
-  /* recoil spring */
-  const K=210, D=19;
+  /* recoil spring, never in steps longer than 1/60 s */
+  const K=210, D=19, frameDt = dt;
+  for (let left=frameDt; left>1e-6; left-=1/60){ const dt = Math.min(left, 1/60);
   vmRec.vz += (-vmRec.pz*K)*dt; vmRec.vz -= vmRec.vz*D*dt; vmRec.pz += vmRec.vz*dt;
   vmRec.vy += (-vmRec.py*K)*dt; vmRec.vy -= vmRec.vy*D*dt; vmRec.py += vmRec.vy*dt;
   vmRec.vrx += (-vmRec.rx*K)*dt; vmRec.vrx -= vmRec.vrx*D*dt; vmRec.rx += vmRec.vrx*dt;
   vmRec.vry += (-vmRec.ry*K)*dt; vmRec.vry -= vmRec.vry*D*dt; vmRec.ry += vmRec.vry*dt;
   vmRec.vrz += (-vmRec.rz*K)*dt; vmRec.vrz -= vmRec.vrz*D*dt; vmRec.rz += vmRec.vrz*dt;
+  }
 
   /* base pose */
   let px = vm.basePos.x, py = vm.basePos.y, pz = vm.basePos.z;
@@ -8752,21 +8851,31 @@ function updateViewmodel(dt, mdx, mdy){
   /* bob synced to footsteps */
   const amp = player.bobAmp;
   px += Math.sin(player.bob)*0.022*amp;
-  py += (Math.abs(Math.cos(player.bob))-0.5)*0.020*amp;
+  py += (0.137+0.424*Math.cos(player.bob*2))*0.020*amp;
   rz += Math.sin(player.bob)*0.030*amp;
   rx += Math.cos(player.bob*2)*0.014*amp;
 
   /* airborne float */
-  if (!player.onGround){
-    py -= clamp(player.vel.y*0.006, -0.05, 0.05);
-    rx += clamp(player.vel.y*0.010, -0.09, 0.09);
-  }
+  py -= vmWeight.float*0.55;
+  rx += vmWeight.float;
+
+  /* it trails when you set off, swings on when you stop, and leans into a sidestep */
+  px += clamp(weight.lagX*0.0075, -0.035, 0.035);
+  pz -= clamp(weight.lagZ*0.0060, -0.030, 0.030);
+  ry -= clamp(weight.lagX*0.0100, -0.050, 0.050);
+  rz -= clamp(weight.right*0.0085, -0.050, 0.050);
 
   /* sprint: gun lowered and canted */
-  const sprintK = damp(vm._sprintK||0, (player.sprint && player.bobAmp>0.6)?1:0, 9, dt);
+  const sprintK = damp(vm._sprintK||0, (player.sprint && player.bobAmp>0.6 && reload<0)?1:0, 9, dt);
   vm._sprintK = sprintK;
   px += sprintK*0.045; py -= sprintK*0.085; pz += sprintK*0.055;
   rx += sprintK*0.30;  ry -= sprintK*0.55;  rz += sprintK*0.42;
+  /* and carried from side to side by the arms, dipping with each step */
+  {
+    const swing = sprintK*Math.min(amp, 1.2), side = Math.sin(player.bob), step = Math.cos(player.bob*2);
+    px += swing*side*0.018; py += swing*step*0.010; pz += swing*step*0.008;
+    ry += swing*side*0.075; rz += swing*side*0.040; rx += swing*step*0.035;
+  }
 
   /* crouch: tucked in slightly */
   const crouchK = damp(vm._crouchK||0, player.crouch?1:0, 10, dt);
@@ -8804,7 +8913,7 @@ function updateViewmodel(dt, mdx, mdy){
       k = clamp(player.switching / w.drawTime, 0, 1);             // drawing
     }
     const e2 = easeOutCubic(k);
-    if (vm.animate) drawn = player.switchTo>=0 ? 1-e2 : 0.3+0.7*(1-k);   // its first third is below the screen
+    if (vm.animate) drawn = player.switchTo>=0 ? 1-0.72*k*k*(3-2*k) : 0.3+0.7*(1-k);   // its first third is below the screen
     else {
       py -= e2*0.40; pz += e2*0.10;
       rx += e2*1.05; rz += e2*0.45;
@@ -8815,8 +8924,15 @@ function updateViewmodel(dt, mdx, mdy){
     const up = easeInOutCubic(clamp(t/0.14,0,1)) * (1-easeInOutCubic(clamp((t-0.80)/0.20,0,1)));
     px -= up*0.030; py += up*0.105; pz -= up*0.060; rz += up*0.10; ry += up*0.12;
   }
+  /* the pose of a broken-off reload fades from what was last shown */
+  if (vm.cut===1) vm.cutFrom = vm.shown.map((v, i) => v-[px,py,pz,rx,ry,rz][i]);
+  if (vm.cut>0){
+    const k = vm.cut*vm.cut*(3-2*vm.cut), f = vm.cutFrom;
+    px += f[0]*k; py += f[1]*k; pz += f[2]*k; rx += f[3]*k; ry += f[4]*k; rz += f[5]*k;
+  }
+  vm.shown = [px,py,pz,rx,ry,rz];
   if (vm.animate) vm.animate({
-    reload: player.reloadT>0 ? 1-player.reloadT/w.reloadTime : -1, draw: drawn,
+    reload, draw: drawn,
     sinceShot: 60/w.rpm - player.fireCooldown, ads: player.adsEase,
     cycle: player.pumpT>0 && w.pumpTime ? 1-player.pumpT/w.pumpTime : player.boltT>0 && w.boltTime ? 1-player.boltT/w.boltTime : -1});
   /* pump action */
@@ -8890,8 +9006,10 @@ function updateViewmodel(dt, mdx, mdy){
   const swayK = 1 - 0.88*ae;
 
   /* apply */
-  vmSway.position.set(px + swayLagX*swayK, py + swayLagY*swayK, pz);
-  vmSway.rotation.set(rx + swayLagY*1.6*swayK, ry + swayLagX*2.1*swayK, rz - swayLagX*1.4*swayK);
+  /* a slight roll on the way up to the eye, gone by the time the sight is there */
+  const roll = Math.sin(ae*PI)*0.045;
+  vmSway.position.set(px + swayLagX*swayK, py + (swayLagY + vmWeight.y)*swayK, pz);
+  vmSway.rotation.set(rx + (swayLagY*1.6 + vmWeight.rx)*swayK, ry + swayLagX*2.1*swayK, rz + roll + (vmWeight.rz - swayLagX*1.4)*swayK);
   vmRecoil.position.set(0, vmRec.py*0.5, vmRec.pz);
   vmRecoil.rotation.set(vmRec.rx*0.6, vmRec.ry*0.6, vmRec.rz*0.6);
 
@@ -9661,7 +9779,7 @@ const localMP = (() => {
       parts.body.position.y=-CROUCH_DROP*crouchPose;tag.sprite.position.y=1.93-CROUCH_DROP*crouchPose;
       for(const leg of parts.legs){leg.hip.rotation.x=CROUCH_BEND*crouchPose;leg.knee.rotation.x=-CROUCH_BEND*crouchPose;}
     }
-    let bodyShown=null,bodyAt=0;
+    let bodyShown=null,bodyAt=0,bodyHp;
     function showAvatar(p){
       self.seen=p;showBody(p);
       if(!p||!p.alive){avatar.visible=false;return;}
@@ -9680,6 +9798,9 @@ const localMP = (() => {
         if(bodyShown===null){s.root.visible=false;return;} // never seen alive
         s.die({x:s.pos.x-camera.position.x,z:s.pos.z-camera.position.z});
       }
+      const hp=p.pose?.hp;
+      if(p.alive&&hp<bodyHp)s.hit({x:s.pos.x-camera.position.x,z:s.pos.z-camera.position.z},(bodyHp-hp)/40);
+      bodyHp=hp;
       s.root.visible=true;soldierDetail(parts,self.mayBeFull);
       const held=GUNS[p.pose?.gun]||GUNS[0];s.update({...p,...p.pose,reloadSeconds:fitOf(held,p.pose?.kit).reloadTime||held.base.reloadTime},dt);
     }
@@ -10132,6 +10253,7 @@ const localMP = (() => {
     if(mode==='coop')s.ai.forEach((state,i)=>{const e=enemies[i];if(!e||!state)return;
       // Death takes effect immediately. Position/orientation are visual-only and
       // interpolated at render time, never applied to hit authority.
+      if(state.hp<e.hp&&!state.dead)e.p.soldier?.hit({x:e.obj.position.x-camera.position.x,z:e.obj.position.z-camera.position.z},(e.hp-state.hp)/40);
       e.hp=state.hp;e.dead=state.dead;e.obj.visible=!e.dead;e.tag.sprite.visible=!e.dead;
       aiTimelines[i]?.push({...state,alive:!state.dead,lifeId:0},arrival,s.tick);
     });
