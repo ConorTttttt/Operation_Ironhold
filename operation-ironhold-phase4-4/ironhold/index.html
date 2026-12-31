@@ -6720,6 +6720,7 @@ const controller = (() => {
   function menuInFront(){
     if (shown($('keysScreen'))) return {el:$('keysScreen'), back:keysScreen.close};
     if (UI.pause.classList.contains('on')) return {el:UI.pause, first:$('resumeHint'), back:()=>$('resumeHint').click(), start:$('resumeHint')};
+    if (shown($('fitting'))) return {el:$('fitting'), first:$('fitTabs').firstElementChild, back:()=>$('fitBack').click(), start:$('fitDeploy')};
     if (shown($('armoury'))) return {el:$('armoury'), first:$('deployBtn'), start:$('deployBtn')};
     if (shown(UI.endScreen)) return {el:UI.endScreen, first:$('restartBtn')};
     if ($('mpLobby').matches('.on:not(.solo)')) return {el:$('mpLobby'), first:$('mpReady'), start:$('mpReady')};
