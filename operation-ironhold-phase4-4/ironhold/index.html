@@ -202,6 +202,18 @@
     font-variant-numeric:tabular-nums;}
   #duel .us{color:var(--amber);} #duel .them{color:#ff7a70;} #duel small{font-size:9px;color:rgba(235,241,246,.9);}
   #duel b.up{animation:scoreup .5s ease-out;}
+  /* gun game: each player's gun and kills on it, and the ladder at the side */
+  #climb{display:none;grid-template-columns:1fr 1fr;gap:26px;margin-top:6px;font-size:10px;font-weight:700;letter-spacing:.12em;
+    white-space:nowrap;text-shadow:0 1px 5px #000;}
+  #climb.on{display:grid;} #climb .us{color:var(--amber);text-align:right;} #climb .them{color:#ff7a70;text-align:left;}
+  .slot.done{color:rgba(223,230,236,.6);border-right-color:rgba(255,179,64,.45);}
+  #gunMsg{position:absolute;left:50%;top:27%;transform:translateX(-50%);text-align:center;opacity:0;white-space:nowrap;color:var(--amber);
+    font-size:22px;font-weight:800;letter-spacing:.18em;text-shadow:0 2px 9px #000,0 0 3px #000;}
+  #gunMsg small{display:block;margin-top:4px;font-size:11px;letter-spacing:.2em;color:#fff;}
+  #gunMsg.lost{color:#ff8a80;} #gunMsg.show{animation:killmsg 2.6s ease-out;}
+  #gunTimes{display:none;margin-top:18px;border-collapse:collapse;font-size:12px;letter-spacing:.08em;color:#dfe6ec;}
+  #gunTimes.on{display:table;} #gunTimes :is(th,td){padding:5px 16px;text-align:center;font-weight:600;}
+  #gunTimes th{font-size:10px;color:rgba(223,230,236,.7);}
   @keyframes scoreup{from{transform:scale(1.55);background:rgba(255,179,64,.55)}to{transform:none}}
   #killMsg{position:absolute;left:50%;top:62%;transform:translateX(-50%);text-align:center;opacity:0;white-space:nowrap;
     font-size:20px;font-weight:800;letter-spacing:.2em;text-shadow:0 2px 9px #000,0 0 3px #000;}
@@ -278,6 +290,7 @@
 
   #endScreen .title{font-size:clamp(34px,6vw,68px);}
   #endScreen.win .title{background:linear-gradient(180deg,#fff,#ffb340);-webkit-background-clip:text;background-clip:text;}
+  #endScreen.draw .title{background:linear-gradient(180deg,#fff,#9fb0bf);-webkit-background-clip:text;background-clip:text;}
   #endScreen.lose .title{background:linear-gradient(180deg,#fff,#c4342a);-webkit-background-clip:text;background-clip:text;}
   #stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:rgba(223,230,236,.13);
     width:min(720px,88vw);border:1px solid rgba(223,230,236,.13);}
@@ -390,12 +403,14 @@
 
   <div id="top">
     <div id="timer" class="mono">3:00</div>
-    <div id="duel"><span class="us">YOU</span><b class="us" id="duelUs">0</b><small>FIRST TO 10</small><b class="them" id="duelThem">0</b><span class="them">ENEMY</span></div>
+    <div id="duel"><span class="us">YOU</span><b class="us" id="duelUs">0</b><small id="duelGoal">FIRST TO 10</small><b class="them" id="duelThem">0</b><span class="them">ENEMY</span></div>
     <div id="objective"><b id="killCount">0</b> / 10 ELIMINATED</div>
+    <div id="climb"><span class="us" id="climbUs"></span><span class="them" id="climbThem"></span></div>
   </div>
 
   <div id="feed"></div>
   <div id="killMsg"></div>
+  <div id="gunMsg"></div>
   <div id="comms"></div>
 
   <div id="vitals">
@@ -492,6 +507,7 @@
     <div class="stat"><div class="v" id="sAcc">0<span>%</span></div><div class="k">ACCURACY</div></div>
     <div class="stat"><div class="v" id="sTime">0:00</div><div class="k">TIME SURVIVED</div></div>
   </div>
+  <table id="gunTimes" aria-label="Time spent on each gun"></table>
   <button class="btn" id="restartBtn">REDEPLOY</button>
   <a class="btn" href="/" data-menu hidden>MAIN MENU</a>
 </div>
@@ -5508,7 +5524,7 @@ function updateVitalsUI(){
 function updateAmmoUI(){
   const w = WEAPONS[player.weapon];
   UI.magNum.textContent = w.mag;
-  UI.resNum.textContent = '/ ' + w.res;
+  UI.resNum.textContent = '/ ' + (localMP?.gunGame ? '∞' : w.res);
   UI.magNum.classList.toggle('empty', w.mag===0);
   UI.wname.textContent = w.name;
   UI.wmode.textContent = w.id==='rifle' ? (w.semi?'SEMI AUTO':'FULL AUTO')
@@ -5539,8 +5555,8 @@ function killFeed(victim, head, killer='YOU'){
   while (UI.feed.children.length>5) UI.feed.firstChild.remove();
 }
 /** The large line under the crosshair when a duel kill lands, either way. */
-function killMessage(text, detail, lost){
-  const el = $('killMsg');
+function killMessage(text, detail, lost, at='killMsg'){
+  const el = $(at);
   el.textContent = text;
   if (detail){ const s = document.createElement('small'); s.textContent = detail; el.appendChild(s); }
   el.className = lost ? 'lost' : '';
@@ -5558,6 +5574,63 @@ function showDuelScore(us, them){
     if (up){ void el.offsetWidth; el.classList.add('up'); }
   }
 }
+/* Gun game. Everything shown comes from the two scores: a player's gun, how far up
+   the ladder they are, and how long each gun took them. */
+const gunGame = {
+  seen:{us:0,them:0}, times:{us:[],them:[]}, since:{us:0,them:0}, overtime:false,
+  reset(){
+    this.seen={us:0,them:0}; this.since={us:0,them:0}; this.overtime=false;
+    const n=IronholdDuo.RULES.gungame.ladder.length;
+    this.times={us:Array(n).fill(0),them:Array(n).fill(0)};
+    $('duelGoal').textContent='FIRST TO '+IronholdDuo.RULES.gungame.winKills;
+    $('climb').classList.add('on'); $('gunMsg').className='';
+    this.draw();
+  },
+  step(kills){const r=IronholdDuo.RULES.gungame;return Math.min(r.ladder.length-1,Math.floor(kills/r.killsPerGun));},
+  gunName:i=>WEAPONS[IronholdDuo.RULES.gungame.ladder[i]].name,
+  pips(kills){
+    const r=IronholdDuo.RULES.gungame,on=Math.min(r.killsPerGun,kills-this.step(kills)*r.killsPerGun);
+    return '●'.repeat(on)+'○'.repeat(r.killsPerGun-on);
+  },
+  draw(){
+    const {us,them}=this.seen,mine=this.step(us),ladder=IronholdDuo.RULES.gungame.ladder;
+    $('climbUs').textContent=this.gunName(mine)+' '+this.pips(us);
+    $('climbThem').textContent=this.pips(them)+' '+this.gunName(this.step(them));
+    ladder.forEach((gun,i)=>{
+      const el=UI.slots[gun]; el.parentNode.appendChild(el);   // in climbing order
+      el.classList.toggle('done',i<mine);
+      el.firstElementChild.textContent=i<mine?'✓':i===mine?this.pips(us):'';
+    });
+  },
+  update(us,them,overtime=false){
+    const now=G.elapsed,{winKills}=IronholdDuo.RULES.gungame,was={...this.seen};
+    if(overtime&&!this.overtime){
+      this.overtime=true; $('duelGoal').textContent='NEXT KILL WINS'; killMessage('NEXT KILL WINS','SCORES LEVEL',false,'gunMsg');
+    }
+    if(us===was.us&&them===was.them)return;
+    for(const [side,n] of [['us',us],['them',them]]){
+      if(n===was[side])continue;
+      this.times[side][this.step(was[side])]+=now-this.since[side]; this.since[side]=now;
+    }
+    this.seen={us,them}; this.draw();
+    if(Math.max(us,them)>=winKills)return;               // the end screen says the rest
+    const last=IronholdDuo.RULES.gungame.ladder.length-1;
+    if(them!==was.them&&them===winKills-1)killMessage('ENEMY NEEDS ONE MORE KILL','',true,'gunMsg');
+    else if(them!==was.them&&this.step(them)===last&&this.step(was.them)<last)killMessage('ENEMY IS ON THE LAST GUN',this.gunName(last),true,'gunMsg');
+    else if(us!==was.us&&us===winKills-1)killMessage('ONE MORE KILL TO WIN','',false,'gunMsg');
+    else if(this.step(us)!==this.step(was.us))killMessage(this.gunName(this.step(us)),`GUN ${this.step(us)+1} OF ${last+1}`,false,'gunMsg');
+  },
+  /** The table on the end screen. */
+  report(){
+    const clock=s=>s>0?Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0'):'–',table=$('gunTimes');
+    const total=side=>this.times[side].map((t,i)=>t+(i===this.step(this.seen[side])&&this.seen[side]<IronholdDuo.RULES.gungame.winKills?G.elapsed-this.since[side]:0));
+    const row=(head,cells,tag='td')=>{const tr=table.insertRow();for(const c of [head,...cells]){const el=document.createElement(tag);el.textContent=c;tr.appendChild(el);}};
+    table.replaceChildren();
+    row('TIME ON EACH GUN',this.times.us.map((_,i)=>this.gunName(i)),'th');
+    row('YOU',total('us').map(clock));row('ENEMY',total('them').map(clock));
+    table.classList.add('on');
+  }
+};
 function pushComms(who, text){
   const el = document.createElement('div');
   el.className='cm';
@@ -6018,7 +6091,9 @@ function setADS(on){
 }
 function toggleADS(){ setADS(!player.ads); }
 
-function switchWeapon(i){
+/** given: the host handed this gun over. In gun game nobody can pick their own. */
+function switchWeapon(i, given=false){
+  if (localMP?.gunGame && !given) return;
   if (!Number.isInteger(i)||i<0||i>=WEAPONS.length)return;
   if (i===player.weapon && player.switchTo<0) return;
   if (player.switching>0) return;
@@ -7604,14 +7679,16 @@ function endGame(win){
      or they float over the debrief */
   for (const e of enemies) e.tag.sprite.visible = false;
   const es = UI.endScreen;
-  es.classList.remove('hide','win','lose');
-  es.classList.add(win?'win':'lose');
-  $('endTitle').textContent = localMP?.mode==='pvp' ? (win?'DUEL WON':'DUEL ENDED') :
+  const draw = !!localMP?.isDraw(), gg = !!localMP?.gunGame;
+  if (gg){ const s = localMP.scores(); gunGame.update(s.us, s.them); gunGame.report(); }
+  es.classList.remove('hide','win','lose','draw');
+  es.classList.add(draw?'draw':win?'win':'lose');
+  $('endTitle').textContent = localMP?.mode==='pvp' ? (draw?'DRAW':gg?(win?'VICTORY':'DEFEAT'):win?'DUEL WON':'DUEL ENDED') :
     (win ? 'SECTOR CLEARED' : (localMP?.matchReason?.()==='squad-eliminated'?'SQUAD ELIMINATED':
       player.dead?'KILLED IN ACTION':'MISSION FAILED'));
-  $('endTag').textContent = localMP?.mode==='pvp'?(localMP.solo?'PRACTICE REPORT':'DUEL REPORT // LOCAL TEST'):
+  $('endTag').textContent = gg?'GUN GAME REPORT':localMP?.mode==='pvp'?(localMP.solo?'PRACTICE REPORT':'DUEL REPORT // LOCAL TEST'):
     (win ? 'MISSION REPORT // SUCCESS' : 'MISSION REPORT // FAILURE');
-  $('sKills').innerHTML = (localMP?.mode==='pvp'?localMP.localScore():G.kills) + '<span>/10</span>';
+  $('sKills').innerHTML = (localMP?.mode==='pvp'?localMP.scores().us:G.kills) + `<span>/${localMP?.winKills||10}</span>`;
   $('sHeads').textContent = G.headshots;
   const acc = G.shots>0 ? Math.round(G.hits/G.shots*100) : 0;
   $('sAcc').innerHTML = acc + '<span>%</span>';
@@ -7640,6 +7717,7 @@ const localMP = (() => {
   }
   const isHost=role==='host',isClient=!isHost;
   const mode=solo||q.get('mode')==='pvp'?'pvp':'coop';
+  const rules=mode==='pvp'&&q.get('rules')==='gungame'?'gungame':'duel',gunGameOn=rules==='gungame';
   const room=(q.get('room')||'ironhold-demo').replace(/[^A-Za-z0-9_-]/g,'').slice(0,32)||'ironhold-demo';
   const openChannel=()=>solo?window.IronholdBot.connect({room,mode,skill,world:mapCollision,body,weapons:WEAPONS}):useMoQ?window.IronholdMoQ.connect({
     role,room,mode,token:q.get('moqToken')||'',
@@ -7656,7 +7734,10 @@ const localMP = (() => {
   const body={radius:P_RADIUS,standHeight:STAND_H};
   const motorEnv=window.IronholdMapCollision.motorEnv(mapCollision,body);
   let channel=inWorker?null:openChannel();
-  const buildCore=()=>new coreAPI.DuoHost({mode,...motorEnv});
+  const buildCore=()=>new coreAPI.DuoHost({mode,rules,...motorEnv});
+  const ruleSet=coreAPI.RULES[rules];
+  /** Seconds played, from the ticks left on the clock. */
+  const elapsedWith=(ticksLeft,overtime)=>(ruleSet.matchTicks+(overtime?ruleSet.overtimeTicks:0)-ticksLeft)/60;
   let match=null;                          // the host's match, unless a worker has it
   let hostCore=isHost?buildCore():null;    // match.core, or the worker's latest copy of it
   let prediction=null;                     // this player's own movement, ahead of the authority's answer
@@ -7775,6 +7856,7 @@ const localMP = (() => {
   let workerLink=null,workerTick=null,workerDropped=0,hostView=null;
   let fireSeq=0,inputSeq=0,connected=false,ready=false,localReady=false,reloadRequest=false;
   let lastReceived=0,lastPing=0,lastReadyRequest=0,pingSeq=0,rtt=0,lastSnapshotTick=-1;
+  let endScore=null;                       // the final score, if it came before the last snapshot
   let ended=false,clientMatchReady=false,lastModeState='lobby',matchId=null,previousLifeId=-1,enteredMatch=false;
   let lastLifeNotice='';
   let lastInputAck=-1,unackedInputs=[],facedLife=-1;
@@ -7864,11 +7946,12 @@ const localMP = (() => {
   const status=document.createElement('div');
   status.style.cssText='position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:50;padding:9px 15px;color:#e5f6ff;background:rgba(0,14,21,.88);border:1px solid #3d7888;border-radius:5px;font:12px/1.4 monospace;pointer-events:none;text-align:center';
   if(!solo)document.body.appendChild(status);
-  const showStatus=s=>{if(solo)return;status.style.display='';status.textContent=`${useMoQ?'MoQ NATIVE (EXPERIMENTAL)':useGateway?'PHASE 4 LAN DIAGNOSTIC':'PHASE 3.5'} ${mode.toUpperCase()} | ${role.toUpperCase()} | ${s} | ${useMoQ?'REQUIRES VERIFIED NATIVE DRIVER':useGateway?'WS TEST, NOT MOQ':'LOCAL TABS ONLY'}`;};
+  const showStatus=s=>{if(solo)return;status.style.display='';status.textContent=`${useMoQ?'MoQ NATIVE (EXPERIMENTAL)':useGateway?'PHASE 4 LAN DIAGNOSTIC':'PHASE 3.5'} ${gunGameOn?'GUN GAME':mode.toUpperCase()} | ${role.toUpperCase()} | ${s} | ${useMoQ?'REQUIRES VERIFIED NATIVE DRIVER':useGateway?'WS TEST, NOT MOQ':'LOCAL TABS ONLY'}`;};
   /* The score has its own place on screen, so the line above is only for setting up
      a match and for problems. */
-  function showMatch(state,us,them){
+  function showMatch(state,us,them,overtime){
     if(mode==='pvp')showDuelScore(us,them);
+    if(gunGameOn)gunGame.update(us,them,!!overtime);
     if(state===lastModeState)return;
     lastModeState=state;if(state==='playing')status.style.display='none';else showStatus(state.toUpperCase());
   }
@@ -7957,8 +8040,9 @@ const localMP = (() => {
     }
     previousLifeId=p.lifeId;
     if((lifeChanged||(!player.switching&&player.switchTo<0))&&player.weapon!==p.weapon&&WEAPONS[p.weapon]){
-      WEAPONS[player.weapon].vm.group.visible=false;
-      player.weapon=p.weapon;WEAPONS[player.weapon].vm.group.visible=true;
+      if(gunGameOn&&!lifeChanged&&p.alive)switchWeapon(p.weapon,true); // put the old gun away and draw the new one
+      else{WEAPONS[player.weapon].vm.group.visible=false;
+        player.weapon=p.weapon;WEAPONS[player.weapon].vm.group.visible=true;}
     }
     // Multiplayer reload animation follows the fixed-tick authoritative timer.
     // The renderer must not complete a refill independently.
@@ -8012,13 +8096,13 @@ const localMP = (() => {
   /** Bring the host's screen up to the latest tick. */
   function showHost(me){
     syncLocal(me);updateVitalsUI();updateAmmoUI();
-    G.time=hostCore.matchTicks/60;G.elapsed=180-G.time;
-    showMatch(hostCore.state,hostCore.score.p1,hostCore.score.p2);
+    G.time=hostCore.matchTicks/60;G.elapsed=elapsedWith(hostCore.matchTicks,hostCore.overtime);
+    showMatch(hostCore.state,hostCore.score.p1,hostCore.score.p2,hostCore.overtime);
     updateLobby(hostCore.state,hostCore.countdownTicks);
   }
   function startPageHost(){
     const duel=mode==='pvp'?window.IronholdSpawns.duelOptions(mapCollision,body):{};
-    match=new window.IronholdHostMatch.HostMatch({mode,env:{...motorEnv,...duel},weapons:WEAPONS,send,
+    match=new window.IronholdHostMatch.HostMatch({mode,rules,env:{...motorEnv,...duel},weapons:WEAPONS,send,
       worldRayDistance:mapCollision.worldRayDistance,hooks:{...enemyHooks,hit:hostHit,hurt,shot:s=>incoming.add([s]),
         ticked(core){showAvatar({...core.players.p2,pose:stability.poseOf(core.players.p2,core.tick)});localView.tick(core.players.p1);showHost(core.players.p1);},
         finished:core=>hostFinished(mode==='coop'?G.kills>=10:core.score.p1>core.score.p2)}});
@@ -8031,7 +8115,7 @@ const localMP = (() => {
     workerLink=window.IronholdWorkerHost.connect({url:'multiplayer/host-worker.js',onmessage:fromWorker,onfail:workerFailed,
       setup:{three:document.querySelector('script[src*="three"]').src,weapons,body,
         map:window.IronholdMapCollision.describe({THREE,colliders,worldSolid,groundMesh,ceilMesh}),
-        config:{role,mode,room,transport,skill,moqToken:q.get('moqToken')||'',sidecar:q.get('sidecar')||'ws://127.0.0.1:9564/game',
+        config:{role,mode,rules,room,transport,skill,moqToken:q.get('moqToken')||'',sidecar:q.get('sidecar')||'ws://127.0.0.1:9564/game',
           ticket:q.get('ticket')||'',gateway:q.get('gateway')||'wss://127.0.0.1:9443/game'}}});
   }
   function fromWorker(m){
@@ -8068,10 +8152,16 @@ const localMP = (() => {
     reconcile(p,a,hostCore.ackSeq);
     showHost(p);
   }
+  /** One step ahead. A reload it starts is timed by its own clock, but read by the
+   *  host's; without this, all three reload sounds could play at once. */
+  function predict(p){
+    const was=p.reloadUntil;prediction.step();
+    if(p.reloadUntil&&p.reloadUntil!==was)p.reloadUntil+=hostTickOffset;
+  }
   function tickWorkerHost(){
     if(hostCore.state!=='playing')return;
     const input=makeInput(++inputSeq);
-    prediction.accept(input,'p1');prediction.step();
+    prediction.accept(input,'p1');predict(prediction.players.p1);
     localView.tick(prediction.players.p1);syncLocal(prediction.players.p1);
     unackedInputs.push(input);
     if(unackedInputs.length>40)unackedInputs.shift();
@@ -8082,7 +8172,7 @@ const localMP = (() => {
     const input=makeInput(++inputSeq);
     prediction.accept(input,'p2');
     if(!clientMatchReady)return;
-    prediction.step();
+    predict(prediction.players.p2);
     localView.tick(prediction.players.p2);
     syncLocal(prediction.players.p2);
     if(connected&&matchId){
@@ -8163,7 +8253,7 @@ const localMP = (() => {
     if(prediction){const p=prediction.players.p2;
       reconcile(p,s.players.p2,s.ackSeq);
       syncLocal(p);updateVitalsUI();updateAmmoUI();}
-    G.time=s.remainingTicks/60;G.elapsed=180-G.time;G.kills=s.kills;
+    G.time=s.remainingTicks/60;G.elapsed=elapsedWith(s.remainingTicks,s.overtime);G.kills=s.kills;
     UI.killCount.textContent=String(G.kills);
     if(mode==='coop')s.ai.forEach((state,i)=>{const e=enemies[i];if(!e||!state)return;
       // Death takes effect immediately. Position/orientation are visual-only and
@@ -8171,8 +8261,8 @@ const localMP = (() => {
       e.hp=state.hp;e.dead=state.dead;e.obj.visible=!e.dead;e.tag.sprite.visible=!e.dead;
       aiTimelines[i]?.push({...state,alive:!state.dead,lifeId:0},arrival,s.tick);
     });
-    showMatch(s.state,s.score.p2,s.score.p1);
-    if(s.over&&!ended){ended=true;endGame(mode==='pvp'?s.score.p2>=s.score.p1:!!s.win);}
+    showMatch(s.state,s.score.p2,s.score.p1,s.overtime);
+    if(s.over&&!ended){ended=true;endGame(mode==='pvp'?s.score.p2>s.score.p1:!!s.win);}
   }
   function receive(ev){
     const m=ev.data;
@@ -8204,7 +8294,7 @@ const localMP = (() => {
         rtt=rtt?Math.min(500,rtt*.8+Math.max(0,now-lastPing)*.2):Math.min(500,now-lastPing);
       }
       if(m.type==='match-end'&&m.matchId===matchId&&!ended&&G.started){
-        ended=true;endGame(mode==='pvp'?m.score?.p2>m.score?.p1:!!m.win);
+        ended=true;endScore=m.score;endGame(mode==='pvp'?m.score?.p2>m.score?.p1:!!m.win);
       }
     }
   }
@@ -8229,10 +8319,10 @@ const localMP = (() => {
   else{attachChannel(channel);if(isHost)startPageHost();}
   function reset(){
     ready=true;halted=false;localReady=false;reloadRequest=false;ended=false;enteredMatch=false;fireSeq=0;lastSnapshotTick=-1;previousLifeId=-1;
-    snap=null;lastSnapshotArrival=0;lastLifeNotice='';lastInputAck=-1;unackedInputs=[];facedLife=-1;
+    snap=null;endScore=null;lastSnapshotArrival=0;lastLifeNotice='';lastInputAck=-1;unackedInputs=[];facedLife=-1;
     readyAcked=false;readyRevision=0;hostTickOffset=0;jumpPressCounter=0;reloadPressCounter=0;
     if(isClient)link.clear();outbox.clear();localView.clear();remoteTimeline.restart();shown=null;markedHits.clear();countedHits.clear();incoming.clear();hurtBy.clear();lastModeState='lobby';
-    if(mode==='pvp'){duelShown.us=duelShown.them=-1;showDuelScore(0,0);}$('killMsg').className='';aiTimelines.forEach(t=>t.clear());
+    if(mode==='pvp'){duelShown.us=duelShown.them=-1;showDuelScore(0,0);}G.time=ruleSet.matchTicks/60;if(gunGameOn)gunGame.reset();$('killMsg').className='';aiTimelines.forEach(t=>t.clear());
     correctionCount=0;document.getElementById('mpLife').classList.remove('on');
     if(isHost){connected=false;
       matchId=(typeof crypto!=='undefined'&&crypto.randomUUID)?crypto.randomUUID():String(performance.now());
@@ -8350,7 +8440,17 @@ const localMP = (() => {
     return Math.hypot(e.obj.position.x-p.x,e.obj.position.z-p.z)<
       Math.hypot(e.obj.position.x-hostCore.players.p1.x,e.obj.position.z-hostCore.players.p1.z)?p:null;
   }
-  return {role,mode,solo,isHost,isClient,avatar,step,reset,showLobby,requestReload,onClientFired:fire,
+  function scores(){
+    const s=isHost?hostCore.score:(endScore||snap?.score||{p1:0,p2:0});
+    return isHost?{us:s.p1,them:s.p2}:{us:s.p2,them:s.p1};
+  }
+  /** Time ran out with the scores level. A dropped connection is not a draw. */
+  function isDraw(){
+    const {us,them}=scores(),reason=isHost?hostCore.reason:snap?.reason;
+    return mode==='pvp'&&us===them&&(reason||'timeout')==='timeout';
+  }
+  if(gunGameOn)document.querySelector('#startScreen .hint').textContent='TWO KILLS WITH EACH GUN — FIRST TO FINISH THE LADDER WINS';
+  return {role,mode,solo,gunGame:gunGameOn,winKills:mode==='pvp'?ruleSet.winKills:10,scores,isDraw,isHost,isClient,avatar,step,reset,showLobby,requestReload,onClientFired:fire,
     onLocalFired:fire,markHit,shown:()=>shown,requestJump,targetForEnemy,presentation,recordFrame:ms=>frameMs.add(ms),recordScript:ms=>scriptMs.add(ms),
     isPlaying,viewPos:()=>localView.sample(fixedClock.alpha),
     remoteState:()=>isHost?hostCore.players.p2:snap?.players.p1,
@@ -8359,7 +8459,6 @@ const localMP = (() => {
     broadcastEnd:win=>{if(match)match.end(win);}, // a worker has already told the other player
     timeoutWin:()=>isHost&&hostCore.score.p1>hostCore.score.p2,
     matchReason:()=>isHost?hostCore?.reason:snap?.reason,
-    localScore:()=>isHost?hostCore.score.p1:(snap?.score?.p2||0),
     stats:()=>({role,mode,room,transport:solo?'bot':useMoQ?'moq-sidecar':useGateway?'websocket-test':'broadcast-channel',connected,hostTick:hostCore?.tick??null,
       state:hostCore?.state??snap?.state,snapshotTick:lastSnapshotTick,
       matchLoop:isHost?(inWorker?'worker':'page'):null,shotsQueued:match?.shotQueue.length??0,rttMs:rtt||null,clockDroppedSeconds:droppedClock(),

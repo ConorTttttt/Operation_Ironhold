@@ -29,8 +29,8 @@
    *   state(core)               the match changed state
    *   finished(core)            once, when the match ends                        */
   class HostMatch{
-    constructor({mode,env,weapons,worldRayDistance,send,hooks={},bufferHost=false}){
-      Object.assign(this,{bufferHost,mode,env,weapons,worldRayDistance,send,hooks});
+    constructor({mode,rules='duel',env,weapons,worldRayDistance,send,hooks={},bufferHost=false}){
+      Object.assign(this,{bufferHost,mode,rules,env,weapons,worldRayDistance,send,hooks});
       this.link=new Link.LinkHealth();
       this.connected=false;this.lastReceived=0;this.lastPing=0;this.pingSeq=0;this.rtt=0;
       this.reset({matchId:null,matchRevision:0,announce:false});this.ready=false;
@@ -38,7 +38,7 @@
     reset({matchId,matchRevision,announce=true}){
       this.link.clear();this.ready=true;this.connected=false;this.ended=false;this.lastState='lobby';this.localSeq=0;
       this.shotQueue=[];this.shotInbox=new Repeat.Inbox();this.recentShots=new RemoteShots.Recent();this.localShotSeq=0;this.matchId=matchId;this.matchRevision=matchRevision;
-      this.core=new Duo.DuoHost({mode:this.mode,bufferInputs:true,bufferHost:this.bufferHost,...this.env});
+      this.core=new Duo.DuoHost({mode:this.mode,bufferInputs:true,rules:this.rules,bufferHost:this.bufferHost,...this.env});
       this.history=new Hits.HitHistory({maxHistoryTicks:LAG.maxHistoryTicks});
       this.shots=new Hits.ShotAuthority({history:this.history,mode:this.mode,tickRate:60,maxRewindTicks:LAG.maxRewindTicks,
         weapons:this.weapons.map(w=>({id:w.id,rpm:w.rpm,range:w.range,damage:w.damage,
@@ -121,12 +121,12 @@
         this.history.record(core.tick,[playerActor('p1',core.players.p1,'allies'),
           playerActor('p2',core.players.p2,mode==='pvp'?'opponents':'allies'),...(hooks.actors?.()||[])]);
         for(const id of IDS){
-          const peer=shots.peers.get('local-'+id),p=core.players[id],weapon=this.weapons[p.weapon].id;
-          if(peer.weaponId!==weapon||(!p.reloadUntil&&p.mag>peer.mag))shots.hostEquip('local-'+id,weapon,p.mag);
-          this.accuracy[id].step(p,core.lastCommand[id]?.ads,core.tick,Duo.DT);
+          this.matchGun(id);
+          this.accuracy[id].step(core.players[id],core.lastCommand[id]?.ads,core.tick,Duo.DT);
         }
         this.resolveShots();
         for(const id of IDS){
+          this.matchGun(id); // a kill can bring a new gun
           const p=core.players[id];p.mag=shots.peers.get('local-'+id).mag;p.inventory[p.weapon].mag=p.mag;
         }
       }else if(this.shotQueue.length&&core.state==='finished')this.shotQueue=[];
@@ -135,6 +135,11 @@
       if(core.tick%LAG.snapshotTicks===0||changed)this.send('snapshot',{snapshot:this.snapshot()});
       if(changed){this.lastState=core.state;hooks.state?.(core);}
       if(core.state==='finished'&&!this.ended){this.ended=true;hooks.finished?.(core);}
+    }
+    /** Tell the shot rules about a new gun, a refill or a new life. */
+    matchGun(id){
+      const peer=this.shots.peers.get('local-'+id),p=this.core.players[id],weapon=this.weapons[p.weapon].id;
+      if(peer.weaponId!==weapon||(!p.reloadUntil&&p.mag>peer.mag))this.shots.hostEquip('local-'+id,weapon,p.mag);
     }
     resolveShots(){
       // Consume bounded, authenticated-intent *test* queue. In real MoQ the peer id
