@@ -1,93 +1,91 @@
 // Run with: node --test tools/visual-preset.test.mjs
-// Offline smoke test for Hybrid V1 preset wiring. This does not replace a WebGL test.
+// Offline test of the graphics levels. This does not replace a WebGL test.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-const start = html.indexOf('const VISUAL_PROFILES =');
-const end = html.indexOf('/* =========================================================================\n   6. WORLD QUERIES', start);
-assert.ok(start >= 0 && end > start, 'Preset runtime is present');
-const segment = html.slice(start, end);
-function fixture(saved = null) {
-  const buttons = ['competitive', 'hybrid', 'cinematic', 'competitive', 'hybrid', 'cinematic']
-    .map(name => ({dataset:{visual:name}, attributes:{}, listeners:{},
-      setAttribute(k,v){this.attributes[k]=v;}, addEventListener(k,fn){this.listeners[k]=fn;}}));
-  const panels = [{listeners:{},addEventListener(k,fn){this.listeners[k]=fn;}}];
-  const labels = [{textContent:''},{textContent:''}];
+const cut = (from, to) => { const a = html.indexOf(from), b = html.indexOf(to, a); assert.ok(a>=0 && b>a, from); return html.slice(a, b); };
+const table = cut('const GRAPHICS = Object.freeze', "const canvas   = document.getElementById('c')");
+const runtime = cut('let shadowPart=[1,1];', '/* =========================================================================\n   GAME SETTINGS');
+const LEVELS = ['low','medium','high','ultra'], CHOICES = ['pictures','shadows','shading','edges','sharp','extras'];
+function fixture(saved = {}) {
+  const listen = o => Object.assign(o, {listeners:{}, addEventListener(k,fn){this.listeners[k]=fn;}});
+  const buttons = [...LEVELS, ...LEVELS].map(name => listen({dataset:{graphics:name}, attributes:{}, setAttribute(k,v){this.attributes[k]=v;}}));
+  const sliders = CHOICES.map(name => listen({dataset:{gfx:name}, nextElementSibling:{textContent:''}}));
+  const panels = [listen({})], labels = [{textContent:''},{textContent:''}], notes = [{textContent:'plain'}];
   const doc = {querySelectorAll(sel){
-    if(sel==='[data-visual]') return buttons;
-    if(sel==='[data-visual-current]') return labels;
-    if(sel==='[data-visual-panel]') return panels;
-    throw new Error('unexpected DOM query '+sel);
+    const found = {'[data-graphics]':buttons, '[data-gfx]':sliders, '[data-graphics-current]':labels, '[data-graphics-note]':notes, '[data-visual-panel]':panels}[sel];
+    if(!found) throw new Error('unexpected DOM query '+sel);
+    return found;
   }};
-  const material = () => ({normalMap:null,needsUpdate:false});
-  const MAT={floor:material(),concrete:material(),container:material()};
-  const cloned=material();
-  const uniforms=Object.fromEntries(['bloom','vig','ab','grade','exposure','contrast','grainAmount'].map(k=>[k,{value:0}]));
-  const sunMat={uniforms:{opacity:{value:0}}};
-  const sunShafts=[{visible:false,material:sunMat},{visible:false,material:sunMat}];
-  const shadow={mapSize:{x:2048,y:2048,set(x,y){this.x=x;this.y=y;}},map:null};
-  const storage = new Map(saved?[['ironhold.visual.v1',saved]]:[]);
-  const state={document:doc,compMat:{uniforms},dustField:{points:{visible:false}},
-    sunShafts, sun:{shadow}, renderer:{shadowMap:{needsUpdate:false}}, MAT,
-    relief:[[MAT.floor,{id:'floor'}],[MAT.concrete,{id:'props'}],[MAT.container,{id:'container'}],[cloned,{id:'container'}]],localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)}};
-  const context={...state};
-  runInNewContext(segment,context);
-  return {buttons,panels,labels,uniforms,shadow,storage,context,state,cloned};
+  const material = () => ({normalMap:null,needsUpdate:false,defines:{}});
+  const floor=material(), crate=material();
+  const storage = new Map(Object.entries(saved)), timers=[], done=[];
+  const canvas = listen({}), page = listen({});
+  const context = {document:doc, canvas, addEventListener:page.addEventListener.bind(page),
+    dustField:{points:{visible:false}}, sunShafts:[{visible:false}], relief:[[floor,{id:'floor'}],[crate,{id:'crate'}]], grained:[floor,crate],
+    sun:{shadow:{mapSize:{x:2048,y:2048,set(x,y){this.x=x;this.y=y;}},map:null}}, renderer:{shadowMap:{needsUpdate:false}},
+    finePictures:[()=>done.push('fine')], PACKED:{resize:()=>done.push('pictures')}, allocTargets:()=>done.push('targets'),
+    setTimeout:fn=>{timers.push(fn);return timers.length;}, clearTimeout:id=>{timers[id-1]=()=>{};},
+    localStorage:{getItem:k=>storage.has(k)?storage.get(k):null,setItem:(k,v)=>storage.set(k,String(v)),removeItem:k=>storage.delete(k)}};
+  runInNewContext(table+`
+    const ALL=[1.5,1.25,1,.88,.76,.64,.55], scaleSteps=()=>ALL.filter(s=>s<=[.76,1,1.25,1.5][graphics.sharp]);
+    const SCALE_STEPS=scaleSteps(); let scaleIdx=SCALE_STEPS.indexOf(1), renderScale=SCALE_STEPS[scaleIdx];
+    ${runtime}
+    this.state=()=>({...graphics, scale:renderScale, steps:SCALE_STEPS.length, name:showGraphics()});`, context);
+  return {buttons, sliders, panels, labels, notes, floor, storage, timers, done, canvas, page, context, state:context.state,
+    pick(name){ buttons[LEVELS.indexOf(name)].listeners.click(); }};
 }
-test('all presets appear in both menu and pause controls',()=>{
-  for(const name of ['competitive','hybrid','cinematic']) {
-    assert.equal((html.match(new RegExp(`data-visual="${name}"`,'g'))||[]).length,2);
-  }
-  assert.ok(html.includes('HYBRID V1'));
+test('all four levels and every single choice appear in both menus',()=>{
+  for(const name of LEVELS) assert.equal(html.split(`data-graphics="${name}"`).length-1,2);
+  for(const name of CHOICES) assert.equal(html.split(`data-gfx="${name}"`).length-1,2);
 });
-test('default hybrid enables modest atmosphere and microrelief',()=>{
-  const f=fixture();
-  assert.equal(f.labels[0].textContent,'HYBRID');
-  assert.equal(f.uniforms.bloom.value,0.49);
-  assert.equal(f.state.MAT.floor.normalMap.id,'floor');
-  assert.equal(f.cloned.normalMap.id,'container');
-  assert.equal(f.state.dustField.points.visible,true);
-  assert.equal(f.buttons[1].attributes['aria-pressed'],'true');
-  assert.equal(f.buttons[4].attributes['aria-pressed'],'true');
+test('starts on Medium, which is the look the game had',()=>{
+  const f=fixture(), s=f.state();
+  assert.equal(s.name,'medium'); assert.equal(f.labels[0].textContent,'MEDIUM');
+  assert.equal(f.context.sun.shadow.mapSize.x,2048); assert.equal(f.floor.normalMap.id,'floor');
+  assert.equal(f.context.dustField.points.visible,true); assert.ok(!('FINE_GRAIN' in f.floor.defines));
+  assert.deepEqual([s.shading,s.edges,s.scale],[0,1,1]);
+  assert.equal(f.buttons[1].attributes['aria-pressed'],'true'); assert.equal(f.buttons[5].attributes['aria-pressed'],'true');
 });
-test('competitive reduces post effects and atlas costs without touching simulation',()=>{
-  const f=fixture();
-  const event={stopPropagation(){this.stopped=true;},stopped:false};
-  f.buttons[0].listeners.click(event);
-  assert.equal(event.stopped,true,'click must not start game');
-  assert.equal(f.uniforms.grainAmount.value,0);
-  assert.equal(f.state.dustField.points.visible,false);
-  assert.equal(f.state.sunShafts[0].visible,false);
-  assert.equal(f.shadow.mapSize.x,1024);
-  assert.equal(f.cloned.normalMap,null);
-  assert.equal(f.storage.get('ironhold.visual.v1'),'competitive');
-  assert.equal(f.labels[1].textContent,'COMPETITIVE');
+test('Low asks less of the graphics card, and is remembered',()=>{
+  const f=fixture(); f.pick('low');
+  assert.equal(f.context.sun.shadow.mapSize.x,1024); assert.equal(f.floor.normalMap,null);
+  assert.equal(f.context.dustField.points.visible,false); assert.deepEqual(f.done,['pictures','targets']);
+  const again=fixture(Object.fromEntries(f.storage)); assert.equal(again.state().name,'low');
 });
-test('cinematic can restore relief, shafts, dust and high shadow resolution',()=>{
-  const f=fixture('competitive');
-  assert.equal(f.shadow.mapSize.x,1024);
-  runInNewContext("setVisualProfile('cinematic')",f.context);
-  assert.equal(f.state.sunShafts[0].visible,true);
-  assert.equal(f.state.sunShafts[0].material.uniforms.opacity.value,0.92);
-  assert.equal(f.shadow.mapSize.x,2048);
-  assert.equal(f.state.MAT.container.normalMap.id,'container');
-  assert.equal(f.cloned.normalMap.id,'container');
-  assert.equal(f.storage.get('ironhold.visual.v1'),'cinematic');
+test('High and Ultra add to Medium, and going back takes it away again',()=>{
+  const f=fixture(); f.pick('ultra');
+  assert.equal(f.context.sun.shadow.mapSize.x,4096); assert.ok('FINE_GRAIN' in f.floor.defines); assert.equal(f.state().shading,2);
+  assert.equal(f.state().scale,1,'more than one dot per pixel is only climbed to when there is time to spare'); assert.equal(f.state().steps,7);
+  f.pick('medium'); assert.ok(!('FINE_GRAIN' in f.floor.defines)); assert.equal(f.context.sun.shadow.mapSize.x,2048); assert.equal(f.state().steps,5);
+  assert.ok(!f.done.includes('pictures'),'pictures keep their size');
+  assert.equal(f.done.filter(d=>d==='fine').length,2,'the finer set is looked up on the way up and on the way down');
 });
-test('unrecognized stored mode fails back to hybrid',()=>{
-  const f=fixture('bogus');
-  assert.equal(f.labels[0].textContent,'HYBRID');
+test('one choice alone makes it Custom',()=>{
+  const f=fixture(), el=f.sliders[CHOICES.indexOf('sharp')]; el.value='0'; el.listeners.input();
+  assert.equal(f.labels[0].textContent,'CUSTOM'); assert.equal(f.state().scale,.76); assert.equal(el.nextElementSibling.textContent,'75%');
 });
-test('all profiles preserve game-critical fog, collision and source functions',()=>{
+test('old and broken choices still load',()=>{
+  assert.equal(fixture({'ironhold.visual.v1':'competitive'}).state().name,'low');
+  assert.equal(fixture({'ironhold.visual.v1':'cinematic'}).state().name,'medium');
+  assert.equal(fixture({'ironhold.graphics.v2':'{"shadows":99,"edges":"x"}'}).state().name,'medium');
+  assert.equal(fixture({'ironhold.graphics.v2':'nonsense'}).state().name,'medium');
+});
+test('a PC that High or Ultra stopped starts on Medium',()=>{
+  const f=fixture(); f.pick('ultra');
+  const after=fixture(Object.fromEntries(f.storage));                    // no pagehide: the PC froze
+  assert.equal(after.state().name,'medium'); assert.match(after.notes[0].textContent,/Back on Medium/);
+  assert.equal(fixture(Object.fromEntries(after.storage)).state().name,'medium','and stays there');
+  f.page.listeners.pagehide(); assert.equal(fixture(Object.fromEntries(f.storage)).state().name,'ultra');   // closed as usual
+  f.pick('ultra'); f.timers.at(-1)(); assert.equal(fixture(Object.fromEntries(f.storage)).state().name,'ultra');   // ran for a while
+  f.pick('high'); f.canvas.listeners.webglcontextlost(); assert.equal(f.state().name,'medium');
+});
+test('no level touches what players see through, stand on or are hit by',()=>{
   assert.match(html,/scene\.fog = new THREE\.FogExp2\(FOG_COLOR, 0\.0074\)/);
-  assert.match(html,/function blocked\(/);
-  assert.match(html,/function fireWeapon\(/);
-  assert.match(html,/function updateEnemy\(/);
-  assert.match(html,/function startGame\(/);
-  assert.ok(!segment.includes('scene.fog.density='));
-  assert.ok(!segment.includes('worldSolid.splice'));
+  for(const word of ['fog','collider','worldSolid','groundMesh','hitbox','smoke','exposure','vig']) assert.ok(!new RegExp(word,'i').test(runtime),word);
+  assert.ok(!/graphics\./.test(cut('function blocked(','function fireWeapon(')));
 });
 test('every picture and model the yard asks for is in the repository',()=>{
   const at=f=>readFileSync(new URL('../assets/'+f, import.meta.url)).length;
@@ -95,5 +93,7 @@ test('every picture and model the yard asks for is in the repository',()=>{
   const bumps=[...html.match(/for \(const name of (\[.*?\])\)\s*relief\.push/)[1].matchAll(/'(\w+)'/g)].map(m=>m[1]+'_n');
   assert.equal(names.length,8); assert.equal(bumps.length,5);
   for(const n of [...names,...bumps]) assert.ok(at(`textures/${n}.jpg`)>1000,n);
+  const fine=[...html.match(/const FINE_PICTURES = new Set\((\[.*?\])\)/s)[1].matchAll(/'(\w+)'/g)].map(m=>m[1]);
+  for(const n of fine) for(const end of ['jpg','bcn']) assert.ok(at(`textures/${n}_fine.${end}`)>1000,n);
   assert.ok(at('props/containers.glb')>1000);
 });
