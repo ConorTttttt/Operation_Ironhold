@@ -30,6 +30,13 @@ const CYCLE=[[0,1.25],[1,1.12],[1.75,.98],[2.6,.82],[3.5,.74],[4.9,.68],[7.9,.50
 const GROUND=[[0,.66],[1.75,.60],[2.6,.47],[3.5,.36],[4.9,.285],[7.9,.225]];
 const LIFT=[[0,.05],[1.75,.075],[3.5,.17],[4.9,.24],[7.9,.36]];
 
+/* An overarm throw by seconds: it goes at .25. off: how far the left hand is from the gun.
+   turn: the chest. x, y, z: the hand, from the middle of the shoulders. */
+const TOSS={off:[[0,0],[.10,1],[.42,1],[.62,0]],turn:[[0,0],[.18,.55],[.25,.45],[.36,-.45],[.62,0]],
+  x:[[0,-.20],[.18,-.34],[.25,-.32],[.33,-.12],[.62,-.05]],y:[[0,-.15],[.18,.12],[.25,.24],[.33,.16],[.45,-.18],[.62,-.20]],z:[[0,-.25],[.18,.16],[.25,.05],[.33,-.46],[.45,-.46],[.62,-.35]]};
+/* Seconds to change guns, and how much of that is left when the new one is taken. */
+const SWAP=.52,TAKEN=.30;
+
 const CHAIN=['pelvis','spine_01','spine_02','spine_03','neck_01','head'];
 const LIMBS=['clavicle','upperarm','lowerarm','lowerarm_twist','hand','thigh','calf','foot','ball'];
 const FINGERS=['index','middle','ring','pinky'];
@@ -86,7 +93,7 @@ const HOLDS={
 };
 
 /* ---- one soldier ------------------------------------------------------- */
-const tmp=Array.from({length:12},()=>new V()),tq=Array.from({length:8},()=>new Q()),tm=new M(),tm2=new M();
+const tmp=Array.from({length:12},()=>new V()),tq=Array.from({length:8},()=>new Q()),tm=new M(),tm2=new M(),magOut=new V(),chestAt=new V();
 class Soldier{
   /** model: from Soldiers.add. weapon: {object, hold, muzzle} */
   constructor(model,{scene,ground=null,blocked=null,team=null}={}){
@@ -100,24 +107,44 @@ class Soldier{
   }
   reset(){
     Object.assign(this,{fresh:true,dead:false,rag:null,phase:0,moving:false,speed:0,crouchK:0,aimK:1,sprintK:0,airK:0,airT:0,land:0,landV:0,
-      hipYaw:0,yaw:0,pitch:0,kick:0,kickV:0,leanF:0,leanS:0,reloadT:-1,time:Math.random()*20,drawnY:0,vy:0,swapT:0});
+      hipYaw:0,yaw:0,pitch:0,kick:0,kickV:0,hurt:0,hurtV:0,hurtTurn:0,hurtSide:0,hurtBack:1,cycleT:-1,throwT:-1,throwArmed:false,healK:0,healT:0,leanF:0,leanS:0,reloadT:-1,time:Math.random()*20,drawnY:0,vy:0,swapT:0});
     this.vel.set(0,0,0);this.acc.set(0,0,0);
+    if(this.wanted&&this.wanted!==this.weapon)this.equip(this.wanted);
     if(this.weapon&&this.weapon.object.parent!==this.root)this.root.add(this.weapon.object);
+    this.weapon?.parts?.show(false);
   }
+  /** Takes another gun: the one in his hands goes down first, then the new one comes up. */
   setWeapon(w){
-    if(this.weapon===w)return;
-    if(this.weapon)this.weapon.object.visible=false;
-    this.weapon=w;this.swapT=.35;w.object.visible=true;this.root.add(w.object);
+    if(this.wanted===w)return;
+    this.wanted=w;
+    if(!this.weapon||this.fresh||this.dead)this.equip(w);
+    else{this.swapT=Math.max(this.swapT,SWAP);w.object.visible=false;this.root.add(w.object);w.object.position.copy(this.gunAt);w.object.quaternion.copy(this.gunQ);}
+  }
+  equip(w){
+    if(this.weapon&&this.weapon!==w){this.weapon.object.visible=false;this.weapon.parts?.show(false);}
+    this.weapon=w;this.cycleT=-1;w.object.visible=true;this.root.add(w.object);
     const c=w.close||(w.close={});
     for(const sd of 'lr')c[sd]=c[sd]||closeHand(this.rest,sd,sd==='r'?62:w.hold==='pistol'?58:48,sd==='r'?28:w.hold==='pistol'?58:42,sd==='r'?35:25);
     for(const sd of 'lr')for(const n in c[sd])this.bones[n].quaternion.copy(c[sd][n]);
   }
-  /** A shot: the weapon jumps back into the shoulder. */
-  fire(strength=1){this.kickV+=9*strength;}
+  /** A shot: the weapon jumps back into the shoulder, and then a pump or bolt is worked. */
+  fire(strength=1){
+    if(this.dead)return;
+    if(this.wanted!==this.weapon){this.equip(this.wanted);this.swapT=0;}
+    const c=this.weapon&&this.weapon.cycle;this.kickV+=(c?15:9)*strength;if(c)this.cycleT=0;
+  }
+  /** Hit but not killed: the shoulders are thrown round and back, while the head stays on its hit area.
+      dir: which way the shot was going, in the world. hard: about 1 for a rifle shot. */
+  hit(dir,hard=1){
+    if(this.dead)return;
+    const n=dir&&Math.hypot(dir.x,dir.z)||0,c=Math.cos(this.yaw),s=Math.sin(this.yaw),x=n?(c*dir.x-s*dir.z)/n:0,z=n?(s*dir.x+c*dir.z)/n:1;
+    this.hurtV=Math.min(this.hurtV+11*clamp(hard,.4,1.5),15);this.hurtSide=x;this.hurtBack=z;this.hurtTurn=Math.random()<.5?-1:1;
+  }
   setLod(i){i=Math.min(i,this.lods.length-1);if(i===this.lod)return;this.lod=i;this.lods.forEach((l,j)=>l.forEach(m=>{m.visible=j===i;}));this.shade.forEach(m=>{m.visible=i===0;});}
   dispose(){this.scene.remove(this.root);if(this.weapon)this.scene.remove(this.weapon.object);this.skeleton.dispose();}
 
-  /** s: {x,y,z,yaw,pitch,crouch,grounded,aim,reloading}. Call once per drawn frame. */
+  /** s: {x,y,z,yaw,pitch,crouch,grounded,aim,reloading,throwing,healing}. Call once per drawn frame.
+      reloading is also true while throwing or healing. */
   update(s,dt){
     if(dt<=0)return;
     if(this.dead){this.updateRagdoll(dt);return;}
@@ -138,8 +165,14 @@ class Soldier{
     this.crouchK=damp(this.crouchK,s.crouch?1:0,26,dt);
     this.sprintK=damp(this.sprintK,s.aim!==false&&speed<6.3||s.crouch||s.grounded===false?0:s.aim===false?1:clamp((speed-6.1)/.8,0,1),9,dt);
     this.aimK=damp(this.aimK,s.aim===false?0:1,8,dt);
-    if(s.reloading){if(this.reloadT<0)this.reloadT=0;this.reloadT+=dt/(s.reloadSeconds||2.15);}else this.reloadT=-1;
-    this.swapT=Math.max(0,this.swapT-dt);
+    if(s.reloading&&!s.throwing&&!s.healing){if(this.reloadT<0)this.reloadT=0;this.reloadT+=dt/(s.reloadSeconds||2.15);}else this.reloadT=-1;
+    if(this.swapT>0){this.swapT=Math.max(0,this.swapT-dt);if(this.swapT<=TAKEN&&this.wanted!==this.weapon)this.equip(this.wanted);}
+    const cycle=this.weapon&&this.weapon.cycle;
+    if(this.cycleT>=0&&(!cycle||(this.cycleT+=dt/cycle.time)>=1))this.cycleT=-1;
+    /* the arm is back while the throw is on its way, and swings through when it goes */
+    if(s.throwing){if(this.throwT<0||this.throwT>=.25)this.throwT=0;this.throwT=Math.min(this.throwT+dt,.249);this.throwArmed=true;}
+    else if(this.throwT>=0){if(this.throwArmed){this.throwT=.25;this.throwArmed=false;}this.throwT+=dt;if(this.throwT>.62)this.throwT=-1;}
+    this.healK=damp(this.healK,s.healing?1:0,9,dt);this.healT=s.healing?this.healT+dt:0;
     /* in the air, and the give in the knees on landing */
     const air=s.grounded===false;
     if(air){this.airT+=dt;this.landV=Math.min(this.landV,this.vy);}
@@ -147,7 +180,9 @@ class Soldier{
     this.airK=damp(this.airK,air&&this.airT>.05?1:0,air?16:22,dt);
     this.land=damp(this.land,0,7,dt);
     /* recoil: a stiff spring */
-    this.kickV+=(-420*this.kick-30*this.kickV)*dt;this.kick+=this.kickV*dt;
+    for(let left=dt;left>1e-6;left-=1/60){const h=Math.min(left,1/60);
+      this.kickV+=(-420*this.kick-30*this.kickV)*h;this.kick+=this.kickV*h;
+      this.hurtV+=(-150*this.hurt-15*this.hurtV)*h;this.hurt+=this.hurtV*h;}
 
     /* which way he is going, seen from his own body */
     const c=Math.cos(s.yaw),sn=Math.sin(s.yaw),lx=c*this.vel.x-sn*this.vel.z,lz=sn*this.vel.x+c*this.vel.z;
@@ -158,7 +193,7 @@ class Soldier{
     else if(!this.fresh)hip=clamp((wrap(this.feet.l.yaw-s.yaw)+wrap(this.feet.r.yaw-s.yaw))*.25,-.5,.5);
     this.hipYaw=damp(this.hipYaw,hip,9,dt);
     this.stepFeet(dt,speed,air);
-    this.pose(speed);
+    this.pose(speed,dt);
     this.fresh=false;
   }
 
@@ -249,21 +284,25 @@ class Soldier{
     if(!q){const d=this.rest.dir(a,b);q=cache[key]=new Q().setFromRotationMatrix(frame(d,new V().crossVectors(restPole,d))).invert();}
     const d=tq[7].setFromRotationMatrix(frame(dir,n,tm2)).multiply(q);this.set(a,d);
   }
-  pose(speed){
-    const R=this.rest,k=this.crouchK,air=this.airK,wq=this.wq,wp=this.wp,ph=this.phase,duty=this.duty||.6,go=this.go=damp(this.go||0,this.moving?1:0,.2,1);
+  pose(speed,dt){
+    const R=this.rest,k=this.crouchK,air=this.airK,wq=this.wq,wp=this.wp,ph=this.phase,duty=this.duty||.6,go=this.go=damp(this.go||0,this.moving?1:0,12,dt),lean=1-Math.exp(-17*dt);
     const mid=2*PI*(ph-duty/2),run=clamp((speed-2)/1.8,0,1)*go,breath=Math.sin(this.time*1.7);
     const fwd=clamp(-this.lz/4.9,-1,1.6),side=clamp(this.lx/4.9,-1.2,1.2);
     /* accelerating bodies lean into it */
     const c=Math.cos(this.yaw),s=Math.sin(this.yaw),ax=c*this.acc.x-s*this.acc.z,az=s*this.acc.x+c*this.acc.z;
-    this.leanF=lerp(this.leanF,clamp(-az*.006,-.16,.20),.25);this.leanS=lerp(this.leanS,clamp(ax*.006,-.16,.16),.25);
+    this.leanF=lerp(this.leanF,clamp(-az*.006,-.16,.20),lean);this.leanS=lerp(this.leanS,clamp(ax*.006,-.16,.16),lean);
     const leanF=(fwd>0?.08+.17*fwd:.02+.05*fwd)*clamp(speed/3,0,1)*(1-k*.5)+this.leanF+lerp(.055,0,go),leanS=side*.07+this.leanS;
     const swing=Math.cos(mid)*go; // +1 left foot under the body, -1 right
     const stride=Math.sin(mid)*go*clamp(speed/3.5,.3,1); // left foot going back
     /* Weapon up: shoulders bladed a little; the hips keep going where the legs go. */
     const hipYaw=this.hipYaw+lerp(-.20,0,go)*(1-air),pelvis=turn(-(leanF*.45+k*lerp(.34,.62,go)+air*.05),hipYaw-stride*.12*fwd,-leanS*.5+swing*.045*(1-k*.5),new Q());
-    const up=this.pitch*this.aimK*(1-this.sprintK);
-    const chest=turn(-(leanF+k*lerp(.58,.86,go)+air*.12+this.land*1.1)+up*.42-this.kick*.35,-.16*this.aimK*(1-this.sprintK)+stride*(.07+.11*this.sprintK)+this.sprintK*.05,-leanS-swing*.02+.02*this.kick,new Q());
-    const look=turn(clamp(this.pitch*lerp(.9,.55,0),-.8,.8)-.03*this.aimK-leanF*.15,stride*-.01,-.07*this.aimK*(1-this.sprintK),new Q());
+    const hands=1-this.healK,up=this.pitch*this.aimK*(1-this.sprintK)*hands;
+    /* standing still he shifts his weight from one leg to the other, and never quite stops moving */
+    const idle=(1-go)*(1-air),shift=Math.sin(this.time*.55)*.6+Math.sin(this.time*.23+1)*.4,toss=this.throwT<0?0:curve(TOSS.turn,this.throwT);
+    pelvis.multiply(turn(0,shift*.035*idle,shift*.030*idle*(1-k),tq[0]));
+    const hurt=this.hurt;
+    const chest=turn(-(leanF+k*lerp(.58,.86,go)+air*.12+this.land*1.1)+up*.42+this.kick*.35+hurt*this.hurtBack*.55,-.16*this.aimK*(1-this.sprintK)+stride*(.07+.11*this.sprintK)+this.sprintK*.05+hurt*this.hurtTurn*.75+toss,-leanS-swing*.02+.02*this.kick-hurt*this.hurtSide*.55-shift*.018*idle,new Q());
+    const look=turn(clamp(this.pitch*.9,-.8,.8)*hands-.45*this.healK-.03*this.aimK-leanF*.15+hurt*this.hurtBack*.25,stride*-.01,-.07*this.aimK*(1-this.sprintK),new Q());
     const at=(n,q)=>{if(n!=='pelvis')this.follow(n);this.set(n,q);};
     wp.pelvis.set(0,0,0);at('pelvis',pelvis);
     at('spine_01',tq[0].copy(pelvis).slerp(chest,.35));at('spine_02',tq[0].copy(pelvis).slerp(chest,.72));at('spine_03',chest);
@@ -273,7 +312,7 @@ class Soldier{
     const headY=HEAD_Y-CROUCH_DROP*k-.012*this.aimK-.032*run*(1-k)-.015*go*(1-k)-this.land*(1-k)+bob+breath*.0025;
     const root=tmp[1].set(side*.01-hang.x-swing*.012,headY-hang.y,-hang.z);
     for(const n of CHAIN)wp[n].add(root);
-    this.hipZ=damp(this.hipZ||0,wp.pelvis.z,.15,1);
+    this.hipZ=damp(this.hipZ||0,wp.pelvis.z,9,dt);
 
     /* legs */
     for(const sd of 'lr'){
@@ -292,40 +331,64 @@ class Soldier{
     /* the weapon: up in the shoulder, carried low, or across the chest at a sprint */
     const w=this.weapon,h=w&&HOLDS[w.hold]||HOLDS.long,cs=tmp[2].copy(wp.spine_03).add(tmp[3].copy(this.model.shoulders).applyQuaternion(chest));
     const reload=this.reloadT>=0?Math.sin(PI*clamp(this.reloadT,0,1))**.5:0;
-    const g=this.gunAt,gq=this.gunQ,low=(1-this.aimK)*(1-this.sprintK),sp=this.sprintK;
+    const free=this.throwT<0?this.healK:Math.max(this.healK,curve(TOSS.off,this.throwT)); // the left hand is off the gun
+    const g=this.gunAt,gq=this.gunQ,sp=this.sprintK*(1-free),low=Math.max(1-this.aimK,free*.9)*(1-sp);
+    /* working the action: a pump goes back and forward, a bolt up, back, forward and down */
+    const cy=this.cycleT,part=cy>=0&&w.cycle.part,pump=part==='pump'?smooth((cy-.12)/.26)*(1-smooth((cy-.48)/.28)):0;
+    let bolt=0,lift=0,onBolt=0;
+    const work=t=>{onBolt=smooth(t/.14)*(1-smooth((t-.86)/.14));lift=smooth((t-.14)/.10)*(1-smooth((t-.74)/.10));bolt=smooth((t-.24)/.14)*(1-smooth((t-.56)/.16));};
+    if(part==='bolt')work(cy);else if(w&&w.cycle&&w.cycle.part==='bolt'&&this.reloadT>.62)work((clamp(this.reloadT,0,1)-.62)/.36);
     turn(up,0,-.06,gq);g.set(...h.up).applyQuaternion(gq);
     if(sp+low>.001){
       turn(-.62+stride*.10,.95+stride*.12,.35,tq[2]);gq.slerp(tq[2],sp);g.lerp(tmp[4].set(.055+stride*.035,-.20+Math.cos(2*mid)*.018*go,-.27),sp);
       turn(-.62,.32,.12,tq[2]);gq.slerp(tq[2],low/(sp+low||1)*(1-sp)*low+0);g.lerp(tmp[4].set(.09,-.15,-.30),low);
     }
-    if(this.swapT>0){const q=smooth(this.swapT/.35);gq.multiply(turn(-.7*q,0,0,tq[2]));g.y-=.16*q;}
+    if(this.swapT>0){const q=this.swapT>TAKEN?smooth((SWAP-this.swapT)/(SWAP-TAKEN)):smooth(this.swapT/TAKEN);gq.multiply(turn(-.95*q,.25*q,.25*q,tq[2]));g.y-=.24*q;g.z+=.08*q;}
+    gq.multiply(turn(pump*.05+onBolt*.03,0,-.10*onBolt,tq[2]));g.z+=pump*.018+bolt*.012;
     if(reload){gq.multiply(turn(.16*reload,.10*reload,-.30*reload,tq[2]));g.y-=.035*reload;}
-    gq.multiply(turn(this.kick*.32,0,0,tq[2]));tmp[4].set(0,0,this.kick*.16).applyQuaternion(gq);g.add(tmp[4]);
+    gq.multiply(turn(this.kick*.32-hurt*.6,hurt*this.hurtTurn*.35,0,tq[2]));tmp[4].set(0,0,this.kick*.16).applyQuaternion(gq);g.add(tmp[4]);
     /* It rides on the chest, but stays level in the hands. */
     g.applyQuaternion(tq[3].copy(chest).slerp(tq[4].identity(),.72));g.add(cs);
     g.y+=go*Math.sin(2*mid)*.006;g.x+=go*Math.sin(mid)*.008;
 
     /* arms: shoulders, then hands on the weapon */
+    let magMoves=false,magSeen=true;chestAt.copy(cs);
     for(const sd of 'rl'){
       const sgn=sd==='l'?-1:1,cl=tmp[2].set(sgn,sd==='l'?-.12:-.14,sd==='l'?-.42+.2*sp:-.16);this.follow('clavicle_'+sd);
       const d=tq[2].setFromUnitVectors(tmp[3].copy(R.dir('clavicle_'+sd,'upperarm_'+sd)),cl.normalize());this.set('clavicle_'+sd,d.premultiply(chest));
       this.follow('upperarm_'+sd);
       const hand=sd==='r'?h.right:h.left,grip=tmp[4].set(...hand),fd=tmp[2],kd=tmp[3];
-      if(sd==='r'){grip.x+=.030;grip.y-=.008;grip.z+=.072;fd.set(-.12,-.20,-1);kd.set(0,1,-.20);}
+      if(sd==='l')grip.z+=pump*.088;
+      if(sd==='r'){grip.x+=.030;grip.y-=.008;grip.z+=.072;fd.set(-.12,-.20,-1);kd.set(0,1,-.20);
+        if(onBolt){grip.lerp(tmp[5].set(.085+lift*.005,-.005+lift*.050,.10+bolt*.090),onBolt);fd.lerp(tmp[5].set(-.55,.10,-1),onBolt);kd.lerp(tmp[5].set(-.55,1,-.1),onBolt);}}
       else if(w&&w.hold==='pistol'){grip.x-=.035;grip.y-=.03;grip.z+=.065;fd.set(.35,-.05,-1);kd.set(-.35,1,-.1);}
       else{grip.x-=.052;grip.y-=.050;grip.z+=.085;fd.set(.34,.16,-1);kd.set(-.34,1,.25);}
       grip.applyQuaternion(gq).add(g);
       if(sd==='l'&&reload){ // to the magazine, down to the pouches, and back
-        const t=clamp(this.reloadT,0,1),mag=tmp[5].set(-.03,-.17,.01).applyQuaternion(gq).add(g),pouch=tmp[8].set(-.13,-.32,-.20).applyQuaternion(chest).add(wp.spine_03);
-        const a=smooth(t/.16)*(1-smooth((t-.80)/.16)),b=smooth((t-.24)/.16)*(1-smooth((t-.50)/.18));grip.lerp(mag.lerp(pouch,b),a);
+        const t=clamp(this.reloadT,0,1),tube=w&&w.parts&&w.cycle&&w.cycle.part==='pump'; // shells go in one by one
+        const mag=tmp[5].set(-.03,tube?-.10:-.17,tube?-.05:.01).applyQuaternion(gq).add(g),pouch=tmp[8].set(-.13,-.32,-.20).applyQuaternion(chest).add(wp.spine_03);
+        const a=smooth(t/.16)*(1-smooth((t-.80)/.16)),b=tube?(t<.84?.5-.5*Math.cos(2*PI*clamp((t-.08)/.76,0,1)*3):0):smooth((t-.24)/.16)*(1-smooth((t-.50)/.18));
+        magOut.copy(pouch).sub(mag).multiplyScalar(b).applyQuaternion(tq[3].copy(gq).invert());magMoves=!tube&&t>.20&&t<.70;magSeen=t<.40||t>.46;
+        grip.lerp(mag.lerp(pouch,b),a);
         fd.lerp(tmp[9].set(.45,.55,-.6),a);kd.lerp(tmp[9].set(-.5,.1,-1),a*.8);
       }
       fd.applyQuaternion(gq);kd.applyQuaternion(gq);
+      if(sd==='l'&&free>.001){ // a throw overarm, or a dressing on the other arm
+        const to=tmp[5],f2=tmp[8],k2=tmp[9];
+        if(this.throwT>=0){to.set(curve(TOSS.x,this.throwT),curve(TOSS.y,this.throwT),curve(TOSS.z,this.throwT));f2.set(.1,1,-.35);k2.set(-.4,.35,1);}
+        else{to.set(.045+Math.sin(this.healT*5.2)*.035,-.13+Math.cos(this.healT*5.2)*.03,-.30);f2.set(1,.15,-.35);k2.set(-.2,.6,.8);}
+        tq[3].copy(chest).slerp(tq[4].identity(),this.throwT>=0?.2:.5);
+        grip.lerp(to.applyQuaternion(tq[3]).add(chestAt),free);fd.normalize().lerp(f2.applyQuaternion(tq[3]),free);kd.normalize().lerp(k2.applyQuaternion(tq[3]),free);
+      }
       const pole=tmp[5].set(sd==='r'?lerp(.75,.95,k)-.1*sp:-.60,-1,sd==='r'?.35:.05);pole.applyQuaternion(tq[3].copy(chest).slerp(tq[4].identity(),.5));
       const hq=tq[5].setFromRotationMatrix(frame(fd,kd,tm)).multiply(R.hand[sd]);
       const restPole=R.pole||(R.pole={}),rp=restPole[sd]||(restPole[sd]=(()=>{const a=R.at('upperarm_'+sd),u=R.dir('upperarm_'+sd,'hand_'+sd),e=R.at('lowerarm_'+sd).clone().sub(a);return e.addScaledVector(u,-u.dot(e)).normalize();})());
       this.reach('upperarm_'+sd,'lowerarm_'+sd,'hand_'+sd,grip,pole,rp);
       this.set('hand_'+sd,hq);this.twist(sd);
+    }
+    if(w&&w.parts){
+      const moving=magMoves||pump>.001||lift>.001||bolt>.001;w.parts.show(moving&&this.lod<2);
+      if(moving){w.parts.move('mag',magMoves?magOut:magOut.set(0,0,0),0,!magMoves||magSeen);w.parts.move('pump',tmp[2].set(0,0,pump*.088));w.parts.move('bolt',tmp[2].set(0,0,Math.max(bolt*.092,pump*.07)),lift*1.05);}
     }
     this.write(true);
   }
@@ -351,6 +414,7 @@ class Soldier{
   /** push: which way the shot was going, in the world. */
   die(push=null,head=false){
     if(this.dead)return;this.dead=true;
+    if(this.wanted&&this.wanted!==this.weapon){this.equip(this.wanted);this.wanted.object.position.copy(this.gunAt);}this.weapon?.parts?.show(false);
     const p={},w=this.wp,cp=n=>w[n].clone(),mid=this.model.headCentre.clone().applyQuaternion(tq[0].copy(this.wq.head).multiply(this.rest.bones.head.qi)).add(w.head);
     const add=(k,at,r,m)=>{p[k]={at,was:at.clone(),r,m:1/m};};
     add('hl',cp('thigh_l'),.12,6);add('hr',cp('thigh_r'),.12,6);add('sl',cp('upperarm_l'),.09,5);add('sr',cp('upperarm_r'),.09,5);add('hd',mid,.115,3);

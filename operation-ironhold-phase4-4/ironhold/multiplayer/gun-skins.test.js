@@ -52,3 +52,10 @@ test('every gun has painted parts, and barrels and sights stay bare',()=>{
     assert.ok(j.materials.some(S.isGunMaterial),f);
   }
 });
+
+test('the pose tells a throw and a medical kit from a reload, and carries health for the flinch',()=>{
+  const {throwing,healing,reloading,hp}=poseOf({weapon:0,throwAt:9,hp:60},5);
+  assert.deepEqual({throwing,healing,reloading,hp},{throwing:true,healing:false,reloading:true,hp:60});
+  assert.equal(poseOf({weapon:0,healT:3},5).healing,true);
+  const reload=poseOf({weapon:0,reloadUntil:9},5);assert.equal(reload.reloading,true);assert.equal(reload.throwing||reload.healing,false);
+});
