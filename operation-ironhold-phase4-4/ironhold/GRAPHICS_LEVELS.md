@@ -8,7 +8,7 @@ Each player chooses their own on the start or pause screen. It is saved on that 
 | Smooth edges | 2x | 4x | 4x | 8x (4x above 100% sharpness) |
 | Sun shadow map | 1024 | 2048 | 4096 | 4096 |
 | Corner shading | off | off | half resolution | full resolution |
-| Surface detail | half-size pictures | full size | better ground, brick, concrete, containers, fence, far buildings, crates and guns; full size, `_fine` pictures and fine grain on the rest | as High |
+| Surface detail | half-size pictures | full size | better ground, brick, concrete, containers, fence, far buildings, crates, guns, rust and scanned props; full size, `_fine` pictures and fine grain on the rest | as High |
 | Bumps, dust, sun shafts | off | on | on | on |
 
 The same at every level: colliders, bullets, view distance, fog, smoke, colours and screen darkening.
@@ -22,6 +22,12 @@ are wanted, swaps them live, and keeps the normal look for any that can't be loa
 code (no outside material); run `tools/art/pack-textures.py` afterwards. `?hi=ground,brick` shows only some of them, for comparing.
 A gun's wear lies under its skin. A new gun needs a wear picture in `guns/` named after its model, made by `tools/art/high/guns.py`;
 only those of the four guns in use are loaded. Keep each surface's average brightness close to Medium's, so soldiers are as easy to see at every level.
+
+**Scans.** The yard slab, cast concrete, rusty steel, barrels, tyres and cardboard boxes use scans from [Poly Haven](https://polyhaven.com/license),
+all CC0: free to use, change and pass on, with no credit needed. `tools/art/scans/` fetches them and makes the game's pictures and
+`assets/props/scanned-props.glb`; the slab, concrete and rust are for Fine surface detail only. Barrels, tyres and boxes have the same scanned
+shape at every level, with pictures twice as sharp (`scans.js`) on Fine. The plain shapes they replace still stop players and bullets.
+After running `tools/art/high/concrete.py` or `ground.py`, run `tools/art/scans/build-scans.py` again.
 
 **Finer pictures.** Put `<name>_fine.jpg` in `assets/textures/`, run `tools/art/pack-textures.py` and add `'<name>'` to
 `FINE_PICTURES`. They are fetched only while surface detail is on Fine, replace the normal ones live, and fall back to them if missing.

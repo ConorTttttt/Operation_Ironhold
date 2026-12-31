@@ -1,4 +1,4 @@
-/* Cast concrete, decades old. Pictures: tools/art/high/concrete.py.
+/* Cast concrete, decades old. Pictures: tools/art/high/concrete.py, with scans laid over them by tools/art/scans/build-scans.py.
    Placed by world position, so no two barriers or columns match, and told apart by which way a face looks:
    board-marked sides with run-off, rust and ground dirt; damp undersides; floated, worn, puddle-stained tops. */
 HIGH.add('concrete', (() => {
@@ -75,9 +75,9 @@ HIGH.add('concrete', (() => {
             cE += step(.6, cA)*9.0;
             float cEdge = min(cE.x, min(cE.y, cE.z));
             cTo = cEdge==cE.x ? vec3(cSgn.x,0,0) : cEdge==cE.y ? vec3(0,cSgn.y,0) : vec3(0,0,cSgn.z);
-            vec2 cBuv = cUv/4.8;
+            vec2 cBuv = cUv/4.0;
             if (cPost > .5)                                          // columns were boarded upright, each a little differently
-              cBuv = vec2(vHiPos.y+(vHiPos.z-vCPos.z)*1.37, dot(vCPos, cT)+cN.x*.3+cN.z*.45)/4.8;
+              cBuv = vec2(vHiPos.y+(vHiPos.z-vCPos.z)*1.37, dot(vCPos, cT)+cN.x*.3+cN.z*.45)/4.0;
             vec3 cMk = texture2D(cMarks, cUv/6.0+vec2(.13,.37)).rgb;
             float cBig = hiNoise(cUv*.21+cN.xz*7.0+3.1), cMid = hiNoise(cUv*1.3+cN.xz*5.0), cFine = hiNoise(cUv*17.0);
             float cPool = cMk.b*.7+cBig*.3, cWet = 0.0;

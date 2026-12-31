@@ -2533,7 +2533,7 @@ for (const k in MAT) MAT[k].name = MAT[k].name || k;      // copies keep it; sou
 
 /* Surface relief for the lighting only: collision, raycasts and physics don't
    see it. The graphics choices switch these on and off together. */
-const relief = [];                   // [material, normal map]
+const relief = [], scanMats = [];    // [material, normal map]; the scanned props' materials
 for (const name of ['floor','concrete','wall','crate','barrel'])
   relief.push([MAT[name], loadPicture(plainTex('#8080ff',false), name+'_n')]);
 /* Viewed at a slant, up to 16 samples go into each dot. Colour is worth that; these aren't. */
@@ -2613,6 +2613,7 @@ function instancedByColor(geo, baseMat, entries){
     mat.color = sRGB(color);
     const im = new THREE.InstancedMesh(geo, mat, list.length);
     im.castShadow = im.receiveShadow = true;
+    if (baseMat===MAT.barrel) im.userData.standIn = 'barrel';        // replaced by scanned-props.glb
     list.forEach((e,i)=>{
       dummy.position.set(e.x, e.y, e.z);
       dummy.rotation.set(0, e.rotY||0, 0);
@@ -3550,6 +3551,7 @@ function cardTex(){
   }
 }
 
+const scanSpots = {tyre:[], box:[]}, rustMats = [MAT.rust];    // for scanned-props.glb and the high rust
 /* -------------------------------------------------------------------------
    Yard clutter.
 
@@ -3577,20 +3579,23 @@ function cardTex(){
   for (const k in MC) MC[k].vertexColors = true;
   /* bullets and footsteps sound like what they hit, going by these names */
   for (const k in MC) MC[k].name = {woodDk:'wood', card:'crate', dark:'steel', yellow:'steel', green:'steel', rusty:'rust'}[k] || k;
+  rustMats.push(MC.rusty);
   let bucket = new Map();                          // material -> geometry list
-  const loose = bucket, standIns = {forklift:new Map(), skip:new Map()};   // replaced by yard-props.glb
+  const loose = bucket, standIns = {forklift:new Map(), skip:new Map(), tyre:new Map(), box:new Map()};   // replaced by yard-props.glb and scanned-props.glb
   const V = new THREE.Vector3(), Q = new THREE.Quaternion(), E = new THREE.Euler();
   function put(geo, mat, x,y,z, rx,ry,rz, sx,sy,sz){
     const g = geo.clone();
     E.set(rx||0, ry||0, rz||0);
     Q.setFromEuler(E);
     V.set(sx===undefined?1:sx, sy===undefined?1:sy, sz===undefined?1:sz);
-    g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x,y,z), Q, V));
+    const at = new THREE.Matrix4().compose(new THREE.Vector3(x,y,z), Q, V);
+    g.applyMatrix4(at);
     const n = g.attributes.position.count;
     const col = new Float32Array(n*3);
     const t = rand(0.74,1.16), warm = rand(0.94,1.07);
     for (let i=0;i<n;i++){ col[i*3]=t*warm; col[i*3+1]=t; col[i*3+2]=t/warm; }
     g.setAttribute('color', new THREE.BufferAttribute(col,3));
+    for (const k in scanSpots) if (bucket===standIns[k]) scanSpots[k].push({at, tint:[t*warm, t, t/warm]});
     if (!bucket.has(mat)) bucket.set(mat, []);
     bucket.get(mat).push(g);
   }
@@ -3649,6 +3654,7 @@ function cardTex(){
   mapRects.push({x:11.1,z:  4.6,w:1.2,d:0.6,c:CLUTTER_MAP});
 
   /* ---------- tyre stacks ---------- */
+  bucket = standIns.tyre;
   const tyreSpots=[[-6.8,4.2],[17.8,-9.6],[-18.2,-18.6],[24.6,17.2],[6.2,-11.4],[-25.4,-11.0]];
   tyreSpots.forEach(([px,pz])=>{
     const n=randI(2,5);
@@ -3663,6 +3669,8 @@ function cardTex(){
     put(TOR, MC.rubber, px, 0.14, pz, PI/2, 0, rand(0,3), 0.42,0.42,0.42);
     extraShadows.push({x:px,z:pz,hw:0.44,hd:0.44,s:0.45});
   }
+
+  bucket = loose;
 
   /* ---------- traffic cones ---------- */
   const coneSpots=[[-1.2,-10.4],[0.6,-10.9],[2.4,-11.2],[15.4,11.6],[16.9,11.3],
@@ -3702,7 +3710,9 @@ function cardTex(){
     if (Math.abs(px)<3 && Math.abs(pz-24)<4) continue;    // keep spawn clear
     const w=rand(0.32,0.62), h=rand(0.24,0.5), d=rand(0.32,0.6);
     const flat = rng()<0.3;
+    bucket = standIns.box;
     put(BOX, MC.card, px, flat?h*0.14:h/2, pz, flat?PI/2*rand(0.8,1.0):0, rand(0,6), flat?rand(-.3,.3):0, w, flat?h*0.28:h, d);
+    bucket = loose;
     extraShadows.push({x:px,z:pz,hw:w*0.6,hd:d*0.6,s:0.42});
     if (!flat) addCollider(px, 0, pz, w*1.05, h, d*1.05);
   }
@@ -10210,17 +10220,66 @@ function keepStillShadows(still){
     }
     redrawStillShadows();
   });
+
+  /* Barrels, tyres and cardboard boxes from Poly Haven's free scans (tools/art/scans/). Again
+     only looks and shadows change. The barrel's grey paint takes the four colours; its rust doesn't. */
+  loadModel('assets/props/scanned-props.glb', ({scene:model}) => {
+    const swap = (name, shown, caster) => {
+      for (const o of standIns.get(name)) o.visible = false;
+      const old = standInCaster[name];
+      scene.remove(old); still.splice(still.indexOf(old), 1);
+      for (const o of shown){ o.receiveShadow = true; scene.add(o); }
+      castOnly(caster, shown[0].material);
+    };
+    const part = name => {
+      const o = model.getObjectByName(name), m = o.material;
+      o.updateMatrixWorld(true);
+      m.map.anisotropy = Math.min(8, MAXANISO); m.name = 'scan_'+name;
+      m.userData.scan = name;
+      return [o.geometry.clone().applyMatrix4(o.matrixWorld), m];
+    };
+    const ready = m => { relief.push([m, m.normalMap]); if (!graphics.extras) m.normalMap = null; scanMats.push(m); };
+
+    const [barrel, paint] = part('barrel'), inst = new THREE.Matrix4(), solid = [];
+    const barrels = standIns.get('barrel').map(o => {
+      const m = paint.clone(); m.color.copy(o.material.color); ready(m);
+      m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `
+        vec4 texelColor = mapTexelToLinear(texture2D(map, vUv));
+        diffuseColor.rgb = texelColor.rgb*mix(diffuse, vec3(0.8), smoothstep(0.25, 0.55, 1.0-texelColor.b/max(texelColor.r, 0.001)));`); };
+      m.customProgramCacheKey = () => 'scan-barrel';
+      const im = new THREE.InstancedMesh(barrel, m, o.count);
+      for (let i=0;i<o.count;i++){ o.getMatrixAt(i, inst); im.setMatrixAt(i, inst); solid.push(barrel.clone().applyMatrix4(inst)); }
+      const bumps = relief.findIndex(r => r[0]===o.material);      // the painted barrel needn't be sent to the graphics card
+      if (bumps>=0) relief.splice(bumps, 1);
+      o.material = new THREE.MeshBasicMaterial(); o.material.name = 'barrel';     // for impact sounds
+      im.frustumCulled = false;                       // r128 only looks at where the first one would be
+      return im;
+    });
+    swap('barrel', barrels, mergeGeoms(solid));
+
+    for (const name in scanSpots){
+      const [shape, m] = part(name); m.vertexColors = true; ready(m);
+      const geo = mergeGeoms(scanSpots[name].map(({at, tint}) => {
+        const g = shape.clone().applyMatrix4(at), col = new Float32Array(g.attributes.position.count*3);
+        for (let i=0;i<col.length;i++) col[i] = tint[i%3];
+        g.setAttribute('color', new THREE.BufferAttribute(col,3));
+        return g;
+      }));
+      swap(name, [new THREE.Mesh(geo, m)], geo.clone());
+    }
+    redrawStillShadows();
+  });
 }
 
 /* =========================================================================
    HIGH SURFACES
-   Better ground, brick, cast concrete, containers, fence, far buildings, crates and
-   guns for the higher graphics levels. Each is a small script beside its pictures in
+   Better ground, brick, cast concrete, containers, fence, far buildings, crates, guns,
+   rust and scanned props for the higher graphics levels. Each is a small script beside its pictures in
    assets/textures/high/, fetched the first time a level asks for it. Only looks
    change: nothing here moves a surface, so cover and bullets are the same as ever.
    ========================================================================= */
 const HIGH = (() => {
-  const NAMES = ['ground', 'brick', 'concrete', 'containers', 'fence', 'far', 'crates', 'guns'], known = {}, plain = new Map();
+  const NAMES = ['ground', 'brick', 'concrete', 'containers', 'fence', 'far', 'crates', 'guns', 'rust', 'scans'], known = {}, plain = new Map();
   const fetched = {}; let wanted = [];
   /* world position and direction, and the shared helpers, for a surface's own GLSL */
   const HEAD = '\nvarying vec3 vHiPos;\nvarying vec3 vHiDir;\n', COMMON = `
@@ -10310,7 +10369,8 @@ const HIGH = (() => {
   const materials = {
     ground:() => [MAT.floor], brick:() => [MAT.wall], concrete:() => [MAT.concrete],
     containers:() => relief.map(r => r[0]).filter(m => /^container_/.test(m.name)),
-    fence:() => [MAT.fence], far:() => farMats, crates:() => relief.map(r => r[0]).filter(m => m.name==='crate'), guns:() => [...gunMats]
+    fence:() => [MAT.fence], far:() => farMats, crates:() => relief.map(r => r[0]).filter(m => m.name==='crate'), guns:() => [...gunMats],
+    rust:() => rustMats, scans:() => scanMats
   };
   return {
     NAMES,
