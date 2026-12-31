@@ -3,10 +3,10 @@
  * Every player must use this same code path. No renderer-owned hit decisions.
  */
 (function (root, factory) {
-  const api=factory();
+  const api=factory(typeof module==='object'&&module.exports?require('./arsenal.js'):root.IronholdArsenal);
   if(typeof module==='object' && module.exports)module.exports=api;
   if(typeof window!=='undefined')window.IronholdDuo=api;
-})(typeof globalThis!=='undefined'?globalThis:this,function(){
+})(typeof globalThis!=='undefined'?globalThis:this,function(Arsenal){
   'use strict';
   const DT=1/60, RATE=60, MAX_PLAYERS=4;
   const finite=Number.isFinite, clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -21,6 +21,11 @@
     Object.freeze({id:'pistol',magSize:15,reserve:90,reloadTicks:93,drawTicks:32}),
     Object.freeze({id:'sniper',magSize:5,reserve:25,reloadTicks:186,drawTicks:65})
   ]);
+  /* Every gun by its number: the standard four, then the ones in arsenal.js. */
+  const GUNS=Object.freeze([...WEAPON_LOADOUT,...Arsenal.NEW_GUNS.map(g=>Object.freeze({id:g.id,magSize:g.magSize,reserve:g.reserve,
+    reloadTicks:Math.ceil(g.reloadTime*RATE-1e-6),drawTicks:Math.ceil((g.drawTime+.22)*RATE-1e-6)}))]);
+  /** The gun a player has in hand, or has on another key. `weapon` is always the key, 0 to 3. */
+  const gunOf=(p,weapon=p.weapon)=>GUNS[p.guns?p.guns[weapon]:weapon];
   /* Gun game: every player climbs the same ladder of guns, a few kills on each.
    * A player's gun follows from their kills alone, so nothing extra is sent. */
   const LADDER=Object.freeze([0,1,2,3]),KILLS_PER_GUN=2; // easiest gun to hardest, as WEAPON_LOADOUT indexes
@@ -42,22 +47,23 @@
       ['jumpPress','reloadPress'].every(k=>c[k]===undefined||(Number.isSafeInteger(c[k])&&c[k]>=0&&c[k]<=c.seq+1)) && (c.ads===undefined||typeof c.ads==='boolean') && (c.weapon===undefined || (Number.isInteger(c.weapon)&&c.weapon>=0&&c.weapon<WEAPON_LOADOUT.length));
   }
   const zero=Object.freeze({seq:0,forward:0,strafe:0,yaw:0,pitch:0,sprint:false,crouch:false,jump:false,reload:false});
-  function createPlayer(x,z){return {x,y:0,z,yaw:0,pitch:0,vx:0,vy:0,vz:0,grounded:true,
+  /** guns: the four this player chose, by number. Left out for the standard four. */
+  function createPlayer(x,z,guns=null){const four=(guns||Arsenal.DEFAULT).map(n=>GUNS[n]);return {x,y:0,z,yaw:0,pitch:0,vx:0,vy:0,vz:0,grounded:true,
     crouch:false,sprint:false,height:cfg.standHeight,jumpsLeft:1,prevJump:false,
     mantleT:0,mantleDur:0,mantleFrom:null,mantleTo:null,
     hp:100,armor:50,alive:true,lifeId:0,kills:0,deaths:0,weapon:0,
-    inventory:WEAPON_LOADOUT.map(w=>({mag:w.magSize,reserve:w.reserve})),
-    mag:30,reserve:210,reloadUntil:0,reloadWeapon:-1,switchUntil:0,respawnAt:0};}
+    inventory:four.map(w=>({mag:w.magSize,reserve:w.reserve})),
+    mag:four[0].magSize,reserve:four[0].reserve,reloadUntil:0,reloadWeapon:-1,switchUntil:0,respawnAt:0,...(guns&&{guns:[...guns]})};}
   function saveAmmo(p){const slot=p.inventory[p.weapon];slot.mag=p.mag;slot.reserve=p.reserve;}
   function equip(p,weapon,tick){if(weapon===p.weapon)return false;
     // Mid-reload weapon switching cancels the unfinished reload without refilling.
     saveAmmo(p);p.reloadUntil=0;p.reloadWeapon=-1;p.weapon=weapon;
     const slot=p.inventory[weapon];p.mag=slot.mag;p.reserve=slot.reserve;
-    p.switchUntil=tick+WEAPON_LOADOUT[weapon].drawTicks;return true;
+    p.switchUntil=tick+gunOf(p).drawTicks;return true;
   }
   /** Hands over a full gun that wasn't chosen. It still takes time to draw. */
   function giveGun(p,weapon,tick,drawn=false){
-    const w=WEAPON_LOADOUT[weapon];
+    const w=gunOf(p,weapon);
     p.reloadUntil=0;p.reloadWeapon=-1;p.weapon=weapon;p.mag=w.magSize;p.reserve=w.reserve;saveAmmo(p);
     p.switchUntil=drawn?0:tick+w.drawTicks;
   }
@@ -272,6 +278,13 @@
       if(this.ids.every(i=>this.ready[i])&&this.state==='lobby'){this.state='countdown';this.countdownTicks=120;}
       return true;
     }
+    /** The four guns a player chose, before the match only. In gun game nobody can choose. */
+    setGuns(id,guns){
+      const p=this.players[id];
+      if(!p||this.rules.ladder||!['lobby','countdown'].includes(this.state)||!Arsenal.validPick(guns))return false;
+      const {inventory,mag,reserve,guns:own}=createPlayer(0,0,Arsenal.isDefault(guns)?null:guns);
+      delete p.guns;Object.assign(p,{inventory,mag,reserve,weapon:0},own&&{guns:own});return true;
+    }
     startImmediately(){if(this.state!=='lobby'&&this.state!=='countdown')return false;
       this.beginPlay();for(const id of this.ids)this.ready[id]=true;this.countdownTicks=0;return true;}
     finish(reason='complete'){if(this.state==='finished')return false;this.state='finished';this.reason=reason;return true;}
@@ -292,7 +305,7 @@
             const near=foes.filter(o=>alive.includes(o)),at=list=>list.map(o=>this.players[o]);
             this.spawns[id]=this.chooseSpawn(at(near.length?near:foes),at(alive));
           }
-          const next=createPlayer(this.spawns[id].x,this.spawns[id].z);
+          const next=createPlayer(this.spawns[id].x,this.spawns[id].z,p.guns);
           Object.assign(p,next,{y:this.spawns[id].y||0,yaw:this.spawns[id].yaw||0,lifeId:p.lifeId+1,kills:p.kills,deaths:p.deaths});
           if(this.rules.ladder)giveGun(p,ladderGun(p.kills,this.rules),this.tick,true);
           this.protect(id);
@@ -300,7 +313,7 @@
         if(p.shield&&this.tick>=p.shield.until)this.endProtection(id);
         if(p.reloadUntil&&this.tick>=p.reloadUntil){
           if(p.reloadWeapon===p.weapon){
-            const n=Math.min(WEAPON_LOADOUT[p.weapon].magSize-p.mag,p.reserve);
+            const n=Math.min(gunOf(p).magSize-p.mag,p.reserve);
             p.mag+=n;if(!this.rules.ladder)p.reserve-=n;saveAmmo(p); // one gun only, so it never runs dry
           }
           p.reloadUntil=0;p.reloadWeapon=-1;
@@ -343,7 +356,7 @@
           this.lastConsumedSeq[id]=c.seq;
           movePlayer(p,command,this.env);
           if(!this.rules.ladder&&command.weapon!==undefined&&c.weapon!==p.weapon)equip(p,c.weapon,this.tick);
-          const w=WEAPON_LOADOUT[p.weapon];
+          const w=gunOf(p);
           if(command.reload&&!p.reloadUntil&&this.tick>=p.switchUntil&&p.mag<w.magSize&&p.reserve>0){
             p.reloadUntil=this.tick+w.reloadTicks;p.reloadWeapon=p.weapon;
           }
@@ -366,5 +379,5 @@
       ...(this.teams?{teams:{...this.teams}}:{}),...(this.away.size?{away:this.ids.filter(id=>this.away.has(id))}:{}),
       ...(this.state==='finished'?{reason:this.reason||'complete'}:{})};}
   }
-  return Object.freeze({DuoHost,FixedClock,movePlayer,createPlayer,validateInput,WEAPON_LOADOUT,RULES,ladderGun,DT,RATE,MAX_PLAYERS,config:cfg});
+  return Object.freeze({DuoHost,FixedClock,movePlayer,createPlayer,validateInput,WEAPON_LOADOUT,GUNS,gunOf,RULES,ladderGun,DT,RATE,MAX_PLAYERS,config:cfg});
 });

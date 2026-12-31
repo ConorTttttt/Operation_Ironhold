@@ -126,7 +126,7 @@ test('a snapshot of three or four is packed, arrives unchanged and fits one pack
   }
   const {m,core}=playing();core.tick=10800;core.lastConsumedSeq.p2=10790;let n=1;
   for(const id of FOUR){const k=n++;
-    Object.assign(core.players[id],{x:-27.1234567+k,y:4.4212345,z:25.9876543-k,vx:4.1234567,vz:-3.7654321,yaw:2.7181+k,pitch:-.3127,hp:63.417+k,armor:12.713,lifeId:11,kills:9,deaths:11,reloadUntil:10900,respawnAt:10700,shield:{until:10850,yaw:-1.234}});
+    Object.assign(core.players[id],{x:-27.1234567+k,y:4.4212345,z:25.9876543-k,vx:4.1234567,vz:-3.7654321,yaw:2.7181+k,pitch:-.3127,hp:63.417+k,armor:12.713,lifeId:11,kills:9,deaths:11,reloadUntil:10900,respawnAt:10700,shield:{until:10850,yaw:-1.234},guns:[4,5,7,8]});
     for(let i=0;i<4;i++)m.recentShots[id].add({by:id,tick:10800-i,seq:900+i,weapon:'shotgun',spread:.071,from:{x:-27.123+k,y:5.987,z:25.456-i},aim:at({x:0,y:0,z:0},{x:.7*k,y:-.3,z:.4+i}),hits:Array.from({length:9},(_,h)=>31.237+h*k*.113)});}
   const full=json(wire('snapshot',{snapshot:m.snapshot('p2')})),p={...seal(full,'host','r1','pvp'),session_id:'0123456789abcdef01234567'};
   assert.deepStrictEqual(unseal(json(p),'host','r1','pvp'),full);

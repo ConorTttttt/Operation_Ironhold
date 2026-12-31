@@ -150,6 +150,7 @@
   #magNum.empty{color:var(--red);}
   #resNum{font-size:16px;font-weight:600;color:rgba(223,230,236,.55);padding-bottom:4px;}
   #wicon{margin-top:6px;height:26px;display:flex;justify-content:flex-end;align-items:center;opacity:.85;}
+  #wicon i{width:84px;height:26px;background:#dfe6ec;opacity:.85;-webkit-mask:center/contain no-repeat;mask:center/contain no-repeat;}
   #reloadHint{font-size:10px;letter-spacing:.24em;color:var(--red);height:12px;font-weight:700;margin-top:5px;}
   #reloadHint.blink{animation:bl .7s steps(1,end) infinite;}
   @keyframes bl{50%{opacity:.15}}
@@ -269,6 +270,30 @@
     -webkit-text-fill-color:var(--amber);margin-top:clamp(7px,1.6vh,16px);}
   .rule{width:min(560px,74vw);height:1px;background:linear-gradient(90deg,rgba(255,179,64,.75),transparent);
     margin:clamp(11px,2.8vh,28px) 0;}
+  /* choosing guns, between the start screen and the match */
+  #armoury{justify-content:flex-start;overflow-y:auto;padding:clamp(18px,4vh,44px) 24px;}
+  #armoury .title{font-size:clamp(26px,min(4vw,6.4vh),50px);}
+  #armoury .rule{margin:clamp(9px,1.8vh,18px) 0;background:linear-gradient(90deg,transparent,rgba(255,179,64,.75),transparent);}
+  #racks{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;width:min(1320px,94vw);position:relative;z-index:1;}
+  .rack{display:flex;flex-direction:column;gap:9px;}
+  .rack h3{margin:0;font-size:11px;letter-spacing:.3em;font-weight:700;color:rgba(223,230,236,.62);}
+  .rack h3 b{color:var(--amber);margin-right:8px;}
+  .gun{font-family:inherit;text-align:left;color:#dfe6ec;cursor:pointer;padding:9px 12px 10px;display:block;width:100%;
+    background:rgba(10,15,20,.72);border:1px solid rgba(223,230,236,.16);border-left:3px solid transparent;}
+  .gun:hover{border-color:rgba(255,179,64,.45);}
+  .gun:focus-visible{outline:2px solid #ffcb77;outline-offset:2px;}
+  .gun[aria-pressed=true]{background:rgba(255,179,64,.13);border-color:rgba(255,179,64,.75);}
+  .gun img{display:block;width:100%;height:clamp(44px,8.4vh,88px);object-fit:contain;opacity:.72;}
+  .gun[aria-pressed=true] img,.gun:hover img{opacity:1;}
+  .gun strong{display:block;font-size:13px;letter-spacing:.12em;margin-top:6px;color:#fff;}
+  .gun small{display:block;font-size:11.5px;line-height:1.35;color:rgba(223,230,236,.72);margin:2px 0 6px;}
+  .gun span{display:grid;grid-template-columns:62px 1fr 28px;align-items:center;gap:7px;font-size:10px;letter-spacing:.08em;
+    color:rgba(223,230,236,.66);line-height:1.5;font-variant-numeric:tabular-nums;}
+  .gun span i{height:3px;background:linear-gradient(90deg,var(--amber) var(--v),rgba(223,230,236,.16) var(--v));}
+  .gun span em{font-style:normal;text-align:right;color:#fff;}
+  #armoury .btn{position:sticky;bottom:0;z-index:2;margin-top:clamp(12px,2.2vh,24px);background:#2a2115;flex:none;}
+  #armoury .btn:hover{background:#4a3818;}
+  @media(max-width:899px){#racks{grid-template-columns:repeat(2,minmax(0,1fr));}}
   /* fixed key column so every label starts on the same x */
   .keys{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(3px,.9vh,7px) 30px;width:100%;}
   .key{display:grid;grid-template-columns:96px 1fr;align-items:center;gap:11px;
@@ -499,6 +524,14 @@
   </div>
 </div>
 
+<div class="screen hide" id="armoury">
+  <div class="eyebrow">ARMOURY</div>
+  <div class="title">CHOOSE YOUR GUNS</div>
+  <div class="rule"></div>
+  <div id="racks"></div>
+  <button type="button" class="btn" id="deployBtn">DEPLOY</button>
+</div>
+
 <div class="screen hide" id="endScreen">
   <div class="eyebrow" id="endTag">MISSION REPORT</div>
   <div class="title" id="endTitle">MISSION FAILED</div>
@@ -513,6 +546,7 @@
   <table id="gunTimes" aria-label="Time spent on each gun"></table>
   <table id="standings" aria-label="Kills and deaths of each player"></table>
   <button class="btn" id="restartBtn">REDEPLOY</button>
+  <button type="button" class="btn" id="regunBtn">CHANGE GUNS</button>
   <a class="btn" href="/" data-menu hidden>MAIN MENU</a>
 </div>
 
@@ -528,6 +562,7 @@
 <!-- Hit registration and opt-in local two-player proof (Phase 3). -->
 <script src="multiplayer/hit-authority.js"></script>
 <script src="multiplayer/weapon-accuracy.js"></script>
+<script src="multiplayer/arsenal.js"></script>
 <script src="multiplayer/duo-core.js"></script>
 <script src="multiplayer/stability.js"></script>
 <script src="multiplayer/net-snapshot.js"></script>
@@ -640,11 +675,12 @@ const SFX = (function(){
     sniper_magout:0, sniper_magin:0, sniper_back:0, sniper_forward:0, sniper_dry:0
   };
   const buffers = {}, lastPick = {};
+  let fetchSounds = ()=>{};
 
   /* Decoded before the first click, so nothing has to load in a fight. */
   if (window.OfflineAudioContext && /^http/.test(location.protocol)){
     const decoder = new OfflineAudioContext(2, 1, 48000);
-    for (const [name, n] of Object.entries(SOUNDS)){
+    fetchSounds = (name, n) => {
       buffers[name] = [];
       for (const file of n ? Array.from({length:n}, (_,i)=>`${name}_${i+1}`) : [name])
         fetch(`audio/${file}.flac`)
@@ -652,7 +688,12 @@ const SFX = (function(){
           .then(b => decoder.decodeAudioData(b))
           .then(b => buffers[name].push(b))
           .catch(e => console.warn(`[Ironhold] ${file} not loaded, using a generated sound:`, e.message));
-    }
+    };
+    for (const [name, n] of Object.entries(SOUNDS)) fetchSounds(name, n);
+  }
+  /** The shots of a gun from arsenal.js, once someone in the match has it. */
+  function useGun(kind){
+    for (const [name, n] of [[kind,3], [kind+'_far',2]]) if (!SOUNDS[name]){ SOUNDS[name] = n; fetchSounds(name, n); }
   }
 
   function init(){
@@ -870,6 +911,8 @@ const SFX = (function(){
 
   /* ------------------------------ weapons ------------------------------ */
   const GUN = { rifle:0.74, shotgun:1.05, pistol:0.68, sniper:1.10 };
+  const NEW = Object.fromEntries(window.IronholdArsenal.NEW_GUNS.map(g => [g.id, g]));
+  for (const id in NEW) GUN[id] = NEW[id].volume;
   /** A shot by this player, or by someone else at `at`. */
   function gunshot(kind, at){
     if (!GUN[kind]) kind = 'pistol';
@@ -880,13 +923,14 @@ const SFX = (function(){
     /* Close by you hear the crack; across the yard the air and the containers leave
        a duller report that arrives a moment later. Walls take the edge off both. */
     const d = away(at), far = clamp((d-8)/34, 0, 1), wall = behindWall(at);
-    const loud = GUN[kind] / (1 + d/22) * (wall?0.62:1), o = {at, precise:true, delay:d/340};
+    const loud = GUN[kind] / (1 + d/(NEW[kind]?.suppressed ? 9 : 22)) * (wall?0.62:1), o = {at, precise:true, delay:d/340};
     const near = play(kind, {...o, gain:loud*Math.sqrt(1-far), verb:.18, lp:wall?1500:0});
     const distant = play(kind+'_far', {...o, gain:loud*1.25*Math.sqrt(far), verb:.25, lp:wall?1300:0});
     if (!near || !distant) madeUpShot(kind, at, loud/GUN[kind]);
   }
   function madeUpShot(kind, at, vol=1){
-    const o = {at, precise:true, delay:away(at)/340};
+    const o = {at, precise:true, delay:away(at)/340}, made = NEW[kind];
+    if (made){ kind = window.IronholdArsenal.IDS[made.slot]; if (made.suppressed) vol *= .4; }
     if (kind==='rifle'){
       /* transient stack: a hard crack, a mid body and a chest thump. The
          sub-100Hz layer is what makes a shot feel like it has recoil. */
@@ -925,25 +969,26 @@ const SFX = (function(){
   }
 
   /* Handling: `kind` is the gun in this player's hands unless it is given. */
-  const held = ()=> WEAPONS[player.weapon].sound;
+  const held = ()=> WEAPONS[player.weapon].handling || WEAPONS[player.weapon].sound;
+  const heldRate = ()=> WEAPONS[player.weapon].handlingRate || 1;
   function dryFire(kind=held()){
-    if (play(kind+'_dry', {gain:.24})) return;
+    if (play(kind+'_dry', {gain:.24, rate:heldRate()})) return;
     tone({type:'square',f0:1500,f1:700,dur:.035,gain:.10,lp:4000});
     noise({type:'highpass',freq:3000,gain:.10,dur:.04}); }
   function shell(delay){ return play('shotgun_shell', {gain:.38, delay}); }
   function magOut(kind=held()){
-    if (kind==='shotgun' ? shell(.12) && shell(.62) : play(kind+'_magout', {gain:.27, delay:.05})) return;
+    if (kind==='shotgun' ? shell(.12) && shell(.62) : play(kind+'_magout', {gain:.27, delay:.05, rate:heldRate()})) return;
     noise({type:'bandpass',freq:2300,q:2,gain:.20,dur:.07});
     tone({type:'square',f0:520,f1:300,dur:.05,gain:.07,lp:2500}); }
   function magIn(kind=held()){
-    if (kind==='shotgun' ? shell(.08) && shell(.55) : play(kind+'_magin', {gain:.32})) return;
+    if (kind==='shotgun' ? shell(.08) && shell(.55) : play(kind+'_magin', {gain:.32, rate:heldRate()})) return;
     noise({type:'lowpass',freq:1300,gain:.30,dur:.09,atk:.001});
     tone({type:'square',f0:240,f1:120,dur:.07,gain:.10,lp:1800}); }
   /** The last click of a reload: the bolt, slide or pump going home. */
   function boltClick(kind=held()){
     /* the pump and the bolt are pulled back first; the clips are timed to these */
     if (kind==='shotgun'||kind==='sniper' ? play(kind+'_back', {gain:.30}) && play(kind+'_forward', {gain:.30, delay:kind==='sniper'?.42:.18})
-                                          : play(kind+'_bolt', {gain:.30})) return;
+                                          : play(kind+'_bolt', {gain:.30, rate:heldRate()})) return;
     noise({type:'highpass',freq:3200,gain:.24,dur:.05,atk:.001});
     tone({type:'square',f0:1100,f1:600,dur:.04,gain:.08,lp:5000}); }
   function draw(kind){
@@ -1048,7 +1093,7 @@ const SFX = (function(){
   function suspend(){ if (ctx && ctx.state==='running') ctx.suspend(); }
   function resume(){ if (ctx && ctx.state==='suspended') ctx.resume(); }
 
-  return { init, setVolume, listen, gunshot, whizz, radio, dryFire, magOut, magIn, boltClick, draw, select,
+  return { init, setVolume, listen, useGun, gunshot, whizz, radio, dryFire, magOut, magIn, boltClick, draw, select,
            pumpSound, boltCycle, shellDrop, footstep, jumpSound, landSound, impactWall, impactFlesh, hitBeep,
            killChime, enemyDeath, death, heartbeat, damageTaken, alarm, suspend, resume,
            get state(){ return {context:ctx&&ctx.state, voices, missing:Object.entries(SOUNDS)
@@ -1059,7 +1104,7 @@ const SFX = (function(){
 /* What happens in a multiplayer fight, for anything that wants to react, such as
    sound. onCombat(type, fn) adds a listener; nothing here runs in single player.
      'remote-shot'  the other player fired, at the moment it is drawn:
-                    {weapon:'rifle'|'shotgun'|'pistol'|'sniper', muzzle:Vector3,
+                    {weapon:the gun's id, muzzle:Vector3,
                      bullets:[{end:Vector3, kind:'wall'|'body'|'miss'}], hitMe}
      'hurt'         you were hit, once a shot however many pellets: {from:{x,y,z}}
      'kill'         you killed someone: {victim, head}
@@ -4684,7 +4729,7 @@ function buildSniper(){
    9. WEAPON DEFINITIONS
    ========================================================================= */
 const WEAPONS = [
-  { id:'rifle', name:'M4 CARBINE', sound:'rifle',
+  { id:'rifle', name:'M4 CARBINE', blurb:'Fast and steady, good at any range', sound:'rifle',
     magSize:30, reserve:210, maxReserve:210, damage:31, headMult:2.0,
     rpm:760, auto:true, semiToggle:true, pellets:1,
     spreadBase:0.0055, spreadMax:0.052, spreadShot:0.0058, spreadRecover:0.075,
@@ -4697,7 +4742,7 @@ const WEAPONS = [
        small enough to hide behind the optic housing. */
     adsFov:38, adsSpread:0.42, adsTime:0.20, noise:36,
     shellBig:false, build:buildRifle },
-  { id:'shotgun', name:'KS-12 PUMP', sound:'shotgun',
+  { id:'shotgun', name:'KS-12 PUMP', blurb:'One shot kills up close, then pump', sound:'shotgun',
     magSize:8, reserve:48, maxReserve:48, damage:17, headMult:1.7,
     rpm:999, auto:false, semiToggle:false, pellets:9, pumpTime:0.62,
     spreadBase:0.052, spreadMax:0.075, spreadShot:0.006, spreadRecover:0.12,
@@ -4707,7 +4752,7 @@ const WEAPONS = [
     falloffStart:7, falloffRange:16, falloffMin:0.20,
     adsFov:60, adsSpread:0.72, adsTime:0.20, noise:40,
     shellBig:true, build:buildShotgun },
-  { id:'pistol', name:'P-9 SIDEARM', sound:'pistol',
+  { id:'pistol', name:'P-9 SIDEARM', blurb:'Quick to draw, a bit of everything', sound:'pistol',
     magSize:15, reserve:90, maxReserve:90, damage:35, headMult:2.0,
     rpm:430, auto:false, semiToggle:false, pellets:1,
     spreadBase:0.0028, spreadMax:0.030, spreadShot:0.0060, spreadRecover:0.090,
@@ -4717,7 +4762,7 @@ const WEAPONS = [
     falloffStart:30, falloffRange:45, falloffMin:0.55,
     adsFov:50, adsSpread:0.34, adsTime:0.20, noise:26,
     shellBig:false, build:buildPistol },
-  { id:'sniper', name:'SR-7 LONGBOW', sound:'sniper',
+  { id:'sniper', name:'SR-7 LONGBOW', blurb:'One shot kills to the chest, slow bolt', sound:'sniper',
     magSize:5, reserve:25, maxReserve:25, damage:150, headMult:2.0, lowerMult:0.62,
     rpm:999, auto:false, semiToggle:false, pellets:1, boltTime:1.5,
     /* wild from the hip, so it can't replace the shotgun; adsSpread keeps the scope exact */
@@ -4730,7 +4775,12 @@ const WEAPONS = [
     shellBig:true, build:buildSniper }
 ];
 
-/* build all viewmodels once, keep them parented under the animation rig */
+/* Every gun by its number, the standard four first; see multiplayer/arsenal.js. WEAPONS
+   holds the four in use, one for each key, and chooseGuns() changes them. */
+const GUNS = [...WEAPONS, ...window.IronholdArsenal.NEW_GUNS.map(g => ({...g, build:WEAPONS[g.slot].build}))];
+GUNS.forEach((w, n) => { w.number = n; });
+
+/* build the viewmodels in use, keep them parented under the animation rig */
 const vmRoot   = new THREE.Group();               // camera-space anchor
 const vmSway   = new THREE.Group();               // sway + bob + pose
 const vmRecoil = new THREE.Group();               // recoil spring
@@ -4741,7 +4791,7 @@ vmScene.add(vmRoot); vmRoot.add(vmSway); vmSway.add(vmRecoil);
    model space, so they scale with it. */
 const VM_SCALE = 0.86;
 
-WEAPONS.forEach(w=>{
+function readyGun(w){
   const vm = w.build();
   w.vm = vm;
   texelize(vm.group, GUN_PER_M);
@@ -4754,7 +4804,7 @@ WEAPONS.forEach(w=>{
   w.res = w.reserve;
   w.semi = false;
   w.spread = w.spreadBase;
-});
+}
 
 /* The guns are real models, which take the place of the built ones when they have
    loaded. Their clips are posed from the game's own timers rather than played, so
@@ -4849,6 +4899,7 @@ loadModel('assets/weapons/hands_fp.glb', gltf => {
     h.fore.quaternion.copy(h.hand.quaternion).multiply(bend);
   };
   ARMS = {
+    scene:gltf.scene,
     /** right and left are [at, grip, other grip, how far towards it]. */
     pose(vm, root, right, left, sinceShot){
       if (gltf.scene.parent !== root){ root.add(gltf.scene); for (const o of vm.boxHands) o.visible = false; }
@@ -4865,11 +4916,11 @@ const visit = (t, a, b, c, d) => {
   return s(a,b) * (1-s(c,d));
 };
 
-loadModel('assets/weapons/m4_carbine_fp.glb', gltf => {
+const M4_MODEL = {file:'m4_carbine', use(w, gltf){
   /* the game has its own recoil, so firing only takes the bolt's movement */
   const shot = gltf.animations.find(c => c.name === 'Fire');
   shot.tracks = shot.tracks.filter(t => !/^Weapon_M4_Root/.test(t.name));
-  const vm = WEAPONS[0].vm, rig = gunRig(gltf), at = rig.at;
+  const vm = w.vm, rig = gunRig(gltf), at = rig.at;
   const root = at('Weapon_M4_Root'), mag = at('Magazine_Animated');
 
   const glow = vm.dotGlow;
@@ -4906,26 +4957,27 @@ loadModel('assets/weapons/m4_carbine_fp.glb', gltf => {
 
   rig.install(vm, 0.50, [0.150, -0.170, -0.560], [-0.030, 0.150, 0.060]);
   vm.reloadCues = [.12, .61, .85];
-});
+}};
 
-/* The other three carry their hands in their clips. `cycle` is the clip that follows
+/* The others carry their hands in their clips. `cycle` is the clip that follows
    a shot: Fire runs on its own, Pump and Bolt on the game's timer. The reload cues
    are when each sound starts, so that it lands on what the hands are doing. `left` and
    `right` say when a hand is away from its usual grip in a clip, and on what. The
    pistol has no stock, so its `elbows` bring the arms up from below, close together
    to keep the view clear when aiming. */
-const GUN_MODELS = [
-  { slot:1, file:'ks12_shotgun', cycle:'Pump', far:.50, hip:[0.150,-0.165,-0.560], rot:[-0.030,0.150,0.060], cues:[.04,.38,.83],
+const GUN_MODELS = [M4_MODEL,
+  { file:'ks12_shotgun', cycle:'Pump', far:.50, hip:[0.150,-0.165,-0.560], rot:[-0.030,0.150,0.060], cues:[.04,.38,.83],
     left:{Reload:['shell',.02,.30,2.08,2.27]} },
-  { slot:2, file:'p9_pistol',    cycle:'Fire', far:.46, hip:[0.100,-0.088,-0.440], rot:[-0.020,0.110,0.050], cues:[.10,.52,.80], elbows:[[0.55,-0.86,-0.14], [0.18,-0.94,-0.14]],
+  { file:'p9_pistol',    cycle:'Fire', far:.46, hip:[0.100,-0.088,-0.440], rot:[-0.020,0.110,0.050], cues:[.10,.52,.80], elbows:[[0.55,-0.86,-0.14], [0.18,-0.94,-0.14]],
     left:{Reload:['mag',.06,.46,.96,1.18]} },
-  { slot:3, file:'sr7_sniper',   cycle:'Bolt', far:.42, hip:[0.155,-0.185,-0.580], rot:[-0.028,0.150,0.060], cues:[.10,.42,.66],
-    left:{Reload:['mag',.06,.32,1.60,1.92]}, right:{Reload:['bolt',1.80,2.06,2.83,3.03], Bolt:['bolt',0,.19,1.27,1.47]} }
+  { file:'sr7_sniper',   cycle:'Bolt', far:.42, hip:[0.155,-0.185,-0.580], rot:[-0.028,0.150,0.060], cues:[.10,.42,.66],
+    left:{Reload:['mag',.06,.32,1.60,1.92]}, right:{Reload:['bolt',1.80,2.06,2.83,3.03], Bolt:['bolt',0,.19,1.27,1.47]} },
+  ...window.IronholdArsenal.NEW_GUNS.map(g => g.model)
 ];
-for (const g of GUN_MODELS) loadModel('assets/weapons/'+g.file+'_fp.glb', gltf => {
-  const w = WEAPONS[g.slot], vm = w.vm, rig = gunRig(gltf);
+function useGunModel(w, g, gltf){
+  const vm = w.vm, grips = g.grips || w.id, rig = gunRig(gltf);
   if (g.elbows) vm.elbows = g.elbows.map(e => new THREE.Vector3(...e));
-  const [rh, lh] = w.id==='shotgun' ? [vm.hands.children[0], vm.forend.children.find(c => c.isGroup)] : vm.hands.children;
+  const [rh, lh] = window.IronholdArsenal.slotOf(w.number)===1 ? [vm.hands.children[0], vm.forend.children.find(c => c.isGroup)] : vm.hands.children;
   for (const [hand, name] of [[rh,'Hand_Right'], [lh,'Hand_Left']]){
     hand.position.set(0,0,0); hand.rotation.set(0,0,0); rig.at(name).add(hand);
   }
@@ -4933,7 +4985,7 @@ for (const g of GUN_MODELS) loadModel('assets/weapons/'+g.file+'_fp.glb', gltf =
   const slide = rig.at('Slide_Animated'), root = rig.at('Weapon_Root'), RH = rig.at('Hand_Right').position, LH = rig.at('Hand_Left').position;
   const grip = (side, at, when, clip, t) => {
     const [other, ...times] = when && when[clip] || [''];
-    return [at, w.id+'_'+side, w.id+'_'+other, other ? visit(t, ...times) : 0];
+    return [at, grips+'_'+side, grips+'_'+other, other ? visit(t, ...times) : 0];
   };
   vm.animate = ({reload, draw, sinceShot, ads, cycle}) => {
     rig.hold(reload, draw, ads);
@@ -4950,7 +5002,60 @@ for (const g of GUN_MODELS) loadModel('assets/weapons/'+g.file+'_fp.glb', gltf =
   rig.install(vm, g.far, g.hip, g.rot);
   vm.reloadCues = g.cues;
   vm.forend = vm.slide = vm.bolt = null;
-});
+}
+
+/* Only the guns in use are loaded, as each one's pictures take room in graphics memory. */
+function loadGun(w){
+  readyGun(w);
+  const vm = w.vm, g = GUN_MODELS[w.number];
+  if (w.number >= WEAPONS.length) SFX.useGun(w.sound);
+  loadModel('assets/weapons/'+g.file+'_fp.glb', gltf => {
+    if (w.vm !== vm){ freeModel(gltf.scene); return; }       // put back while it was loading
+    (g.use || (() => useGunModel(w, g, gltf)))(w, gltf);
+    if (warmed) sendTextures([gltf.scene]);
+  });
+}
+function freeModel(root){
+  root.traverse(o => {
+    if (!o.isMesh) return;
+    o.geometry.dispose();
+    for (const k in o.material) if (o.material[k] && o.material[k].isTexture) o.material[k].dispose();
+    o.material.dispose();
+  });
+}
+function putBack(w){
+  const {group} = w.vm, arms = ARMS && ARMS.scene;
+  vmRecoil.remove(group);
+  if (arms){ let o = arms; while (o && o !== group) o = o.parent; if (o) arms.parent.remove(arms); }
+  /* the built stand-ins share their materials with everything else, so only a loaded model is freed */
+  const model = group.children.find(o => o.getObjectByName('Socket_ADS'));
+  if (model) freeModel(model);
+  w.vm = null;
+}
+const PICK_KEY = 'ironhold.guns.v1', gunGameLink = /[?&]rules=gungame\b/.test(location.search);
+/** The guns chosen last time. Gun game hands out its own. */
+function savedPick(){
+  let pick = null;
+  try { pick = JSON.parse(localStorage.getItem(PICK_KEY)); } catch(_){}
+  return !gunGameLink && window.IronholdArsenal.validPick(pick) ? pick : [...window.IronholdArsenal.DEFAULT];
+}
+const pickedGuns = () => WEAPONS.map(w => w.number);
+savedPick().forEach((n, slot) => loadGun(WEAPONS[slot] = GUNS[n]));
+/** The four guns this player uses, by number, one for each key. Before a match only. */
+function chooseGuns(pick){
+  pick.forEach((n, slot) => {
+    const was = WEAPONS[slot], w = GUNS[n];
+    if (was === w && w.vm) return;
+    if (was.vm) putBack(was);
+    WEAPONS[slot] = w; loadGun(w);
+    w.vm.group.visible = slot === player.weapon;
+    UI.slots[slot].lastElementChild.textContent = w.name;
+  });
+  updateAmmoUI();
+}
+
+/** The gun from the side, on a clear background. */
+const gunPicture = w => `assets/weapons/pictures/${w.id}.png`;
 
 /* weapon HUD icons (tiny inline SVG silhouettes) */
 const WICONS = [
@@ -5209,16 +5314,26 @@ function buildEnemyModel(){
 /* The people themselves: three modelled soldiers, posed by assets/characters/soldier.js.
    The box model above still carries the hit areas and is what shows if the files
    can't be loaded. Everything here only draws. */
-const soldierBodies = [], soldierGuns = [];
+const soldierBodies = [], soldierGuns = [], soldierGunLoads = [];
 const SOLDIER_FILES = 3;
-const undressed = [];                    // built before the files arrived
+const dressed = new Set(), undressed = [];                    // built before the files arrived
 for (let i=0; i<SOLDIER_FILES; i++)
   loadModel('assets/characters/soldier-'+(i+1)+'.glb', g => { soldierBodies[i] = window.IronholdSoldiers.prepare(g); dressSoldiers(); });
-loadModel('assets/weapons/m4_carbine_world.glb', g => { soldierGuns[0] = flattenGun(g.scene, 'long'); dressSoldiers(); });
-for (const g of GUN_MODELS) loadModel('assets/weapons/'+g.file+'_world.glb', ({scene:model}) => {
-  soldierGuns[g.slot] = flattenGun(model, WEAPONS[g.slot].id);
-  soldierGuns[g.slot].muzzle = model.getObjectByName('Socket_Muzzle').position.clone();
-});
+const HOLD_AS = ['long', 'shotgun', 'pistol', 'sniper'];
+/** Loads gun number n as other people carry it, the first time someone has it. */
+function needSoldierGun(n){
+  if (soldierGunLoads[n]) return;
+  soldierGunLoads[n] = true;
+  if (n >= HOLD_AS.length) SFX.useGun(GUNS[n].sound);
+  loadModel('assets/weapons/'+GUN_MODELS[n].file+'_world.glb', ({scene:model}) => {
+    const gun = flattenGun(model, HOLD_AS[window.IronholdArsenal.slotOf(n)]);
+    if (n) gun.muzzle = model.getObjectByName('Socket_Muzzle').position.clone();
+    soldierGuns[n] = gun; dressSoldiers();
+    for (const p of dressed) if (p.guns[n]) p.guns[n] = null;      // was a stand-in
+    if (warmed) sendTextures([gun.model]);
+  });
+}
+needSoldierGun(0);
 
 /** One mesh per material, so a gun in a man's hands is one or two draws. */
 function flattenGun(root, hold){
@@ -5238,16 +5353,18 @@ function flattenGun(root, hold){
   }
   return {model:out, hold};
 }
-/** The gun a soldier holds for weapon slot i. If its file couldn't be loaded, it borrows the built shapes. */
+/** Gun number i for a soldier to hold. Until its file has loaded, it borrows the built shapes. */
 function soldierGun(i){
-  if (!soldierGuns[i]){
-    const vm = [null, buildShotgun, buildPistol, buildSniper][i]();
+  let g = soldierGuns[i];
+  if (!g){
+    needSoldierGun(i);
+    const vm = GUNS[i].build();
     vm.group.remove(vm.hands);
     if (vm.forend) for (const c of [...vm.forend.children]) if (c.isGroup) vm.forend.remove(c);
-    soldierGuns[i] = flattenGun(vm.group, ['long','shotgun','pistol','sniper'][i]);
-    soldierGuns[i].muzzle = vm.muzzle.position.clone();
+    g = flattenGun(vm.group, HOLD_AS[window.IronholdArsenal.slotOf(i)]);
+    g.muzzle = vm.muzzle.position.clone();
   }
-  const g = soldierGuns[i], object = g.model.clone();
+  const object = g.model.clone();
   return {object, hold:g.hold, muzzle:g.muzzle || new THREE.Vector3(0,.01,-.495)};
 }
 /* Whose side someone is on. Blue is a friend and red is an enemy, everywhere: on the
@@ -5264,7 +5381,7 @@ function dressSoldiers(){
   for (const p of undressed.splice(0)){
     p.soldier = new window.IronholdSoldiers.Soldier(soldierBodies[p.look % SOLDIER_FILES], {scene,
       ground:(x,z,y) => groundAt(x,z,y), blocked, team:p.side.hex});
-    p.guns = []; armSoldier(p, 0);
+    p.guns = []; dressed.add(p); armSoldier(p, 0);
     p.skin.visible = false;
     p.gun.traverse(o => { if (o.isMesh) o.visible = false; });
   }
@@ -5533,10 +5650,8 @@ function updateAmmoUI(){
   UI.resNum.textContent = '/ ' + (localMP?.gunGame ? '∞' : w.res);
   UI.magNum.classList.toggle('empty', w.mag===0);
   UI.wname.textContent = w.name;
-  UI.wmode.textContent = w.id==='rifle' ? (w.semi?'SEMI AUTO':'FULL AUTO')
-                        : w.id==='shotgun' ? 'PUMP ACTION'
-                        : w.id==='sniper'  ? 'BOLT ACTION' : 'SEMI AUTO';
-  if (UI._icon !== player.weapon){ UI._icon = player.weapon; UI.wicon.innerHTML = WICONS[player.weapon]; }
+  UI.wmode.textContent = w.auto && !w.semi ? 'FULL AUTO' : w.pumpTime ? 'PUMP ACTION' : w.boltTime ? 'BOLT ACTION' : 'SEMI AUTO';
+  if (UI._icon !== w){ UI._icon = w; UI.wicon.innerHTML = WICONS[w.number] || `<i style="-webkit-mask-image:url(${gunPicture(w)});mask-image:url(${gunPicture(w)})"></i>`; }
   const need = w.mag===0 || (w.mag <= w.magSize*0.25 && w.res>0);
   UI.reloadHint.textContent = (w.mag===0 && w.res===0) ? 'NO AMMO'
                             : (need && player.reloadT<=0 ? 'PRESS R TO RELOAD' : '');
@@ -5989,7 +6104,7 @@ function requestLock(){
     UI.pause.classList.add('on');
   }, 350);
 }
-UI.startScreen.addEventListener('click', ()=>{ SFX.init(); startGame(); });
+UI.startScreen.addEventListener('click', ()=>{ SFX.init(); if (gunGameLink) startGame(); else openArmoury(); });
 UI.pause.addEventListener('click', ()=>{ SFX.init(); requestLock(); });
 $('restartBtn').addEventListener('click', e=>{ e.stopPropagation(); restart(); });
 /* Practice opened from the app's first page has a way back to it. */
@@ -6226,7 +6341,7 @@ function fireWeapon(shown){
       }
     }
     if (p===0 || w.pellets<=3 || Math.random()<0.45)
-      spawnTracer(_muzzleWorld, end, w.id==='sniper'?0xfff3c8:0xffd27a, w.id==='sniper'?2.1:1);
+      spawnTracer(_muzzleWorld, end, w.scope?0xfff3c8:0xffd27a, w.scope?2.1:1);
   }
 
   if (landed) localMP.markHit(landed, shot.seq);
@@ -6254,14 +6369,14 @@ function fireWeapon(shown){
   player.fovKick = Math.min(3.2, player.fovKick + (w.fovKick||1.0));
   vmKick(w);
   flashT = flashDur;
-  flashPower = w.id==='shotgun'?1.7:(w.id==='sniper'?1.9:(w.id==='rifle'?1.0:0.8));
+  flashPower = w.flash || w.id==='shotgun'?1.7:(w.id==='sniper'?1.9:(w.auto?1.0:0.8));
 
   /* shell */
-  if (w.id==='shotgun'){
+  if (w.pumpTime){
     player.pumpT = w.pumpTime;
     player.pumpEjected = false;
     player.pumpCue = 0;
-  } else if (w.id==='sniper'){
+  } else if (w.boltTime){
     /* the case only leaves the gun when the bolt is worked */
     player.boltT = w.boltTime;
     player.boltPhase = 0;
@@ -6269,7 +6384,7 @@ function fireWeapon(shown){
   } else {
     const ejPos = camera.position.clone()
       .addScaledVector(_fwd,0.36).addScaledVector(_rgt,0.24).addScaledVector(upv,-0.08);
-    ejectShell(ejPos, _rgt.clone().addScaledVector(_fwd,0.15), false);
+    ejectShell(ejPos, _rgt.clone().addScaledVector(_fwd,0.15), w.shellBig);
   }
   /* smoke wisp at the muzzle */
   for (let i=0;i<2;i++){
@@ -7637,7 +7752,7 @@ function resetWorldState(){
   for (const e of enemies){
     scene.remove(e.obj);
     if (e.gunDropped) scene.remove(e.p.gun);   // reparented on death
-    e.p.skin.skeleton.dispose(); e.p.soldier?.dispose();
+    e.p.skin.skeleton.dispose(); e.p.soldier?.dispose(); dressed.delete(e.p);
     const waiting = undressed.indexOf(e.p); if (waiting >= 0) undressed.splice(waiting, 1);
     e.tag.tex.dispose();
   }
@@ -7662,7 +7777,40 @@ function resetWorldState(){
   updateVitalsUI(); updateAmmoUI();
   if(localMP) localMP.reset();
 }
+/* Choosing guns: one of each kind, kept for next time. Not in gun game. */
+const racks = $('racks');
+['RIFLE','SHOTGUN','PISTOL','SNIPER'].forEach((kind, slot) => {
+  const rack = document.createElement('div'); rack.className = 'rack';
+  rack.innerHTML = `<h3><b>${slot+1}</b>${kind}</h3>`;
+  const shots = w => Math.round(60/(w.pumpTime || w.boltTime || 60/w.rpm));
+  const bar = (name, v, most) => `<span>${name}<i style="--v:${Math.round(clamp(v/most, .03, 1)*100)}%"></i><em>${v}</em></span>`;
+  for (const w of GUNS) if (window.IronholdArsenal.slotOf(w.number)===slot){
+    const card = document.createElement('button');
+    card.type = 'button'; card.className = 'gun'; card.dataset.gun = w.number;
+    card.innerHTML = `<img src="${gunPicture(w)}" alt=""><strong>${w.name}</strong><small>${w.blurb}</small>` +
+      bar('DAMAGE', w.damage*w.pellets, 160) + bar('SHOTS/MIN', shots(w), 800) + bar('ROUNDS', w.magSize, 30);
+    card.addEventListener('click', () => {
+      chooseGuns(pickedGuns().map((n, i) => i===slot ? w.number : n));
+      try { localStorage.setItem(PICK_KEY, JSON.stringify(pickedGuns())); } catch(_){}
+      SFX.draw(w.handling || w.sound); showPick();
+    });
+    rack.appendChild(card);
+  }
+  racks.appendChild(rack);
+});
+function showPick(){
+  for (const card of racks.querySelectorAll('.gun')) card.setAttribute('aria-pressed', String(WEAPONS.some(w => w.number===+card.dataset.gun)));
+}
+function openArmoury(){
+  UI.startScreen.classList.add('hide'); UI.endScreen.classList.add('hide');
+  $('armoury').classList.remove('hide'); showPick(); $('deployBtn').focus();
+}
+$('deployBtn').addEventListener('click', () => { SFX.init(); startGame(); });
+$('regunBtn').addEventListener('click', openArmoury);
+$('regunBtn').hidden = gunGameLink;
+
 function startGame(){
+  $('armoury').classList.add('hide');
   resetWorldState();
   UI.startScreen.classList.add('hide');
   UI.endScreen.classList.add('hide');
@@ -7742,7 +7890,7 @@ const localMP = (() => {
   const mode=solo||q.get('mode')==='pvp'?'pvp':'coop';
   const rules=mode==='pvp'&&q.get('rules')==='gungame'?'gungame':'duel',gunGameOn=rules==='gungame';
   const room=(q.get('room')||'ironhold-demo').replace(/[^A-Za-z0-9_-]/g,'').slice(0,32)||'ironhold-demo';
-  const openChannel=()=>solo?window.IronholdBot.connect({room,mode,skill,world:mapCollision,body,weapons:WEAPONS}):useMoQ?window.IronholdMoQ.connect({
+  const openChannel=()=>solo?window.IronholdBot.connect({room,mode,skill,world:mapCollision,body,weapons:GUNS.slice(0,4)}):useMoQ?window.IronholdMoQ.connect({
     role,room,mode,token:q.get('moqToken')||'',players:many?ids:null,
     url:q.get('sidecar')||'ws://127.0.0.1:9564/game'
   }):useGateway?window.IronholdLAN.connect({
@@ -7764,7 +7912,17 @@ const localMP = (() => {
     Object.fromEntries(ids.map((id,i)=>[id,+q.get('teams')[i]])):null;
   const isFriend=id=>mode==='coop'||id===me||!!teams&&teams[id]===teams[me];
   const nameOf=id=>id===me?'YOU':many?'PLAYER '+id.slice(1):mode==='pvp'?'ENEMY':'TEAMMATE';
-  const buildCore=()=>new coreAPI.DuoHost({mode,rules,ids,teams,...motorEnv});
+  /** guns: with this player's own, for the copy that predicts them. */
+  const buildCore=guns=>{const core=new coreAPI.DuoHost({mode,rules,ids,teams,...motorEnv});if(guns)core.setGuns(me,guns);return core;};
+  const myGuns=()=>gunGameOn?undefined:pickedGuns();
+  /** Load what the others carry before the match starts, and keep to the guns the host says this player has. */
+  let gunsReady=false;
+  function noteGuns(world){
+    if(!world||world.state==='lobby'){gunsReady=false;return;}
+    if(!gunsReady){gunsReady=true;for(const o of others)for(const n of world.players[o.id].guns||window.IronholdArsenal.DEFAULT)needSoldierGun(n);}
+    const mine=world.players[me].guns||window.IronholdArsenal.DEFAULT;
+    if(!gunGameOn&&WEAPONS.some((w,i)=>w.number!==mine[i]))chooseGuns(mine);
+  }
   const ruleSet=coreAPI.RULES[rules],winKills=mode==='pvp'?ruleSet.winKills*(teams?Math.ceil(count/2):1):10;
   /** Seconds played, from the ticks left on the clock. */
   const elapsedWith=(ticksLeft,overtime)=>(ruleSet.matchTicks+(overtime?ruleSet.overtimeTicks:0)-ticksLeft)/60;
@@ -7831,7 +7989,7 @@ const localMP = (() => {
     }
     function drawShots(view){for(const s of incoming.due(view))drawShot(s);}
     function drawShot(s){
-      const w=WEAPONS.find(w=>w.id===s.weapon);if(!w)return;
+      const w=GUNS.find(w=>w.id===s.weapon);if(!w)return;
       shotEye.set(s.from.x,s.from.y,s.from.z);
       // The drawn gun, unless the player has died or moved well away since.
       if(avatar.visible)parts.gunMuzzle.getWorldPosition(shotMuzzle);
@@ -7858,7 +8016,7 @@ const localMP = (() => {
         }
         bullets.push({end,kind});
         // Wider than your own: these are seen from the side and from far away.
-        if(i%3===0)spawnTracer(shotMuzzle,end,side.tracer,s.weapon==='sniper'?2.8:1.7);
+        if(i%3===0)spawnTracer(shotMuzzle,end,side.tracer,w.scope?2.8:1.7);
       });
       enemyMuzzleFlash(shotMuzzle);parts.soldier?.fire();
       emitCombat('remote-shot',{weapon:s.weapon,muzzle:shotMuzzle.clone(),bullets,hitMe});
@@ -7886,13 +8044,13 @@ const localMP = (() => {
       if(!p){s.root.visible=false;return;}
       if(p.alive){
         if(s.dead||bodyShown!==p.lifeId)s.reset();
-        bodyShown=p.lifeId;armSoldier(parts,WEAPONS[p.pose?.weapon]?p.pose.weapon:0);
+        bodyShown=p.lifeId;armSoldier(parts,GUNS[p.pose?.gun]?p.pose.gun:0);
       }else if(!s.dead){
         if(bodyShown===null){s.root.visible=false;return;} // never seen alive
         s.die({x:s.pos.x-camera.position.x,z:s.pos.z-camera.position.z});
       }
       s.root.visible=true;soldierDetail(parts,self.mayBeFull);
-      s.update({...p,...p.pose,reloadSeconds:WEAPONS[p.pose?.weapon||0].reloadTime},dt);
+      s.update({...p,...p.pose,reloadSeconds:(GUNS[p.pose?.gun]||GUNS[0]).reloadTime},dt);
     }
     const self={id,friend,name,avatar,parts,timeline,tickView,incoming,bubble,showAvatar,showTag,drawShots,mayBeFull:true,
       clear(){timeline.clear();tickView.clear();incoming.clear();}};
@@ -8069,7 +8227,8 @@ const localMP = (() => {
     }
   }
   const outbox=new window.IronholdRepeat.Outbox();
-  const send=(type,payload={},to)=>channel.postMessage({type,role,mode,room,...payload},to);
+  /* A joining player says hello and ready with the guns they chose. */
+  const send=(type,payload={},to)=>channel.postMessage({type,role,mode,room,...payload,...(type==='hello'||type==='ready')&&!gunGameOn&&{guns:pickedGuns()}},to);
   function makeInput(seq){
     const active=G.running&&!G.paused&&!player.dead;
     const wantedWeapon=player.switchTo>=0?player.switchTo:player.weapon;
@@ -8160,6 +8319,7 @@ const localMP = (() => {
   function hostFinished(win){if(!ended){ended=true;endGame(win);}}
   /** Bring the host's screen up to the latest tick. */
   function showHost(me){
+    noteGuns(hostCore);
     syncLocal(me);updateVitalsUI();updateAmmoUI();
     G.time=hostCore.matchTicks/60;G.elapsed=elapsedWith(hostCore.matchTicks,hostCore.overtime);
     const {us,them}=scores();showMatch(hostCore.state,us,them,hostCore.overtime);
@@ -8167,7 +8327,7 @@ const localMP = (() => {
   }
   function startPageHost(){
     const duel=mode==='pvp'?window.IronholdSpawns.duelOptions(mapCollision,body):{};
-    match=new window.IronholdHostMatch.HostMatch({mode,rules,ids,teams,env:{...motorEnv,...duel},weapons:WEAPONS,send,
+    match=new window.IronholdHostMatch.HostMatch({mode,rules,ids,teams,env:{...motorEnv,...duel},weapons:GUNS,send,
       worldRayDistance:mapCollision.worldRayDistance,hooks:{...enemyHooks,hit:hostHit,hurt,news,shot:s=>other(s.by||'p2').incoming.add([s]),
         ticked(core){noteAway(core.ids.filter(id=>core.away.has(id)));for(const o of others)o.showAvatar(isAway(o.id)?null:{...core.players[o.id],pose:stability.poseOf(core.players[o.id],core.tick)});localView.tick(core.players.p1);showHost(core.players.p1);},
         finished:core=>hostFinished(mode==='coop'?G.kills>=10:core.leaders().includes('p1'))}});
@@ -8176,7 +8336,7 @@ const localMP = (() => {
   /* ---- the match in a background worker ---- */
   function startWorkerHost(){
     // Plain numbers and text only: a weapon also holds its drawn model.
-    const weapons=WEAPONS.map(w=>Object.fromEntries(Object.entries(w).filter(([,v])=>['number','string','boolean'].includes(typeof v))));
+    const weapons=GUNS.map(w=>Object.fromEntries(Object.entries(w).filter(([,v])=>['number','string','boolean'].includes(typeof v))));
     workerLink=window.IronholdWorkerHost.connect({url:'multiplayer/host-worker.js',onmessage:fromWorker,onfail:workerFailed,
       setup:{three:document.querySelector('script[src*="three"]').src,weapons,body,
         map:window.IronholdMapCollision.describe({THREE,colliders,worldSolid,groundMesh,ceilMesh}),
@@ -8206,7 +8366,7 @@ const localMP = (() => {
     if(inMatch){showStatus('MATCH STOPPED — RESTART REQUIRED');hostFinished(false);}
     // Carry on in the drawing loop, as before the worker existed.
     inWorker=false;workerLink=null;prediction=null;attachChannel(openChannel());startPageHost();
-    if(G.started){match.reset({matchId,matchRevision});hostCore=match.core;if(localReady)match.setReady();}
+    if(G.started){match.reset({matchId,matchRevision});hostCore=match.core;if(localReady)match.setReady(myGuns());}
   }
   /* The host player moves at once, like the joining player: predict here, then
      replay whatever the worker had not played yet on top of its answer. */
@@ -8290,7 +8450,7 @@ const localMP = (() => {
     const delta=stability.correction(replay.player,p);
     corrections.add(delta.distance);
     if(delta.teleport)correctionCount++;
-    Object.assign(p,replay.player);
+    Object.assign(p,replay.player);if(!a.guns)delete p.guns;
     // Avoid snapping mouse look backwards every time a late ACK arrives.
     p.yaw=player.yaw;p.pitch=player.pitch;
     localView.correct(p);
@@ -8317,6 +8477,7 @@ const localMP = (() => {
     // Life and link state updates are immediate, even when the game is paused.
     refreshLifeNotice(arrival);
     if(!G.started)return;
+    noteGuns(s);
     // Host ACKs the most recently accepted client command. Reset from the
     // authoritative world and replay a bounded sequence of unacknowledged local
     // *movement* commands using the same motor. Never replay damage or ammo.
@@ -8405,10 +8566,10 @@ const localMP = (() => {
       matchRevision=stability.nextMatchRevision(matchRevision);
       try{sessionStorage.setItem(epochKey,String(matchRevision));}catch{}
       if(inWorker){workerTick=null;hostCore=buildCore();
-        prediction=buildCore();prediction.startImmediately();inputSeq=0;link={waiting:false,leftMs:0};
+        prediction=buildCore(myGuns());prediction.startImmediately();inputSeq=0;link={waiting:false,leftMs:0};
         workerLink.post('reset',{matchId,matchRevision});
       }else{match.reset({matchId,matchRevision});hostCore=match.core;}
-    }else{prediction=buildCore();prediction.startImmediately();inputSeq=0;
+    }else{prediction=buildCore(myGuns());prediction.startImmediately();inputSeq=0;
       connected=false;clientMatchReady=false;send('hello');}
     if(mode==='pvp')for(const e of enemies){e.obj.visible=false;e.tag.sprite.visible=false;}
     showStatus(waitText);
@@ -8457,15 +8618,15 @@ const localMP = (() => {
     }
     if(localReady)return;
     localReady=true;readyRevision=1;readyAcked=false;
-    if(inWorker)workerLink.post('ready');
-    else if(isHost)match.setReady();
+    if(inWorker)workerLink.post('ready',{guns:myGuns()});
+    else if(isHost)match.setReady(myGuns());
     else if(matchId)send('ready',{matchId,revision:readyRevision});
     updateLobby(isHost?hostCore.state:'lobby',isHost?hostCore.countdownTicks:0);
   });
   function showLobby(){
     updateLobby('lobby',0);
     if(solo){ // nobody to wait for, so the click that started the game is enough
-      localReady=true;if(inWorker)workerLink.post('ready');else match.setReady();
+      localReady=true;if(inWorker)workerLink.post('ready',{guns:myGuns()});else match.setReady(myGuns());
       requestLock();
     }
   }
@@ -8664,6 +8825,7 @@ let mapAccum = 0, hudAccum = 0;
 }
 
 spawnEnemies();
+UI.slots.forEach((el, slot) => { el.lastElementChild.textContent = WEAPONS[slot].name; });
 WEAPONS[0].vm.group.visible = true;
 updateVitalsUI(); updateAmmoUI(); layoutCrosshair();
 UI.boot.classList.add('hide');
@@ -8801,9 +8963,10 @@ function frame(now){
 /* Hundreds of megabytes of pictures handed over at once can choke a graphics chip
    that shares the computer's memory, and the whole desktop with it. Send about a
    million pixels a frame, so that everything else gets its turn in between. */
-async function sendTextures(){
+let warmed = false;
+async function sendTextures(roots = [scene, vmScene]){
   const left = new Set();
-  for (const root of [scene, vmScene]) root.traverse(o => {
+  for (const root of roots) root.traverse(o => {
     for (const m of [].concat(o.material||[])) for (const k in m) if (m[k] && m[k].isTexture && m[k].image && !m[k].isRenderTargetTexture) left.add(m[k]);
   });
   let sent = 0;
@@ -8816,7 +8979,7 @@ async function sendTextures(){
 
 /* Drawing something for the first time makes the browser build its shader and send
    its textures, which can stall a frame mid-fight. Draw one of everything now. */
-Promise.race([Promise.all(modelLoads), new Promise(r => setTimeout(r, 10000))]).then(sendTextures).then(() => {
+Promise.race([Promise.all(modelLoads), new Promise(r => setTimeout(r, 10000))]).then(() => sendTextures()).then(() => {
 {
   const seen = new Set(), was = [];
   for (const root of [scene, vmScene]) root.traverse(o => {
@@ -8828,6 +8991,7 @@ Promise.race([Promise.all(modelLoads), new Promise(r => setTimeout(r, 10000))]).
   renderer.setRenderTarget(sceneRT);
   renderer.render(scene, camera); renderer.render(vmScene, vmCamera);
   for (const [o, k, v] of was.reverse()) o[k] = v;
+  warmed = true;
 }
 
 /* Time the monitor while nothing is being drawn, then start. */

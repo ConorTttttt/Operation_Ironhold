@@ -4,6 +4,7 @@
  * supplied by the client is never sufficient authorization.
  */
 const {pack,unpack}=require('./compact-wire.cjs');
+const {IDS:GUN_IDS,validPick}=require('../multiplayer/arsenal.js');
 const PROTOCOL=1, MAX_MESSAGE=16384;
 const INPUT_FIELDS=new Set(['seq','forward','strafe','yaw','pitch','sprint','crouch','jump','reload','weapon','jumpPress','reloadPress','ads']);
 const FROM_CLIENT=new Set(['hello','ready','input','shot','ping','pong']);
@@ -19,20 +20,20 @@ function validateInput(c){return isObj(c)&&Object.keys(c).length>=9&&Object.keys
 const goodView=v=>goodNum(v,Number.MAX_SAFE_INTEGER)&&v>=0;
 // Recent inputs and shots are repeated in later input packets in case one is lost.
 const goodShot=(s,before)=>isObj(s)&&Object.keys(s).length===(s.view===undefined?4:5)&&(s.view===undefined||goodView(s.view))&&goodInt(s.seq)&&goodInt(s.after)&&s.after<=before&&
- ['rifle','shotgun','pistol','sniper'].includes(s.weapon)&&goodAim(s.aim);
+ GUN_IDS.includes(s.weapon)&&goodAim(s.aim);
 // Players are p1 (the host), p2, p3 and p4, with none left out.
 const PLAYER=/^p[1-4]$/;
 const playerIds=o=>{const ids=isObj(o)?Object.keys(o).sort():[];return ids.length>=2&&ids.length<=4&&ids.every((id,i)=>id==='p'+(i+1))?ids:null;};
 // Several players' snapshot: every shot names its shooter, and teams cover everyone.
 function goodGroup(s){
  const ids=playerIds(s.players);
- if(!ids||!ids.every(id=>isObj(s.players[id])))return false;
+ if(!ids||!ids.every(id=>isObj(s.players[id])&&(s.players[id].guns===undefined||validPick(s.players[id].guns))))return false;
  if(s.teams!==undefined&&!(isObj(s.teams)&&Object.keys(s.teams).length===ids.length&&ids.every(id=>s.teams[id]===0||s.teams[id]===1)))return false;
  if(s.away!==undefined&&!(Array.isArray(s.away)&&s.away.length<=ids.length&&s.away.every(id=>ids.includes(id))))return false;
  return ids.length===2||isObj(s.score)&&ids.every(id=>goodInt(s.score[id]))&&(s.shots===undefined||Array.isArray(s.shots)&&s.shots.every(x=>isObj(x)&&ids.includes(x.by)));
 }
 // Other players' shots, for this player's screen. See multiplayer/remote-shots.js.
-const goodSeenShot=s=>isObj(s)&&goodInt(s.tick)&&goodInt(s.seq)&&['rifle','shotgun','pistol','sniper'].includes(s.weapon)&&goodAim(s.aim)&&
+const goodSeenShot=s=>isObj(s)&&goodInt(s.tick)&&goodInt(s.seq)&&GUN_IDS.includes(s.weapon)&&goodAim(s.aim)&&
  isObj(s.from)&&['x','y','z'].every(k=>goodNum(s.from[k]))&&goodNum(s.spread,.5)&&s.spread>=0&&Array.isArray(s.hits)&&s.hits.length<=32&&s.hits.every(d=>goodNum(d,1000)&&d>=0);
 function validateMessage(m,source){
  if(!isObj(m)||!['host','client'].includes(source)||!ID.test(m.room||'')||!['pvp','coop'].includes(m.mode)||!ID.test(m.type||''))return false;
@@ -42,13 +43,14 @@ function validateMessage(m,source){
    m.prev.every((c,i)=>validateInput(c)&&c.seq<(m.prev[i+1]||m.input).seq)))return false;
  if(m.type==='input'&&m.shots!==undefined&&!(Array.isArray(m.shots)&&m.shots.length<=4&&m.shots.every(s=>goodShot(s,m.input.seq))))return false;
  if(m.type==='shot'&&(m.after!==undefined&&!goodInt(m.after)))return false;
- if(m.type==='shot'&&(!goodInt(m.seq)||!ID.test(m.matchId||'')||(m.weapon!==undefined&&!['rifle','shotgun','pistol','sniper'].includes(m.weapon))||(m.aim!==undefined&&!goodAim(m.aim))||(m.view!==undefined&&!goodView(m.view))))return false;
+ if(m.type==='shot'&&(!goodInt(m.seq)||!ID.test(m.matchId||'')||(m.weapon!==undefined&&!GUN_IDS.includes(m.weapon))||(m.aim!==undefined&&!goodAim(m.aim))||(m.view!==undefined&&!goodView(m.view))))return false;
  if((m.type==='ping'||m.type==='pong')&&!goodInt(m.nonce))return false;
  if(m.type==='snapshot'){
    const s=m.snapshot;
    if(!isObj(s)||!goodInt(s.tick)||!ID.test(s.matchId||'')||!['lobby','countdown','playing','finished'].includes(s.state)||!goodGroup(s)||!Array.isArray(s.ai)||s.ai.length>64)return false;
    if(s.shots!==undefined&&!(Array.isArray(s.shots)&&s.shots.length<=8&&s.shots.every(goodSeenShot)))return false;
  }
+ if((m.type==='hello'||m.type==='ready')&&m.guns!==undefined&&!validPick(m.guns))return false;
  if(m.type==='ready'&&(!ID.test(m.matchId||'')||!goodInt(m.revision)))return false;
  if(m.type==='ack'&&(!ID.test(m.matchId||'')||!goodInt(m.matchRevision)||
     (m.you!==undefined&&!PLAYER.test(m.you))||(m.readyRevision!==undefined&&!goodInt(m.readyRevision))))return false;

@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Makes the shots of the guns in multiplayer/arsenal.js out of the recordings already in audio/.
+
+    python3 tools/build-gun-sounds.py audio
+
+Needs numpy, scipy and soundfile. The game does not need this script, only its output.
+"""
+import sys
+from pathlib import Path
+import numpy as np
+import soundfile as sf
+from scipy.signal import butter, sosfilt
+
+AUDIO, SR = Path(sys.argv[1]), 48000
+
+def load(name):
+    return sf.read(AUDIO / f'{name}.flac', always_2d=True)[0]
+def filt(x, kind, hz, order=2):
+    return sosfilt(butter(order, hz, kind, fs=SR, output='sos'), x, axis=0)
+def pitched(x, up):
+    """Faster and higher, or below 1 slower and deeper."""
+    at = np.arange(int(len(x) / up)) * up
+    return np.stack([np.interp(at, np.arange(len(x)), c) for c in x.T], 1)
+def thump(seconds, f0, f1, drop, length):
+    t = np.arange(int(seconds * SR)) / SR
+    hz = f1 + (f0 - f1) * np.exp(-t / drop)
+    return (np.sin(2 * np.pi * np.cumsum(hz) / SR) * np.exp(-t / length) * np.minimum(1, t / .0015))[:, None]
+def fade(x, seconds, start):
+    t = np.arange(len(x)) / SR
+    return x * np.exp(-np.maximum(0, t - start) / seconds)[:, None]
+def add(*layers):
+    y = np.zeros((max(len(x) for x, _ in layers), max(x.shape[1] for x, _ in layers)))
+    for x, g in layers: y[:len(x)] += x * g / np.abs(x).max()
+    return y
+def save(name, x, peak=.94):
+    n = min(len(x), int(.05 * SR)); x = x.copy(); x[-n:] *= (np.linspace(1, 0, n) ** 2)[:, None]
+    sf.write(AUDIO / f'{name}.flac', x / np.abs(x).max() * peak, SR, subtype='PCM_16')
+def punch(x, drive):
+    x = x / np.abs(x).max(); return np.tanh(x * drive) / np.tanh(drive)
+
+for i in 1, 2, 3:
+    rifle, pistol = load(f'rifle_{i}'), load(f'pistol_{i}')
+    shotgun, sniper = load(f'shotgun_{i}'), load(f'sniper_{i}')
+    # The walnut rifle: a bigger, slower round than the M4's.
+    save(f'wr62_{i}', punch(add((pitched(rifle, .80), 1), (filt(pitched(shotgun, 1.15), 'low', 900), .35), (thump(.35, 150, 50, .022, .06), .35)), 1.6))
+    # The drum shotgun: the pump gun's shot, shorter and brighter, as the next one is close behind.
+    save(f'ds12_{i}', fade(punch(add((pitched(shotgun, 1.14), 1), (filt(rifle, 'high', 1800), .22)), 1.4), .16, .12))
+    # The long steel pistol: a pistol's crack with a rifle's weight under it.
+    save(f'h50_{i}', punch(add((pitched(pistol, .72), 1), (filt(pitched(sniper, 1.2), 'low', 1200), .5), (thump(.35, 165, 48, .025, .07), .45)), 1.8))
+    # A suppressor takes the crack off and leaves a puff and the working of the action.
+    puff = lambda x, lo, hi, tail: fade(filt(filt(x, 'high', lo), 'low', hi, 4), tail, .012)
+    save(f'q9_{i}', add((puff(pitched(pistol, 1.1), 110, 2100, .045), 1), (thump(.12, 190, 90, .012, .025), .30), (filt(load('pistol_bolt'), 'high', 900), .10)), .80)
+    save(f'sa8_{i}', add((puff(sniper, 110, 1500, .085), 1), (thump(.2, 120, 52, .02, .04), .35), (filt(load('rifle_bolt'), 'high', 900), .16)), .85)
+for i in 1, 2:
+    save(f'wr62_far_{i}', pitched(load(f'rifle_far_{i}'), .82))
+    save(f'ds12_far_{i}', pitched(load(f'shotgun_far_{i}'), 1.12))
+    save(f'h50_far_{i}', add((pitched(load(f'pistol_far_{i}'), .74), 1), (filt(load(f'shotgun_far_{i}'), 'low', 700), .4)))
+    save(f'q9_far_{i}', fade(filt(load(f'pistol_far_{i}'), 'low', 900, 4), .07, .02), .7)
+    save(f'sa8_far_{i}', fade(filt(load(f'sniper_far_{i}'), 'low', 700, 4), .12, .03), .7)

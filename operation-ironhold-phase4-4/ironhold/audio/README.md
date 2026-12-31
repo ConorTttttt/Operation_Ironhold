@@ -9,4 +9,6 @@ Every file here is made from CC0 recordings: no royalty, no credit required, com
 
 The guns recorded: AR-15/M4 carbine, Walther PPQ 9 mm, Charles Daly 12 gauge pump (loading: Benelli Nova) and Tikka T3 .30-06 bolt action.
 
+The shots of the newer guns (`wr62*`, `ds12*`, `h50*`, `q9*`, `sa8*`) are made from these same recordings by `tools/build-gun-sounds.py`.
+
 `tools/build-sounds.py` cuts and mixes these from the two downloads. The game loads them at the start and falls back to generated sounds if a file is missing.

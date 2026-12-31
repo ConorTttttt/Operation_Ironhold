@@ -11,12 +11,12 @@ const post=(type,data)=>self.postMessage({type,...data});
 function start({three,config,weapons,map,body}){
   importScripts(three);
   self.window=self; // the shared modules publish themselves on window
-  importScripts('duo-core.js','hit-authority.js','weapon-accuracy.js','net-snapshot.js','shot-repeat.js','link-health.js','remote-shots.js',
+  importScripts('arsenal.js','duo-core.js','hit-authority.js','weapon-accuracy.js','net-snapshot.js','shot-repeat.js','link-health.js','remote-shots.js',
     'map-collision.js','spawn-points.js','host-match.js','ws-bridge.js','moq-bridge.js','group-tabs.js',
     ...(config.transport==='bot'?['bot-player.js']:[]));
   const {role,mode,rules,ids,teams,room,transport}=config;
   const world=IronholdMapCollision.fromData(THREE,map);
-  channel=transport==='bot'?IronholdBot.connect({room,mode,skill:config.skill,world,body,weapons}):transport==='moq'?IronholdMoQ.connect({role,room,mode,token:config.moqToken,url:config.sidecar,players:ids.length>2?ids:null}):
+  channel=transport==='bot'?IronholdBot.connect({room,mode,skill:config.skill,world,body,weapons:weapons.slice(0,4)}):transport==='moq'?IronholdMoQ.connect({role,room,mode,token:config.moqToken,url:config.sidecar,players:ids.length>2?ids:null}):
     transport==='ws'?IronholdLAN.connect({role,room,mode,ticket:config.ticket,url:config.gateway}):
     ids.length>2?IronholdGroupTabs.connect({room,me:'p1'}):new BroadcastChannel('ironhold-phase35-'+room);
   match=new IronholdHostMatch.HostMatch({mode,rules,ids,teams,bufferHost:true,weapons,worldRayDistance:world.worldRayDistance,
@@ -59,7 +59,7 @@ self.onmessage=({data:m})=>{
   if(m.type==='start')start(m);
   else if(m.type==='input')match.hostInput(m.input);
   else if(m.type==='shot')match.fire(m);
-  else if(m.type==='ready')match.setReady();
+  else if(m.type==='ready')match.setReady(m.guns);
   else if(m.type==='pause'){ // only when playing alone
     clearTimeout(timer);paused=m.paused;
     if(!paused){channel.nudge();tickAt=servedAt=now();loop();}
