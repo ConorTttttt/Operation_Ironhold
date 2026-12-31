@@ -65,7 +65,7 @@ function putSnapshot(w,s){
  w.uint(s.tick);w.int(s.ackSeq);w.uint(s.matchRevision);w.text(s.matchId);
  w.uint(STATES.indexOf(s.state)+1);w.uint(s.remainingTicks);w.uint(s.countdownTicks);w.milli(s.time);
  w.uint(s.kills);w.uint(s.score.p1);w.uint(s.score.p2);
- w.flags(s.over,s.win,s.mode==='pvp',s.reason!==undefined,s.shots);
+ w.flags(s.over,s.win,s.mode==='pvp',s.reason!==undefined,s.shots,s.overtime);
  if(s.reason!==undefined)w.text(s.reason);
  putPlayer(w,s.players.p1);putPlayer(w,s.players.p2);
  w.uint(s.ai.length);
@@ -76,8 +76,9 @@ function putSnapshot(w,s){
 function getSnapshot(r){
  const s={tick:r.uint(),ackSeq:r.int(),matchRevision:r.uint(),matchId:r.text(),state:STATES[r.uint()-1],
   remainingTicks:r.uint(),countdownTicks:r.uint(),time:r.milli(),kills:r.uint(),score:{p1:r.uint(),p2:r.uint()}};
- const [over,win,pvp,reason,shots]=r.flags(5);Object.assign(s,{over,win,mode:pvp?'pvp':'coop'});
+ const [over,win,pvp,reason,shots,overtime]=r.flags(6);Object.assign(s,{over,win,mode:pvp?'pvp':'coop'});
  if(reason)s.reason=r.text();
+ if(overtime)s.overtime=true;
  s.players={p1:getPlayer(r),p2:getPlayer(r)};
  const n=r.uint();if(n>64)throw Error('too many enemies');
  s.ai=Array.from({length:n},()=>{const [dead]=r.flags(1);return {...readPoint(r),yaw:r.milli(),hp:r.milli(),dead};});

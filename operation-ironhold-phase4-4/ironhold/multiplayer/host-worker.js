@@ -13,12 +13,12 @@ function start({three,config,weapons,map,body}){
   self.window=self; // the shared modules publish themselves on window
   importScripts('duo-core.js','hit-authority.js','weapon-accuracy.js','net-snapshot.js','shot-repeat.js','link-health.js','remote-shots.js',
     'map-collision.js','spawn-points.js','host-match.js','ws-bridge.js','moq-bridge.js');
-  const {role,mode,room,transport}=config;
+  const {role,mode,rules,room,transport}=config;
   const world=IronholdMapCollision.fromData(THREE,map);
   channel=transport==='moq'?IronholdMoQ.connect({role,room,mode,token:config.moqToken,url:config.sidecar}):
     transport==='ws'?IronholdLAN.connect({role,room,mode,ticket:config.ticket,url:config.gateway}):
     new BroadcastChannel('ironhold-phase35-'+room);
-  match=new IronholdHostMatch.HostMatch({mode,bufferHost:true,weapons,worldRayDistance:world.worldRayDistance,
+  match=new IronholdHostMatch.HostMatch({mode,rules,bufferHost:true,weapons,worldRayDistance:world.worldRayDistance,
     env:{...IronholdMapCollision.motorEnv(world,body),...IronholdSpawns.duelOptions(world,body)},
     send:(type,payload)=>channel.postMessage({type,role,mode,room,...payload}),
     hooks:{hit:e=>post('hit',e),hurt:e=>post('hurt',e),shot:shot=>post('remote-shot',{shot}),
@@ -39,7 +39,7 @@ function publish(){
   const c=match.core;
   post('tick',{at:tickAt,stepMs,link:{waiting:match.link.waiting,leftMs:match.link.leftMs},dropped,connected:match.connected,rtt:match.rtt,shotSeq:match.localShotSeq,
     matchId:match.matchId,core:{tick:c.tick,state:c.state,reason:c.reason,countdownTicks:c.countdownTicks,
-      matchTicks:c.matchTicks,score:c.score,players:c.players,ackSeq:c.lastConsumedSeq.p1}});
+      matchTicks:c.matchTicks,overtime:c.overtime,score:c.score,players:c.players,ackSeq:c.lastConsumedSeq.p1}});
 }
 function loop(){
   if(!running)return;

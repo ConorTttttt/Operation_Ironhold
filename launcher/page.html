@@ -15,7 +15,7 @@ input,select{font:18px system-ui,sans-serif;padding:10px 12px;border-radius:6px;
 <p id="error" role="alert" hidden></p>
 <div id="idle">
 <section><h2>Host a match</h2><p>You get a code to read out to the other player.</p>
-<div class="row"><button id="pvp">Host 1v1</button><button id="coop" class="plain">Host co-op</button></div></section>
+<div class="row"><button id="pvp">Host 1v1</button><button id="gungame" class="plain">Host gun game</button><button id="coop" class="plain">Host co-op</button></div></section>
 <section><h2>Join a match</h2><p>Type the code from the host's screen.</p>
 <form id="join"><input id="code" aria-label="Join code" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false"><button>Join</button></form></section>
 </div>
@@ -40,7 +40,7 @@ function draw(s){
     $('nets').hidden=s.codes.length<2;$('show').textContent=s.codes[0].code;}
 }
 $('net').onchange=()=>$('show').textContent=$('net').value;
-$('pvp').onclick=()=>call('host',{mode:'pvp'});$('coop').onclick=()=>call('host',{mode:'coop'});
+$('pvp').onclick=()=>call('host',{mode:'pvp'});$('gungame').onclick=()=>call('host',{mode:'gungame'});$('coop').onclick=()=>call('host',{mode:'coop'});
 $('join').onsubmit=e=>{e.preventDefault();call('join',{code:$('code').value});};
 document.querySelectorAll('.stop').forEach(b=>b.onclick=()=>call('stop'));
 // Coming back here from a match ends that match's connection.

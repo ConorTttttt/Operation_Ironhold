@@ -109,7 +109,7 @@ function joinPairing({code,build,mine,port=PORT,timeout=8000,signal}){
       if(m.error){end(friendly(REASONS[m.error]||'The host refused the connection.'));return;}
       const reply={session:m.session,endpointId:m.endpointId,udpPort:m.udpPort},v=m.session;
       if(!same(m.mac,mac(key,'host',...nonces,reply))||!HEX64.test(m.endpointId)||!validPort(m.udpPort)
-        ||!v||!SAFE.test(v.id)||!SAFE.test(v.room)||!['pvp','coop'].includes(v.mode)||!Number.isInteger(v.expires)){
+        ||!v||!SAFE.test(v.id)||!SAFE.test(v.room)||!['pvp','coop'].includes(v.mode)||!['duel','gungame'].includes(v.rules)||!Number.isInteger(v.expires)){
         end(friendly('The host sent details that could not be verified.'));return;
       }
       s.removeAllListeners('close');s.destroy();
