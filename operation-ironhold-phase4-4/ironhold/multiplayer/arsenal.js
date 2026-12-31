@@ -70,7 +70,68 @@
   /** One gun of the right kind on each of the four keys. */
   const validPick=p=>Array.isArray(p)&&p.length===SLOTS&&p.every((n,slot)=>Number.isInteger(n)&&n>=0&&slotOf(n)===slot);
   const isDefault=p=>p.every((n,slot)=>n===slot);
+
+  /* Attachments. A gun has four spots and room for LIMIT attachments, one to a spot. `to`
+   * sets a number or multiplies it, and `up` and `down` are what the choosing screen says.
+   * What is fitted to a gun is one number: 1 for the first attachment here, 2 for the
+   * second, 4 for the third and so on, added up. Add new ones at the end. */
+  const LIMIT=2,SPOTS=['SIGHT','MUZZLE','UNDER BARREL','MAGAZINE'];
+  const times=k=>v=>v*k;
+  const LASER=.80;
+  const ATTACHMENTS=[
+    {id:'reddot',spot:0,name:'Red dot',up:'Clear view of the target',down:'',to:{}},
+    {id:'scope3',spot:0,name:'3x scope',up:'More zoom',down:'Slower to aim',to:{adsFov:()=>28.7,scope:()=>true,adsTime:times(1.3)}},
+    {id:'suppressor',spot:1,name:'Suppressor',up:'Quiet, almost no flash',down:'Weaker at range',
+      to:{falloffStart:times(.75),noise:times(.3),flashScale:()=>.15,suppressed:()=>true}},
+    {id:'brake',spot:1,name:'Muzzle brake',up:'Less kick',down:'Louder, bigger flash',
+      to:{recoilKick:times(.72),recoilRot:times(.72),camPitch:times(.72),camYaw:times(.72),noise:times(1.25),flashScale:()=>1.4,loud:()=>1.15}},
+    /* drawTicks holds the time the last gun takes to go away, 13 ticks, which stays as it is */
+    {id:'foregrip',spot:2,name:'Angled grip',up:'Steadier in long bursts',down:'Slower to draw',
+      to:{spreadShot:times(.75),drawTime:times(1.15),drawTicks:v=>v+Math.round((v-13)*.15)}},
+    /* aiming down the sight is as exact as before */
+    {id:'laser',spot:2,name:'Laser',up:'Tighter from the hip',down:'Others can see the dot',
+      to:{spreadBase:times(LASER),spreadMax:times(LASER),moveSpread:times(LASER),airSpread:times(LASER),adsSpread:times(1/LASER),laser:()=>true}},
+    {id:'mag',spot:3,name:'Extended mag',up:'More rounds',down:'Slower to reload',
+      to:{magSize:(v,n)=>MORE_ROUNDS[IDS[n]],reloadTime:times(1.2),reloadTicks:v=>Math.round(v*1.2)}}
+  ];
+  /* What goes on each gun. Parts it is built with, such as the Q-9's suppressor, are not listed. */
+  const FITS={rifle:['scope3','suppressor','brake','foregrip','laser','mag'],wr62:['reddot','scope3','suppressor','brake','foregrip','laser','mag'],
+    shotgun:['reddot','suppressor','laser'],ds12:['reddot','suppressor','foregrip','laser'],
+    pistol:['reddot','suppressor','laser','mag'],h50:['reddot','laser','mag'],q9:['laser','mag'],
+    sniper:['suppressor','mag'],sa8:['mag']};
+  const MORE_ROUNDS={rifle:40,wr62:30,pistol:20,h50:9,q9:22,sniper:7,sa8:14};
+  /* A sniper's damage never drops with range, so its suppressor costs aiming time instead. */
+  const SPECIAL={sniper:{suppressor:{down:'Slower to aim',to:{adsTime:times(1.25)}}}};
+  const attachment=(n,a)=>({...a,...SPECIAL[IDS[n]]?.[a.id],to:{...a.to,...SPECIAL[IDS[n]]?.[a.id]?.to}});
+  /** The attachments gun number n can take, each with its `bit` in the number that says what is fitted. */
+  const attachmentsFor=n=>ATTACHMENTS.map((a,i)=>({...attachment(n,a),bit:1<<i})).filter(a=>FITS[IDS[n]]?.includes(a.id));
+  const fittedTo=(n,code)=>attachmentsFor(n).filter(a=>code&a.bit);
+  function validFit(n,code){
+    if(!Number.isInteger(code)||code<0||code>=1<<ATTACHMENTS.length)return false;
+    const on=fittedTo(n,code);
+    return on.reduce((s,a)=>s+a.bit,0)===code&&on.length<=LIMIT&&new Set(on.map(a=>a.spot)).size===on.length;
+  }
+  /** kit: what is fitted to each of the four guns in `guns`. */
+  const validKit=(kit,guns)=>Array.isArray(kit)&&kit.length===SLOTS&&kit.every((code,slot)=>validFit((guns||DEFAULT)[slot],code));
+  /** The numbers of gun n that change with `code` fitted. `w` is the gun as it comes, in full or in part. */
+  function changes(n,code,w){
+    const out={};
+    for(const a of fittedTo(n,code))for(const [k,f] of Object.entries(a.to))
+      if(k in w||f.length===0&&'damage' in w)out[k]=f(k in out?out[k]:w[k],n);
+    return out;
+  }
+  /** A lookup of guns by number and fit, from the list of guns as they come. */
+  function fitter(list){
+    const made=new Map();
+    return (n,code=0)=>{
+      if(!code)return list[n];
+      const key=n*256+code;if(!made.has(key))made.set(key,Object.freeze({...list[n],...changes(n,code,list[n])}));
+      return made.get(key);};
+  }
+  /** What is fitted to the gun in hand. Only players who fitted something carry a list. */
+  const fitInHand=(p,weapon=p.weapon)=>p.kit?p.kit[weapon]:0;
   /** The number of the gun this player has in hand. Only players who changed a gun carry a list. */
   const inHand=p=>p.guns?p.guns[p.weapon]:p.weapon;
-  return Object.freeze({NEW_GUNS,IDS,SLOTS,DEFAULT,slotOf,validPick,isDefault,inHand});
+  return Object.freeze({NEW_GUNS,IDS,SLOTS,DEFAULT,slotOf,validPick,isDefault,inHand,
+    LIMIT,SPOTS,ATTACHMENTS,attachmentsFor,fittedTo,validFit,validKit,changes,fitter,fitInHand});
 });

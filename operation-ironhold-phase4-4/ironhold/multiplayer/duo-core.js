@@ -25,7 +25,8 @@
   const GUNS=Object.freeze([...WEAPON_LOADOUT,...Arsenal.NEW_GUNS.map(g=>Object.freeze({id:g.id,magSize:g.magSize,reserve:g.reserve,
     reloadTicks:Math.ceil(g.reloadTime*RATE-1e-6),drawTicks:Math.ceil((g.drawTime+.22)*RATE-1e-6)}))]);
   /** The gun a player has in hand, or has on another key. `weapon` is always the key, 0 to 3. */
-  const gunOf=(p,weapon=p.weapon)=>GUNS[p.guns?p.guns[weapon]:weapon];
+  const fit=Arsenal.fitter(GUNS);
+  const gunOf=(p,weapon=p.weapon)=>fit(p.guns?p.guns[weapon]:weapon,Arsenal.fitInHand(p,weapon));
   /* Gun game: every player climbs the same ladder of guns, a few kills on each.
    * A player's gun follows from their kills alone, so nothing extra is sent. */
   const LADDER=Object.freeze([0,1,2,3]),KILLS_PER_GUN=2; // easiest gun to hardest, as WEAPON_LOADOUT indexes
@@ -47,13 +48,14 @@
       ['jumpPress','reloadPress'].every(k=>c[k]===undefined||(Number.isSafeInteger(c[k])&&c[k]>=0&&c[k]<=c.seq+1)) && (c.ads===undefined||typeof c.ads==='boolean') && (c.weapon===undefined || (Number.isInteger(c.weapon)&&c.weapon>=0&&c.weapon<WEAPON_LOADOUT.length));
   }
   const zero=Object.freeze({seq:0,forward:0,strafe:0,yaw:0,pitch:0,sprint:false,crouch:false,jump:false,reload:false});
-  /** guns: the four this player chose, by number. Left out for the standard four. */
-  function createPlayer(x,z,guns=null){const four=(guns||Arsenal.DEFAULT).map(n=>GUNS[n]);return {x,y:0,z,yaw:0,pitch:0,vx:0,vy:0,vz:0,grounded:true,
+  /** guns: the four this player chose, by number. Left out for the standard four.
+   *  kit: what is fitted to each. Left out when nothing is. */
+  function createPlayer(x,z,guns=null,kit=null){const four=(guns||Arsenal.DEFAULT).map((n,i)=>fit(n,kit?kit[i]:0));return {x,y:0,z,yaw:0,pitch:0,vx:0,vy:0,vz:0,grounded:true,
     crouch:false,sprint:false,height:cfg.standHeight,jumpsLeft:1,prevJump:false,
     mantleT:0,mantleDur:0,mantleFrom:null,mantleTo:null,
     hp:100,armor:50,alive:true,lifeId:0,kills:0,deaths:0,weapon:0,
     inventory:four.map(w=>({mag:w.magSize,reserve:w.reserve})),
-    mag:four[0].magSize,reserve:four[0].reserve,reloadUntil:0,reloadWeapon:-1,switchUntil:0,respawnAt:0,...(guns&&{guns:[...guns]})};}
+    mag:four[0].magSize,reserve:four[0].reserve,reloadUntil:0,reloadWeapon:-1,switchUntil:0,respawnAt:0,...(guns&&{guns:[...guns]}),...(kit&&{kit:[...kit]})};}
   function saveAmmo(p){const slot=p.inventory[p.weapon];slot.mag=p.mag;slot.reserve=p.reserve;}
   function equip(p,weapon,tick){if(weapon===p.weapon)return false;
     // Mid-reload weapon switching cancels the unfinished reload without refilling.
@@ -278,12 +280,12 @@
       if(this.ids.every(i=>this.ready[i])&&this.state==='lobby'){this.state='countdown';this.countdownTicks=120;}
       return true;
     }
-    /** The four guns a player chose, before the match only. In gun game nobody can choose. */
-    setGuns(id,guns){
+    /** The four guns a player chose and what is fitted to them, before the match only. In gun game nobody can choose. */
+    setGuns(id,guns,kit=null){
       const p=this.players[id];
-      if(!p||this.rules.ladder||!['lobby','countdown'].includes(this.state)||!Arsenal.validPick(guns))return false;
-      const {inventory,mag,reserve,guns:own}=createPlayer(0,0,Arsenal.isDefault(guns)?null:guns);
-      delete p.guns;Object.assign(p,{inventory,mag,reserve,weapon:0},own&&{guns:own});return true;
+      if(!p||this.rules.ladder||!['lobby','countdown'].includes(this.state)||!Arsenal.validPick(guns)||kit&&!Arsenal.validKit(kit,guns))return false;
+      const {inventory,mag,reserve,guns:own,kit:fitted}=createPlayer(0,0,Arsenal.isDefault(guns)?null:guns,kit?.some(Boolean)?kit:null);
+      delete p.guns;delete p.kit;Object.assign(p,{inventory,mag,reserve,weapon:0},own&&{guns:own},fitted&&{kit:fitted});return true;
     }
     startImmediately(){if(this.state!=='lobby'&&this.state!=='countdown')return false;
       this.beginPlay();for(const id of this.ids)this.ready[id]=true;this.countdownTicks=0;return true;}
@@ -305,7 +307,7 @@
             const near=foes.filter(o=>alive.includes(o)),at=list=>list.map(o=>this.players[o]);
             this.spawns[id]=this.chooseSpawn(at(near.length?near:foes),at(alive));
           }
-          const next=createPlayer(this.spawns[id].x,this.spawns[id].z,p.guns);
+          const next=createPlayer(this.spawns[id].x,this.spawns[id].z,p.guns,p.kit);
           Object.assign(p,next,{y:this.spawns[id].y||0,yaw:this.spawns[id].yaw||0,lifeId:p.lifeId+1,kills:p.kills,deaths:p.deaths});
           if(this.rules.ladder)giveGun(p,ladderGun(p.kills,this.rules),this.tick,true);
           this.protect(id);
