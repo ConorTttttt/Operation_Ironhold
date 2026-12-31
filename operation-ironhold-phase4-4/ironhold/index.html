@@ -656,6 +656,7 @@
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="vendor/GLTFLoader.js"></script>
+<script src="assets/light/baked-light.js"></script>
 <script src="assets/characters/soldier.js"></script>
 <!-- Hit registration and opt-in local two-player proof (Phase 3). -->
 <script src="multiplayer/arsenal.js"></script>
@@ -1373,6 +1374,7 @@ const MAXANISO = renderer.capabilities.getMaxAnisotropy();
    shaders are built along with everything else, but never more than ten seconds.
    If one can't be loaded the game carries on with what it would have replaced. */
 const modelLoads = [];
+if (IronholdLight.on) modelLoads.push(IronholdLight.loaded.catch(e => console.warn('Baked light not used', e)));
 /* Pictures come twice: as they were made, and packed the way graphics cards read them,
    in a quarter of the memory (tools/art/pack-textures.py). Cards or browsers that can't
    read the packed ones get the others, and so does anything whose packed file is missing.
@@ -2483,6 +2485,7 @@ linearizeMats(MAT);
 /* Shadows normally come from the far side of a box, which let a bright line of sun
    through along the bottom of every container's shaded side. */
 MAT.container.shadowSide = THREE.FrontSide;
+if (IronholdLight.on) MAT.wall.shadowSide = MAT.concrete.shadowSide = THREE.FrontSide;
 /* Only the wire's outline comes from the picture. Its colour can't: a canvas forgets
    the colour of see-through dots, which turned the far fence purple. */
 MAT.fence.onBeforeCompile = sh => {
@@ -3270,6 +3273,7 @@ const CONTAINER_COLORS = [0xa85748, 0x707f56, 0x53718c];     // red, green, blue
 
 /* Props from here to the contact shadows collide and stop bullets, so both
    multiplayer players must place them identically. Use rng(), never Math.random(). */
+const stillColliders = colliders.length;      // everything up to here is the same in every room
 if (window.IronholdMapSeed) rng = window.IronholdMapSeed.mapRandom(location.search);
 
 /* ---- crates (instanced, some stacked) ---- */
@@ -3867,7 +3871,7 @@ const contactShadows = (()=>{
           varying float vA; varying float vD; uniform float fogDensity;
           void main(){
             float f = 1.0 - exp(-fogDensity*fogDensity*vD*vD);
-            gl_FragColor = vec4(0.030, 0.034, 0.042, vA * (1.0-f));
+            gl_FragColor = vec4(vec3(0.030, 0.034, 0.042)*${IronholdLight.on?'0.3':'1.0'}, vA * (1.0-f));
           }`
       });
       const m = new THREE.Mesh(g, mat);
@@ -4033,13 +4037,15 @@ const contactShadows = (()=>{
 
 /* every footprint that actually meets the concrete gets a skirt; stacked boxes
    sit on their neighbour and are skipped */
-for (const c of colliders){
+for (const [i, c] of colliders.entries()){
   if (c.minY > 0.22) continue;
   const hw = (c.maxX-c.minX)/2, hd = (c.maxZ-c.minZ)/2;
   if (hw < 0.12 || hd < 0.12) continue;
   const cx = (c.minX+c.maxX)/2, cz = (c.minZ+c.maxZ)/2;
-  contactShadows.add(cx, cz, hw*0.98, hd*0.98, 0.62);
-  contactShadows.add(cx, cz, hw+0.55, hd+0.55, 0.17);   // wider grime halo
+  const k = i < stillColliders ? 1-IronholdLight.near(cx, cz) : 1;      // the baked light has its own shadow here
+  if (!k) continue;
+  contactShadows.add(cx, cz, hw*0.98, hd*0.98, 0.62*k);
+  contactShadows.add(cx, cz, hw+0.55, hd+0.55, 0.17*k);   // wider grime halo
 }
 for (const e of extraShadows) contactShadows.add(e.x, e.z, e.hw, e.hd, e.s);
 contactShadows.build();
@@ -8634,10 +8640,11 @@ function updateViewmodel(dt, mdx, mdy){
   }
 
   /* lift the fill only while aiming — see the light rig comment up top */
-  vmAmb.intensity  = VM_LIGHT_BASE.amb  + 0.24*ae;
+  const fill = IronholdLight.fill(camera.position);
+  vmAmb.intensity  = (VM_LIGHT_BASE.amb  + 0.24*ae)*fill;
   vmKey.intensity  = VM_LIGHT_BASE.key  + 0.40*ae;
-  vmFill.intensity = VM_LIGHT_BASE.fill + 0.30*ae;
-  vmRim.intensity  = VM_LIGHT_BASE.rim  + 0.16*ae;
+  vmFill.intensity = (VM_LIGHT_BASE.fill + 0.30*ae)*fill;
+  vmRim.intensity  = (VM_LIGHT_BASE.rim  + 0.16*ae)*fill;
 
   /* sway is what breaks sight alignment, so damp it hard while aiming */
   const swayK = 1 - 0.88*ae;
