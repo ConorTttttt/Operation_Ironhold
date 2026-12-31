@@ -157,6 +157,23 @@
 
   /* slots */
   #slots{position:absolute;right:26px;bottom:150px;display:flex;flex-direction:column;gap:5px;align-items:flex-end;}
+  /* grenade and medical kit, under the guns */
+  #gearHud{display:flex;gap:5px;margin-top:4px;}
+  #gearHud[hidden]{display:none;}
+  #gearHud div{display:flex;align-items:center;gap:7px;padding:4px 9px;font-size:10px;letter-spacing:.14em;font-weight:600;
+    background:rgba(8,12,16,.42);border-right:2px solid rgba(120,200,140,.75);color:#dfe6ec;}
+  #gearHud b{font-size:9px;opacity:.7;} #gearHud .none{opacity:.38;border-right-color:transparent;}
+  #healBar{display:none;position:absolute;bottom:37%;left:50%;transform:translateX(-50%);text-align:center;
+    font-size:12px;letter-spacing:.14em;font-weight:700;color:#eafff0;text-shadow:0 1px 3px #000;white-space:nowrap;}
+  #healBar.on{display:block;}
+  #healBar i{display:none;height:5px;width:230px;margin:7px auto 0;background:rgba(0,0,0,.55);}
+  #healBar.busy i{display:block;} #healFill{display:block;height:100%;background:#6fdc92;transform-origin:left;}
+  /* a frag close enough to hurt: points at it, and turns as you do */
+  #fragWarn{display:none;position:absolute;left:50%;top:50%;width:0;height:0;}
+  #fragWarn.on{display:block;}
+  #fragWarn span{position:absolute;left:0;top:-128px;font-size:11px;font-weight:800;letter-spacing:.12em;color:#fff;
+    background:#c8321f;border:1px solid #fff;border-radius:3px;padding:3px 7px;}
+  #fragWarn::after{content:'';position:absolute;left:-8px;top:-146px;border:8px solid transparent;border-bottom-color:#ff5a3c;border-top:0;}
   .slot{display:flex;align-items:center;gap:8px;padding:4px 9px;font-size:10px;letter-spacing:.16em;font-weight:600;
     color:rgba(223,230,236,.38);border-right:2px solid rgba(223,230,236,.15);background:rgba(6,9,12,.42);transition:all .16s;}
   .slot b{font-size:9px;opacity:.6;}
@@ -296,6 +313,16 @@
   #armoury .btn:hover,#fitting .btn:hover{background:#4a3818;}
   .gun u{display:block;text-decoration:none;font-size:11px;line-height:1.35;color:var(--amber);margin-top:5px;}
   .gun u:empty{display:none;}
+  /* grenade and medical kit, one row over the guns, where it needs no scrolling */
+  #gearRow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px 14px;width:min(1320px,94vw);position:relative;z-index:1;margin-bottom:14px;}
+  #gearRow h3{margin:0;font-size:11px;letter-spacing:.3em;font-weight:700;color:rgba(223,230,236,.62);} #gearRow h3 b{color:var(--amber);margin-right:8px;}
+  #gearRow h3:first-child{grid-column:span 2;}
+  .gear{font-family:inherit;text-align:left;color:#dfe6ec;padding:7px 12px;display:grid;grid-template-columns:78px 1fr;gap:0 12px;align-items:center;
+    background:rgba(16,21,26,.72);border:1px solid rgba(223,230,236,.14);}
+  button.gear{cursor:pointer;} button.gear:hover{border-color:rgba(255,179,64,.45);} button.gear:focus-visible{outline:2px solid #ffcb77;outline-offset:2px;}
+  .gear[aria-pressed=true]{background:rgba(255,179,64,.13);border-color:rgba(255,179,64,.75);}
+  .gear canvas{position:static;width:78px;height:52px;}
+  .gear strong{display:block;font-size:13px;letter-spacing:.12em;color:#fff;} .gear small{display:block;font-size:11.5px;line-height:1.35;color:rgba(223,230,236,.72);margin-top:2px;}
   /* what is fitted to each gun: the step after choosing them */
   #fitting{justify-content:flex-start;overflow-y:auto;padding:clamp(12px,3.4vh,36px) 24px;--line:rgba(223,230,236,.16);--good:#6fdc8c;--bad:#ff8a78;}
   #fitting .title{font-size:clamp(24px,min(3.6vw,5.4vh),46px);}
@@ -331,7 +358,7 @@
   #keysScreen{z-index:26;background:rgb(8,12,16);justify-content:flex-start;overflow-y:auto;padding:clamp(18px,5vh,54px) 24px;}
   #keysScreen .title{font-size:clamp(26px,min(4vw,6.4vh),50px);}
   #keysScreen .rule{margin:clamp(9px,1.8vh,18px) 0;background:linear-gradient(90deg,transparent,rgba(255,179,64,.75),transparent);}
-  #keysList{display:grid;grid-auto-flow:column;grid-template-rows:repeat(9,auto);grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 40px;width:min(1120px,94vw);}
+  #keysList{display:grid;grid-auto-flow:column;grid-template-rows:repeat(10,auto);grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 40px;width:min(1120px,94vw);}
   .bind{display:grid;grid-template-columns:minmax(0,1fr) 112px 112px 112px;align-items:center;gap:8px;font-size:12px;font-weight:600;letter-spacing:.1em;color:#cbd8e2;}
   .bind button{font:inherit;font-size:12px;letter-spacing:.04em;min-height:32px;padding:4px 6px;color:#fff;cursor:pointer;
     background:rgba(185,205,224,.08);border:1px solid rgba(185,205,224,.3);}
@@ -507,7 +534,10 @@
     <div class="slot" data-slot="1"><b data-key-name="gun2">2</b><span>KS-12 PUMP</span></div>
     <div class="slot" data-slot="2"><b data-key-name="gun3">3</b><span>P-9 SIDEARM</span></div>
     <div class="slot" data-slot="3"><b data-key-name="gun4">4</b><span>SR-7 LONGBOW</span></div>
+    <div id="gearHud"><div><b data-key-name="grenade">G</b><span id="grenadeName">FRAG</span><span id="grenadeNum" class="mono">× 1</span></div><div><b data-key-name="medkit">Q</b><span>MEDICAL KIT</span><span id="kitNum" class="mono">× 1</span></div></div>
   </div>
+  <div id="healBar"><span id="healText"></span><i><span id="healFill"></span></i></div>
+  <div id="fragWarn"><span>GRENADE</span></div>
 
   <div id="ammo">
     <div id="wname">M4 CARBINE</div>
@@ -568,6 +598,8 @@
       <div class="key"><kbd data-key-name="reload">R</kbd> <span>RELOAD</span></div>
       <div class="key"><kbd data-key-name="guns">1–4 / WHEEL</kbd> <span>WEAPONS</span></div>
       <div class="key"><kbd data-key-name="mode">V</kbd> <span>FIRE MODE</span></div>
+      <div class="key"><kbd data-key-name="grenade">G</kbd> <span>THROW GRENADE</span></div>
+      <div class="key"><kbd data-key-name="medkit">Q</kbd> <span>MEDICAL KIT</span></div>
       <div class="key"><kbd data-key-name="pause">ESC</kbd> <span>PAUSE</span></div>
     </div>
     <div class="cta" tabindex="-1">PRESS TO START</div>
@@ -606,6 +638,7 @@
   <div class="eyebrow">ARMOURY</div>
   <div class="title">CHOOSE YOUR GUNS</div>
   <div class="rule"></div>
+  <div id="gearRow"></div>
   <div id="racks"></div>
   <div class="keys-end"><button type="button" class="btn" id="fitBtn">ATTACHMENTS</button><button type="button" class="btn" id="deployBtn">DEPLOY</button></div>
 </div>
@@ -661,6 +694,8 @@
 <script src="multiplayer/arsenal.js"></script>
 <script src="multiplayer/hit-authority.js"></script>
 <script src="multiplayer/weapon-accuracy.js"></script>
+<script src="multiplayer/items.js"></script>
+<script src="multiplayer/smoke-shader.js"></script>
 <script src="multiplayer/duo-core.js"></script>
 <script src="multiplayer/stability.js"></script>
 <script src="multiplayer/net-snapshot.js"></script>
@@ -1124,6 +1159,33 @@ const SFX = (function(){
     tone({type:'triangle',f0:rand(1500,2600),f1:rand(700,1200),dur:.10,gain:.045,at});
   }
 
+  /* ------------------------ grenades, medical kits ---------------------- */
+  function pin(){ tone({type:'triangle',f0:2300,f1:1500,dur:.05,gain:.10}); noise({type:'highpass',freq:4200,gain:.12,dur:.04,atk:.001,delay:.03});
+                  noise({type:'bandpass',freq:700,q:.7,gain:.13,dur:.16,atk:.05,delay:.20}); }
+  function blast(at){
+    const d = away(at), wall = behindWall(at), v = 1/(1+d/20)*(wall?.72:1), o = {at, precise:true, delay:d/340, lp:wall?1500:0};
+    noise({...o,type:'highpass',freq:2600,gain:1.0*v/(1+d/14),dur:.05,atk:.0005});
+    noise({...o,type:'lowpass',freq:1500,sweep:130,gain:1.7*v,dur:.75,atk:.001,verb:.9});
+    noise({...o,type:'lowpass',freq:260,sweep:60,gain:1.5*v,dur:1.0,atk:.002,verb:.6});
+    tone({...o,type:'sine',f0:96,f1:26,dur:.55,gain:1.05*v});
+    for (let i=0;i<5;i++) noise({at,type:'bandpass',freq:rand(1800,4200),q:3,gain:.12*v,dur:.05,atk:.001,delay:d/340+rand(.25,.9)});   // grit coming down
+  }
+  function bounce(at){
+    const v = fade(at,26);
+    tone({type:'triangle',f0:rand(1500,1900),f1:rand(800,1000),dur:.07,gain:.22*v,at,precise:true}); noise({type:'bandpass',freq:2600,q:2,gain:.20*v,dur:.05,atk:.001,at,precise:true});
+  }
+  function hiss(at){
+    const v = fade(at,34);
+    noise({type:'lowpass',freq:900,sweep:200,gain:.55*v,dur:.16,atk:.002,at,precise:true});
+    noise({type:'bandpass',freq:4600,sweep:2600,q:.6,gain:.26*v,dur:3.2,atk:.05,at,precise:true});
+  }
+  /** Using the medical kit: 0 opened, 1 and 2 on the way, 3 done. */
+  function kit(n){
+    if (n===0) for (let i=0;i<4;i++) noise({type:'highpass',freq:2600+i*350,gain:.10,dur:.035,atk:.002,delay:.05+i*.035});
+    else if (n===3){ tone({type:'sine',f0:620,f1:930,dur:.14,gain:.09}); noise({type:'lowpass',freq:900,gain:.14,dur:.09}); }
+    else { noise({type:'bandpass',freq:n===1?1700:2500,q:.8,gain:.13,dur:.28,atk:.06}); noise({type:'bandpass',freq:1100,q:.8,gain:.11,dur:.20,atk:.05,delay:.26}); }
+  }
+
   /* ------------------------------- bodies ------------------------------ */
   const fade = (at, reach)=> at ? Math.pow(clamp(1-away(at)/reach,0,1), 1.4) : 1;
   /** vol 1 is a brisk walk. `reach` is how far off someone else's can be heard. */
@@ -1199,7 +1261,7 @@ const SFX = (function(){
   function resume(){ if (ctx && ctx.state==='suspended') ctx.resume(); }
 
   return { init, setVolume, listen, useGun, gunshot, whizz, radio, dryFire, magOut, magIn, boltClick, draw, select,
-           pumpSound, boltCycle, shellDrop, footstep, jumpSound, landSound, impactWall, impactFlesh, hitBeep,
+           pumpSound, boltCycle, shellDrop, footstep, jumpSound, landSound, impactWall, impactFlesh, hitBeep, pin, blast, bounce, hiss, kit,
            killChime, enemyDeath, death, heartbeat, damageTaken, alarm, suspend, resume,
            get state(){ return {context:ctx&&ctx.state, voices, missing:Object.entries(SOUNDS)
              .filter(([n,c])=>(buffers[n]||[]).length!==(c||1)).map(([n])=>n)}; },
@@ -1339,6 +1401,9 @@ THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begi
 /* Lets the same corner land on exactly the same spot in two different shaders, which
    drawing depth first relies on (see DEPTH_FIRST). */
 THREE.ShaderChunk.clipping_planes_pars_vertex += '\ninvariant gl_Position;\n';
+/* smoke grenades: drawn by everything that has fog, see multiplayer/smoke-shader.js */
+const SMOKE = window.IronholdSmoke;
+SMOKE.install(THREE);
 /* F8 counts the whole frame; three.js would otherwise only count its last pass. */
 renderer.info.autoReset = false;
 const DPR = Math.min(window.devicePixelRatio||1, 1.5);
@@ -1738,7 +1803,7 @@ const shadeBlurMat = postMat(`
     gl_FragColor = vec4(sum/w, c.g, 0.0, 1.0);
   }`, { tShade:{value:null}, dir:{value:new THREE.Vector2()} });
 /* a half-size picture is spread over the full one without leaking across outlines */
-const shadeUseMat = postMat(SHADE_DEPTH + `
+const shadeUseMat = postMat(SHADE_DEPTH + SMOKE.FADE + `
   uniform sampler2D tShade; uniform vec2 size;
   void main(){
     float z = far1(vUv), sum = 0.0, w = 0.0; vec2 q = vUv*size-0.5, b = floor(q), f = q-b;
@@ -1746,8 +1811,10 @@ const shadeUseMat = postMat(SHADE_DEPTH + `
       vec2 o = vec2(i==1||i==3 ? 1.0 : 0.0, i>1 ? 1.0 : 0.0), s = texture2D(tShade, (b+o+0.5)/size).rg, m = mix(1.0-f, f, o);
       float k = (m.x*m.y+0.001)/(0.01+abs(s.g-min(z,400.0))/max(z,0.1)); sum += s.r*k; w += k;
     }
-    gl_FragColor = vec4(vec3(mix(0.4, 1.0, sum/w)), 1.0);
-  }`, { tDepth:shadeDepth, lens:shadeLens, tShade:{value:null}, size:{value:new THREE.Vector2()} });
+    float open = mix(0.4, 1.0, sum/w);                      // a corner behind smoke must not show through it
+    if (smokeN[0] > 0.5) open = mix(1.0, open, smokeThrough(vec3((vUv*2.0-1.0)*lens.xy*z, -z)));
+    gl_FragColor = vec4(vec3(open), 1.0);
+  }`, { ...SMOKE.uniforms(), tDepth:shadeDepth, lens:shadeLens, tShade:{value:null}, size:{value:new THREE.Vector2()} });
 shadeUseMat.blending = THREE.MultiplyBlending;
 function shadeCorners(){
   const w = shadeA.width, h = shadeA.height, tall = Math.tan(camera.fov*PI/360), blur = shadeBlurMat.uniforms;
@@ -2220,7 +2287,8 @@ const skyUniforms = {
      field: the two tones stay close together so the sky reads as one heavy
      ceiling rather than a set of separate bright clouds */
   uCloudD: { value: SKY_C('#71757c') },
-  uCloudL: { value: SKY_C('#c6c1b6') }
+  uCloudL: { value: SKY_C('#c6c1b6') },
+  ...SMOKE.uniforms()
 };
 
 const skyMat = new THREE.ShaderMaterial({
@@ -2230,19 +2298,21 @@ const skyMat = new THREE.ShaderMaterial({
   fog: false,
   extensions: { derivatives: true },
   vertexShader: `
-  varying vec3 vDir;
+  varying vec3 vDir, vSmoke;
   void main(){
     /* the dome is pinned to the camera, so object space is view direction */
     vDir = position;
+    vSmoke = (modelViewMatrix * vec4(position,1.0)).xyz;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0);
   }`,
   fragmentShader: `
   precision highp float;
-  varying vec3 vDir;
+  varying vec3 vDir, vSmoke;
   uniform float uTime;
   uniform vec3  uSun, uZen, uHigh, uMid, uLow, uHaze, uGround, uCloudD, uCloudL;
   uniform vec2  uSunXZ;
 
+  ${SMOKE.OVER}
   float hash21(vec2 p){
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
     p3 += dot(p3, p3.yzx + 33.33);
@@ -2348,6 +2418,7 @@ const skyMat = new THREE.ShaderMaterial({
        lines the tone map would otherwise pull out of a gradient this broad */
     col += (hash21(gl_FragCoord.xy) - 0.5) * 0.0045;
     gl_FragColor = vec4(pow(max(col,0.0), vec3(2.2)), 1.0);
+    if (smokeN[0] > 0.5){ vec4 smoke = smokeOver(vSmoke); gl_FragColor.rgb = mix(smoke.rgb, gl_FragColor.rgb, smoke.a); }
   }`
 });
 
@@ -2435,7 +2506,7 @@ scene.add(skyDome);
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos,3));
   g.setAttribute('color',    new THREE.Float32BufferAttribute(col,3));
   g.setIndex(idx);
-  const sl = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors:true, fog:false, side:THREE.DoubleSide }));
+  const sl = new THREE.Mesh(g, SMOKE.noHaze(new THREE.MeshBasicMaterial({ vertexColors:true, side:THREE.DoubleSide })));
   sl.frustumCulled = false;
   scene.add(sl);
 }
@@ -3854,20 +3925,21 @@ const contactShadows = (()=>{
       const mat = new THREE.ShaderMaterial({
         transparent:true, depthWrite:false, side:THREE.DoubleSide,
         polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2,
-        uniforms:{ fogColor:{value:new THREE.Color(FOG_COLOR)}, fogDensity:{value:scene.fog.density} },
+        uniforms:{ ...SMOKE.uniforms(), fogDensity:{value:scene.fog.density} },
         vertexShader:`
-          attribute float aAlpha; varying float vA; varying float vD;
+          attribute float aAlpha; varying float vA; varying float vD; varying vec3 vSmoke;
           void main(){
             vA = aAlpha;
             vec4 mv = modelViewMatrix * vec4(position,1.0);
-            vD = -mv.z;
+            vD = -mv.z; vSmoke = mv.xyz;
             gl_Position = projectionMatrix * mv;
           }`,
         fragmentShader:`
-          varying float vA; varying float vD; uniform float fogDensity;
+          varying float vA; varying float vD; varying vec3 vSmoke; uniform float fogDensity;
+          ${SMOKE.FADE}
           void main(){
             float f = 1.0 - exp(-fogDensity*fogDensity*vD*vD);
-            gl_FragColor = vec4(0.030, 0.034, 0.042, vA * (1.0-f));
+            gl_FragColor = vec4(0.030, 0.034, 0.042, vA * (1.0-f) * smokeThrough(vSmoke));
           }`
       });
       const m = new THREE.Mesh(g, mat);
@@ -4067,7 +4139,7 @@ const dustField = (()=>{
   const mat = new THREE.ShaderMaterial({
     transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
     uniforms:{
-      time:{value:0}, camPos:{value:new THREE.Vector3()},
+      ...SMOKE.uniforms(), time:{value:0}, camPos:{value:new THREE.Vector3()},
       sunDir:{value:SUN_DIR.clone()}, ext:{value:EXT}, pxScale:{value:innerHeight*0.5}
     },
     vertexShader:`
@@ -4075,6 +4147,7 @@ const dustField = (()=>{
       uniform float time, ext, pxScale;
       uniform vec3 camPos, sunDir;
       varying float vA;
+      ${SMOKE.FADE}
       void main(){
         vec3 p = position;
         /* slow convection */
@@ -4093,7 +4166,7 @@ const dustField = (()=>{
         /* motes catch the light when you face into the sun */
         vec3 vd = normalize(p - camPos);
         float halo = pow(max(dot(vd, normalize(sunDir)), 0.0), 3.0);
-        vA = edge * near * (0.05 + halo*0.55) * (0.6 + 0.4*sin(aSeed*9.1 + time*1.3));
+        vA = edge * near * (0.05 + halo*0.55) * (0.6 + 0.4*sin(aSeed*9.1 + time*1.3)) * smokeThrough(mv.xyz);
         gl_Position = projectionMatrix * mv;
         gl_PointSize = clamp(pxScale * 0.016 / max(dist,0.4), 1.0, 4.0);
       }`,
@@ -4126,17 +4199,19 @@ const _sfT = new THREE.Vector3(), _sfX = new THREE.Vector3(), _sfM = new THREE.M
   const shaftMat = new THREE.ShaderMaterial({
     transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
     side:THREE.DoubleSide, fog:false,
-    uniforms:{ opacity:{value:0.52} },
-    vertexShader:`varying vec2 vUv; varying float vD;
-      void main(){ vUv=uv; vec4 mv=modelViewMatrix*vec4(position,1.0); vD=-mv.z;
+    uniforms:{ ...SMOKE.uniforms(), opacity:{value:0.52} },
+    vertexShader:`varying vec2 vUv; varying vec3 vAt;
+      void main(){ vUv=uv; vec4 mv=modelViewMatrix*vec4(position,1.0); vAt=mv.xyz;
                    gl_Position=projectionMatrix*mv; }`,
     fragmentShader:`
-      varying vec2 vUv; varying float vD; uniform float opacity;
+      varying vec2 vUv; varying vec3 vAt; uniform float opacity;
+      ${SMOKE.FADE}
       void main(){
+        float vD = -vAt.z;
         float across = smoothstep(0.0,0.28,vUv.x) * smoothstep(1.0,0.72,vUv.x);
         float along  = smoothstep(0.0,0.30,vUv.y) * smoothstep(1.0,0.55,vUv.y);
         float near   = smoothstep(1.5, 7.0, vD) * (1.0 - smoothstep(28.0, 60.0, vD));
-        gl_FragColor = vec4(1.0,0.86,0.66, across*along*near*0.030*opacity);
+        gl_FragColor = vec4(1.0,0.86,0.66, across*along*near*0.030*opacity*smokeThrough(vAt));
       }`
   });
   const dir = SUN_DIR.clone().negate();                 // travel direction of light
@@ -4468,14 +4543,15 @@ function makeParticleSystem(count, additive){
   geo.setAttribute('psize',    new THREE.BufferAttribute(siz,1));
   geo.setAttribute('palpha',   new THREE.BufferAttribute(alp,1));
   const mat = new THREE.ShaderMaterial({
-    uniforms:{ hscale:{value: innerHeight*DPR*0.5} },
+    uniforms:{ ...SMOKE.uniforms(), hscale:{value: innerHeight*DPR*0.5} },
     vertexShader:`
       attribute vec3 pcolor; attribute float psize; attribute float palpha;
       uniform float hscale;
       varying vec3 vC; varying float vA;
+      ${SMOKE.FADE}
       void main(){
-        vC = pcolor; vA = palpha;
         vec4 mv = modelViewMatrix * vec4(position,1.0);
+        vC = pcolor; vA = palpha * smokeThrough(mv.xyz);
         gl_PointSize = max(1.0, psize * hscale / max(0.001,-mv.z));
         gl_Position = projectionMatrix * mv;
       }`,
@@ -4544,8 +4620,8 @@ const tracerGeo = new THREE.CylinderGeometry(0.014,0.014,1,5,1,true);
 tracerGeo.rotateX(PI/2);
 const TRACERS = [];
 for (let i=0;i<26;i++){
-  const m = new THREE.Mesh(tracerGeo, new THREE.MeshBasicMaterial({
-    color:0xffcf7a, transparent:true, opacity:0, blending:THREE.AdditiveBlending, depthWrite:false, fog:false }));
+  const m = new THREE.Mesh(tracerGeo, SMOKE.fades(new THREE.MeshBasicMaterial({
+    color:0xffcf7a, transparent:true, opacity:0, blending:THREE.AdditiveBlending, depthWrite:false, fog:false })));
   m.visible=false; m.frustumCulled=false;
   scene.add(m);
   TRACERS.push({mesh:m, t:0, dur:0.06});
@@ -4596,6 +4672,7 @@ function addDecal(point, normal){
   d.rotation.z = Math.random()*7;
   d.scale.setScalar(rand(0.75,1.25));
   d.visible = true;
+  return d;
 }
 
 /* --- shell casings with bounce physics --- */
@@ -4728,8 +4805,8 @@ let flashT = 0, flashDur = 0.055, flashPower = 1;
 /* enemy muzzle flashes in the world */
 const ENEMY_FLASH = [];
 for (let i=0;i<6;i++){
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({
-    map:TEX.flash, transparent:true, blending:THREE.AdditiveBlending, depthWrite:false, opacity:0 }));
+  const s = new THREE.Sprite(SMOKE.fades(new THREE.SpriteMaterial({
+    map:TEX.flash, transparent:true, blending:THREE.AdditiveBlending, depthWrite:false, opacity:0 })));
   s.scale.set(0.9,0.9,1); s.visible=false; scene.add(s);
   const l = new THREE.PointLight(0xffaa55, 0, 12, 2); scene.add(l);
   ENEMY_FLASH.push({s,l,t:0});
@@ -4750,7 +4827,7 @@ function laserDot(id, from, dir, bodies){
   let dot = laserDots.get(id);
   if (!from){ if (dot) dot.visible = false; return; }
   if (!dot){
-    dot = new THREE.Sprite(new THREE.SpriteMaterial({map:TEX.glow, color:0xff1408, transparent:true, depthWrite:false, fog:false}));
+    dot = new THREE.Sprite(SMOKE.fades(new THREE.SpriteMaterial({map:TEX.glow, color:0xff1408, transparent:true, depthWrite:false, fog:false})));
     scene.add(dot); laserDots.set(id, dot);
   }
   shootRay.set(from, dir); shootRay.far = 90;
@@ -5406,7 +5483,7 @@ loadModel('assets/weapons/hands_fp.glb', gltf => {
     pose(vm, root, right, left, sinceShot){
       if (gltf.scene.parent !== root){ root.add(gltf.scene); for (const o of vm.boxHands) o.visible = false; }
       const [r, l] = vm.elbows || ELBOWS;
-      place(R, root, r, ...right); place(L, root, l, ...left);
+      place(R, root, r, ...right); place(L, root, l, ...items.leftHand(root, left));
       const squeeze = 1 - clamp(sinceShot/0.11, 0, 1);
       if (squeeze > 0) R.fingers[1].quaternion.multiply(bend.copy(OPEN).slerp(pull, squeeze));
     }
@@ -6067,7 +6144,7 @@ function makeTag(name, side = TEAM.enemy, showHealth = true){
   const c = document.createElement('canvas'); c.width=256; c.height=116;
   const t = new THREE.CanvasTexture(c);
   t.encoding = THREE.sRGBEncoding;
-  const mat = new THREE.SpriteMaterial({map:t, transparent:true, depthTest:true, depthWrite:false, fog:false});
+  const mat = SMOKE.fades(new THREE.SpriteMaterial({map:t, transparent:true, depthTest:true, depthWrite:false, fog:false}));
   const spr = new THREE.Sprite(mat);
   spr.center.set(.5, 0);                // stands on the head, however large it is drawn
   spr.scale.set(TAG_W,TAG_H,1);
@@ -6246,6 +6323,7 @@ const player = {
   ads:false, adsK:0, adsEase:0,
   breath:0, breathHeld:false, breathLock:false, swayT:0,
   jumpsLeft:0, spaceEdge:false,
+  gear:0, grenades:0, medkits:0,
   mantleT:0, mantleDur:0, mantleFrom:new THREE.Vector3(), mantleTo:new THREE.Vector3(),
   dead:false
 };
@@ -6696,7 +6774,9 @@ function press(code){
   if (!action || !G.running || (localMP&&G.paused)) return;
   if (action==='jump') localMP?.requestJump();
   else if (action==='reload') startReload();
-  else if (action==='aim') toggleADS();
+  else if (action==='aim'){ items.stopHealing(); toggleADS(); }
+  else if (action==='grenade') items.throwGrenade();
+  else if (action==='medkit') items.useKit();
   else if (action==='next' || action==='previous'){
     const n = WEAPONS.length;
     switchWeapon((player.weapon+(action==='next'?1:-1)+n)%n);
@@ -6785,7 +6865,7 @@ const keysScreen = (() => {
     const row = document.createElement('div'), name = document.createElement('span'); row.className = 'bind'; name.textContent = a.name;
     row.append(name, ...Array.from({length:SLOTS+1}, (_,slot) => {
       const b = document.createElement('button'); b.type = 'button';
-      if (slot===PAD){ b.className = 'pad'; b.disabled = !a.pad; }
+      if (slot===PAD){ b.className = 'pad'; b.disabled = a.pad===undefined; }
       b.addEventListener('click', () => { waiting = {id:a.id, slot}; say(slot===PAD ? 'Press a controller button for '+a.name+'. Start cancels, Back leaves it empty.' :
         'Press a key for '+a.name+'. Esc cancels, Backspace leaves it empty.'); draw(); });
       return b;
@@ -6799,7 +6879,7 @@ const keysScreen = (() => {
       const codes = codesOf(a.id);
       rows[i].classList.toggle('unset', !codes.slice(0,PAD).some(Boolean));
       rows[i].querySelectorAll('button').forEach((b,slot) => {
-        const wait = waiting?.id===a.id && waiting.slot===slot, pad = slot===PAD, label = pad && !a.pad ? 'LEFT STICK' : labelOf(slot, codes[slot]);
+        const wait = waiting?.id===a.id && waiting.slot===slot, pad = slot===PAD, label = pad && a.pad===undefined ? 'LEFT STICK' : labelOf(slot, codes[slot]);
         b.textContent = wait ? (pad?'PRESS ONE':'PRESS A KEY') : label || (codes.slice(0,PAD).some(Boolean) || pad ? '—' : 'NOT SET');
         b.classList.toggle('wait', wait); b.classList.toggle('empty', !label);
         b.setAttribute('aria-label', `${a.name}, ${pad?'controller button':slot?'second key':'first key'}: ${label||'not set'}`);
@@ -6960,7 +7040,9 @@ const controller = (() => {
   function visible(who, b){
     const last = inSight.get(who);
     if (last && perfNow-last.at < 100) return last.clear;
-    chest.set(b.x, b.y+b.height*.75, b.z).sub(camera.position);
+    chest.set(b.x, b.y+b.height*.75, b.z);
+    if (items.hidden(camera.position, chest)) return false;
+    chest.sub(camera.position);
     eyeRay.far = chest.length(); eyeRay.set(camera.position, chest.normalize());
     const clear = !eyeRay.intersectObjects(worldSolid, false).length;
     inSight.set(who, {at:perfNow, clear});
@@ -6992,7 +7074,7 @@ const controller = (() => {
     for (const b of now.presses){
       if (b===P.START) return leavePlay();
       const code = 'Pad'+b, action = padBinds.actionOf(code);
-      if (action==='aim'){ padState.aim = true; padState.sprint = false; }
+      if (action==='aim'){ items.stopHealing(); padState.aim = true; padState.sprint = false; }
       else if (action==='crouch'){ padState.crouch = !padState.crouch; padState.sprint = false; }
       else if (action==='jump' && padState.crouch) padState.crouch = false;       // stand up first
       else {
@@ -7003,7 +7085,7 @@ const controller = (() => {
     if (player.dead) padState.crouch = padState.sprint = false;
     if (padState.forward < .5) padState.sprint = false;
     /* reloading and changing guns lower the sights; they come back while the trigger is held */
-    if (padState.aim && !player.ads && player.reloadT<=0) setADS(true);
+    if (padState.aim && !player.ads && player.reloadT<=0 && !items.busy()) setADS(true);
     const turn = TURN*settings.stick*(lx || ly ? nearEnemy() : 1)*dt/SENS;
     mouseDX += lx*turn; mouseDY += ly*turn*.7*(settings.invert ? -1 : 1);
   }
@@ -7183,6 +7265,8 @@ function switchWeapon(i, given=false){
   if (!Number.isInteger(i)||i<0||i>=WEAPONS.length)return;
   if (i===player.weapon && player.switchTo<0) return;
   if (player.switching>0) return;
+  if (items.throwing() && !given) return;
+  items.stopHealing();
   if (player.reloadT>0){ player.reloadT=0; } // unfinished reload is cancelled by a switch
   setADS(false);
   player.boltT = 0;
@@ -7196,9 +7280,9 @@ const RELOAD_CUES = [0, .38, .78];
 function startReload(){
   if(localMP && !localMP.isPlaying())return;
   const w = WEAPONS[player.weapon];
-  if (player.reloadT>0 || player.switching>0 || player.pumpT>0 || player.boltT>0) return;
+  if (player.reloadT>0 || player.switching>0 || player.pumpT>0 || player.boltT>0 || items.throwing()) return;
   if (w.mag>=w.magSize || w.res<=0) return;
-  setADS(false);
+  items.stopHealing(); setADS(false);
   if(localMP){
     // Host/predicted state starts the animation only after a valid reload request.
     // Never run an independent timer or local ammo refill in multiplayer.
@@ -7222,6 +7306,8 @@ function finishReload(){
 function fireWeapon(shown){
   const w = WEAPONS[player.weapon];
   if (localMP && (!localMP.isPlaying() || G.paused || player.dead))return false;
+  if (items.healing()){ items.stopHealing(); return false; }      // the shot comes once the kit is away
+  if (items.throwing()) return false;
   if (player.fireCooldown>0 || player.reloadT>0 || player.switching>0 || player.pumpT>0 || player.boltT>0) return false;
   if (w.mag<=0){
     if (player.triggerReleased){ SFX.dryFire(); player.triggerReleased=false; }
@@ -7500,6 +7586,7 @@ function hasLOS(e){
   _eDir.subVectors(_ePos,_eEye);
   const dist = _eDir.length();
   if (dist > 52) return false;
+  if (items.hidden(_eEye,_ePos)) return false;
   _eDir.divideScalar(dist);
   /* field of view (skip when already alerted — they've been told where you are) */
   if (!e.alerted){
@@ -7942,6 +8029,17 @@ function updateEnemy(e, dt){
     }
   }
 
+  /* ---------- a frag at his feet ---------- */
+  for (const i of items.live()){
+    const dx = obj.position.x-i.x, dz = obj.position.z-i.z, d = Math.hypot(dx,dz) || 1;
+    if (d>5.5 || Math.abs(obj.position.y-i.y)>2.5) continue;
+    e.fragT = (e.fragT||0)+dt;
+    if (e.fragT<.45+(e.idx%4)*.18) break;                       // it takes a moment to see it
+    if (e.fragT-dt<.45+(e.idx%4)*.18) comms(e, pick(['GRENADE!','FRAG, MOVE!']));
+    desiredX = dx/d; desiredZ = dz/d; moveSpeed = 4.4; e.idleT = 0; break;
+  }
+  if (e.fragT && !items.live().length) e.fragT = 0;
+
   /* ---------- obstacle whiskers ----------
      Side choice is committed and only released once the direct line has been
      clear for a while — without that hysteresis the enemy ping-pongs between
@@ -8210,7 +8308,7 @@ function updatePlayer(dt){
   const wantCrouch = wantsCrouch();
   const speedNow = Math.hypot(player.vel.x, player.vel.z);
   const wantSprint = shiftDown && !wantCrouch && !player.ads &&
-                     push.forward>0 && player.reloadT<=0;
+                     push.forward>0 && player.reloadT<=0 && !items.healing();
   if (!wantCrouch && player.crouch){
     /* only stand if there's headroom */
     const ceil = ceilingAt(player.pos.x, player.pos.z, player.pos.y+CROUCH_H);
@@ -8230,7 +8328,7 @@ function updatePlayer(dt){
 
   let maxSpeed = player.crouch?CROUCH_SPEED:(player.sprint?SPRINT_SPEED:WALK_SPEED);
   if (player.reloadT>0) maxSpeed *= 0.86;
-  maxSpeed *= 1 - 0.40*player.adsEase;
+  maxSpeed *= 1 - 0.40*Math.max(player.adsEase, items.healing()?1:0);
 
   const accel = player.onGround?ACCEL:AIR_ACCEL;
   if (wl>0){
@@ -8532,6 +8630,11 @@ function updateViewmodel(dt, mdx, mdy){
   vm._crouchK = crouchK;
   px -= crouchK*0.018; py += crouchK*0.012; pz += crouchK*0.020;
 
+  /* a grenade or a medical kit in the left hand: the gun hangs low */
+  const busyK = items.lift;
+  px += busyK*0.050; py -= busyK*0.150; pz += busyK*0.050;
+  rx += busyK*0.16;  ry -= busyK*0.10;  rz += busyK*0.30;
+
   /* reload: dip out of frame and back, unless the model shows it */
   if (player.reloadT>0 && !vm.animate){
     const total = w.reloadTime;
@@ -8684,6 +8787,232 @@ function updateViewmodel(dt, mdx, mdy){
 }
 
 /* =========================================================================
+   GRENADES, SMOKE AND MEDICAL KITS
+   What they do is in multiplayer/items.js. In a match its host decides; in the mission
+   this page does, in stepMission(). Here is what this player sees, hears and holds.
+   ========================================================================= */
+const Items = window.IronholdItems, GEAR_KEY = 'ironhold.gear.v1';
+const pickedGear = () => { try { const g = JSON.parse(localStorage.getItem(GEAR_KEY)); return Items.validGear(g) ? g : 0; } catch(_){ return 0; } };
+/* Made from simple shapes. Real size: a frag is about 9 cm tall. */
+const GEAR_MODELS = (() => {
+  const mat = (color, roughness, metalness=0) => new THREE.MeshStandardMaterial({color:sRGB(color), roughness, metalness});
+  const olive = mat(0x4a5230,.72), metal = mat(0x8d8f8a,.45,.35), grey = mat(0x7d8478,.6), band = mat(0xd9d6c8,.6), yellow = mat(0xc9a227,.6), pouch = mat(0x5a5a3c,.9), white = mat(0xe8e6dc,.8), green = mat(0x2f8f4e,.7);
+  const lathe = pts => new THREE.LatheGeometry(pts.map(([r,y]) => new THREE.Vector2(r,y)), 14);
+  const make = parts => { const g = new THREE.Group();
+    for (const [geo, m, x=0, y=0, z=0, rz=0] of parts){ const o = new THREE.Mesh(geo, m); o.position.set(x,y,z); o.rotation.z = rz; g.add(o); } return g; };
+  const lever = new THREE.BoxGeometry(.009,.062,.013), ring = new THREE.TorusGeometry(.012,.0018,6,14), box = (x,y,z) => new THREE.BoxGeometry(x,y,z);
+  /* a ribbed egg, so that it catches the light as it tumbles */
+  const egg = lathe([[0,-.043],[.017,-.041],[.028,-.031],[.0305,-.029],[.0335,-.016],[.0315,-.0145],[.0345,0],[.0325,.0015],[.0325,.014],[.030,.0155],[.0265,.027],[.016,.036],[0,.038]]);
+  const fuze = new THREE.CylinderGeometry(.0115,.0135,.026,10), can = new THREE.CylinderGeometry(.029,.029,.105,16), stripe = new THREE.CylinderGeometry(.0296,.0296,.014,16), lid = new THREE.CylinderGeometry(.024,.029,.007,16);
+  return {
+    frag:() => make([[egg,olive],[fuze,metal,0,.049],[lever,metal,.021,.034,0,.32],[ring,metal,-.021,.055],[new THREE.CylinderGeometry(.0208,.0245,.0045,14),yellow,0,.0325]]),
+    smoke:() => make([[can,grey],[stripe,band,0,.02],[stripe,band,0,-.022],[lid,grey,0,.056],[fuze,metal,0,.070],[lever,metal,.023,.052,0,.12],[ring,metal,-.021,.076]]),
+    kit:() => make([[box(.125,.085,.05),pouch],[box(.129,.018,.054),pouch,0,.034],[box(.052,.046,.004),white,0,-.008,.026],[box(.030,.010,.005),green,0,-.008,.028],[box(.010,.030,.005),green,0,-.008,.028],[box(.02,.03,.006),metal,0,.026,.027]])
+  };
+})();
+const items = (() => {
+  const view = new Items.View(localMP_delay());
+  const FLYING = [], NONE = [];
+  /* a little over real size, or nobody would see one coming */
+  for (const kind of [Items.FRAG, Items.SMOKE]) for (let i=0;i<Items.MAX_ITEMS/2;i++){
+    const mesh = kind===Items.FRAG ? GEAR_MODELS.frag() : GEAR_MODELS.smoke();
+    mesh.scale.setScalar(1.45); mesh.visible = false; mesh.traverse(o => { o.castShadow = true; }); scene.add(mesh);
+    FLYING.push({kind, mesh, id:-1, was:new THREE.Vector3(), down:false, puff:0, clink:0});
+  }
+  const held = {}, heldAt = new THREE.Vector3(), heldTurn = new THREE.Euler();
+  for (const k of ['frag','smoke','kit']){ held[k] = GEAR_MODELS[k](); held[k].visible = false; if (k==='kit') held[k].scale.setScalar(.85); vmScene.add(held[k]); }
+  let seen = new Set(), clouds = NONE, throwFor = -1, healFor = -1, lift = 0, blastT = 0;
+  const blastAt = new THREE.Vector3(), RELEASE = Items.THROW.wind/60, DONE = (Items.THROW.wind+Items.THROW.recover)/60+.04;
+  function localMP_delay(){                      // ticks behind the host, so that flight is even; see Items.View
+    const role = new URLSearchParams(location.search).get('localmp'); return role==='client' ? 7 : role==='host' ? 1 : 0; }
+
+  /* ---- what this player does ---- */
+  const free = () => G.running && !player.dead && !(localMP && (G.paused || !localMP.isPlaying())) && player.switching<=0;
+  const throwing = () => throwFor>=0, healing = () => healFor>=0;
+  function throwGrenade(){
+    if (!free() || throwing() || player.grenades<=0) return;
+    stopHealing(); setADS(false); throwFor = 0; SFX.pin();
+    if (localMP) localMP.requestThrow(); else { player.reloadT = 0; player.grenades--; mission.throwAt = mission.tick+Items.THROW.wind; }
+  }
+  /** Starts using the medical kit, or stops if it was being used. */
+  function useKit(){
+    if (healing()) return stopHealing();
+    if (!free() || throwing() || player.medkits<=0 || player.hp>=100) return;
+    setADS(false); healFor = 0; if (!localMP) player.reloadT = 0; SFX.kit(0);
+  }
+  const stopHealing = () => { healFor = -1; mission.healT = 0; };
+
+  /* ---- the mission, which has no match to run it ---- */
+  const mission = {field:null, tick:0, spare:0, throwAt:0, healT:0};
+  const solid = window.IronholdMapCollision.create({THREE, colliders, worldSolid, groundMesh, ceilMesh});
+  /** Is there nothing solid between two points? */
+  const clearLine = (a, b) => { const d = Math.hypot(b.x-a.x,b.y-a.y,b.z-a.z)||1e-6;
+    return solid.worldRayDistance(a, {x:(b.x-a.x)/d,y:(b.y-a.y)/d,z:(b.z-a.z)/d}, d)>=d; };
+  /** A frag hurts the squad, in the mission and for the host of a co-op match. */
+  function hurtSquad(item, clear=clearLine){
+    const hit = [];
+    for (const e of enemies){
+      if (e.dead) continue;
+      const p = e.obj.position, dmg = Items.blastDamage(item, p, STAND_H, clear);
+      if (dmg>=1) hit.push({target:'ai-'+e.idx, killed:damageEnemy(e, dmg, false, {x:p.x-item.x, y:0, z:p.z-item.z})});
+    }
+    alertToGunfire(34);
+    return hit;
+  }
+  function missionBlast(item){
+    const hit = hurtSquad(item), mine = Items.blastDamage(item, player.pos, player.height, clearLine);
+    if (hit.length){ SFX.hitBeep(false); showHitmark(hit.some(h => h.killed)); }
+    if (mine>=1) damagePlayer(mine, new THREE.Vector3(item.x,item.y,item.z));
+  }
+  function stepMission(dt){
+    mission.spare = Math.min(mission.spare+dt*60, 5);
+    while (mission.spare>=1 && G.running){
+      mission.spare--; mission.tick++;
+      if (mission.throwAt && mission.tick>=mission.throwAt && !player.dead){
+        mission.throwAt = 0;
+        mission.field.throwFrom({x:player.pos.x, y:player.pos.y, z:player.pos.z, height:player.height, yaw:player.yaw, pitch:player.pitch,
+          vx:player.vel.x, vy:player.vel.y, vz:player.vel.z}, player.gear, 'p1', mission.tick);
+      }
+      if (healing() && ++mission.healT>=Items.HEAL.ticks){ player.hp = Math.min(100, player.hp+Items.HEAL.health); player.medkits--; updateVitalsUI(); }
+      mission.field.step(mission.tick);
+      view.push(mission.tick, mission.field.list(), perfNow);
+    }
+  }
+
+  /* ---- what everyone sees ---- */
+  function fxBlast(i){
+    const at = blastAt.set(i.x, i.y+.12, i.z), d = at.distanceTo(camera.position);
+    SFX.blast(at.clone()); blastT = .16;
+    if (d<18 && !player.dead) player.shake = Math.min(1.8, player.shake+1.7*(1-d/18));
+    for (let n=0;n<3;n++) spawnParticle(PS_SPARK, at.x,at.y+.25*n,at.z, 0,1.2,0, {color:n?[1,.52,.16]:[1,.9,.66], size:2.7-.5*n, grow:1.4, life:.09+.05*n, drag:2, grav:0, alpha:.9});
+    for (let n=0;n<34;n++){
+      const a = rand(0,PI*2), up = rand(.05,1.1), s = rand(5,17);
+      spawnParticle(PS_SPARK, at.x,at.y,at.z, Math.cos(a)*s*(1.1-up*.6),up*s*.75,Math.sin(a)*s*(1.1-up*.6),
+        {color:n%3?[1,.60,.20]:[1,.92,.66], size:rand(.03,.07), life:rand(.18,.6), drag:1.7, grav:-13});
+    }
+    for (let n=0;n<22;n++){
+      const a = rand(0,PI*2), s = rand(.8,4.4);
+      spawnParticle(PS_SOFT, at.x+Math.cos(a)*.2,at.y+rand(0,.3),at.z+Math.sin(a)*.2, Math.cos(a)*s,rand(.6,3.2),Math.sin(a)*s,
+        {color:n%2?[.30,.28,.25]:[.42,.39,.35], size:rand(.8,1.4), grow:rand(1.6,3.2), life:rand(.7,1.9), drag:2.8, grav:.4, alpha:.55});
+    }
+    const floor = groundAt(i.x, i.z, i.y+.3);
+    if (floor!==null && i.y-floor<.6) addDecal(new THREE.Vector3(i.x,floor,i.z), new THREE.Vector3(0,1,0)).scale.setScalar(9);
+  }
+  function drawItems(dt, now){
+    const {tick, list} = view.at(now);
+    clouds = list.length ? Items.clouds(list, tick) : NONE;
+    let warn = null, near = Items.BLAST.reach+1;
+    for (const f of FLYING) f.used = false;
+    for (const i of list){
+      if (i.off && tick<i.at) continue;
+      if (i.off && !seen.has(i.id)){
+        seen.add(i.id);
+        if (tick-i.at<40){ if (i.kind===Items.FRAG) fxBlast(i); else SFX.hiss(new THREE.Vector3(i.x,i.y,i.z)); }
+      }
+      if (i.off && i.kind===Items.FRAG) continue;
+      const f = FLYING.find(f => f.id===i.id) || FLYING.find(f => f.kind===i.kind && f.id<0 && !f.used);
+      if (!f) continue;
+      const p = f.mesh.position, fresh = f.id!==i.id;
+      f.used = true; f.id = i.id; f.was.copy(p); p.set(i.x,i.y,i.z); f.mesh.visible = true;
+      if (fresh){ f.was.copy(p); f.down = false; f.mesh.rotation.set(rand(0,6),rand(0,6),0); }
+      const moved = f.was.distanceTo(p), rise = p.y-f.was.y;
+      f.mesh.rotation.x += moved*2.6; f.mesh.rotation.z += moved*1.1;
+      if (!i.off && moved<.004*60*dt && p.y<.4) f.mesh.rotation.x = damp(f.mesh.rotation.x, Math.round(f.mesh.rotation.x/PI-.5)*PI+PI/2, 14, dt);
+      f.clink -= dt;
+      if (!i.off && f.down && rise>=0 && moved>.004 && f.clink<=0){ SFX.bounce(p.clone()); f.clink = .09; }
+      f.down = rise<-.004;
+      if (!i.off && moved>.02 && (f.puff -= dt)<=0){ f.puff = .03; spawnParticle(PS_SOFT, p.x,p.y,p.z, 0,.1,0, {color:[.6,.59,.56], size:.07, grow:.16, life:.35, drag:1, grav:0, alpha:.22}); }
+      if (!i.off && i.kind===Items.FRAG && G.running && !player.dead){
+        const d = Math.hypot(i.x-player.pos.x, i.y-player.pos.y, i.z-player.pos.z);
+        if (d<near && !(throwing() && d<2.5)){ near = d; warn = i; }
+      }
+    }
+    for (const f of FLYING) if (!f.used && f.id>=0){ f.id = -1; f.mesh.visible = false; }
+    if (seen.size>200) seen = new Set([...seen].slice(-60));
+    const el = $('fragWarn'); el.classList.toggle('on', !!warn);
+    if (warn){
+      const turn = Math.atan2(warn.x-camera.position.x, warn.z-camera.position.z)-(player.yaw+PI);
+      el.style.transform = `rotate(${-turn}rad)`; el.firstElementChild.style.transform = `translate(-50%,0) rotate(${turn}rad)`;
+    }
+    if (blastT>0){                                 // the gun's own flash light, so that no new light has to be built into every surface
+      blastT -= dt; if (flashT<=0){ muzzleLight.position.copy(blastAt); muzzleLight.position.y += .5; muzzleLight.intensity = Math.max(0, blastT/.16)*20; }
+    }
+    SMOKE.update(clouds, camera);
+  }
+
+  /* ---- hands ---- */
+  const KEYS = [[0,-.17,-.40,-.42],[.09,-.17,-.12,-.45],[.17,-.20,-.02,-.36],[RELEASE,-.09,.02,-.60],[.42,-.06,-.42,-.52]];
+  /** Where the left hand is, seen from the eye, in metres. */
+  function handAt(out){
+    if (throwing()){
+      let n = 1; while (n<KEYS.length-1 && throwFor>KEYS[n][0]) n++;
+      const a = KEYS[n-1], b = KEYS[n], k = easeInOutCubic(clamp((throwFor-a[0])/(b[0]-a[0]),0,1));
+      return out.set(lerp(a[1],b[1],k), lerp(a[2],b[2],k), lerp(a[3],b[3],k));
+    }
+    return out.set(-.085+Math.sin(healFor*2.3)*.006, -.085+Math.sin(healFor*5.1)*.006, -.46);
+  }
+  function stepHands(dt){
+    const w = G.running && !player.dead;
+    if (throwing() && ((throwFor += dt)>DONE || !w)) throwFor = -1;
+    if (healing()){
+      const was = healFor; healFor += dt;
+      for (const [n, t] of [[1,.9],[2,1.9]]) if (was<t && healFor>=t) SFX.kit(n);
+      /* the host says when it has worked; this only stops the bar */
+      if (!w || player.hp>=100 || player.medkits<=0 || player.switching>0 || healFor>Items.HEAL.ticks/60+1.2){
+        if (w && player.medkits<=0) SFX.kit(3);
+        stopHealing();
+      }
+    }
+    lift = damp(lift, healing() || throwing() && throwFor<.40 ? 1 : 0, healing()?11:30, dt);
+    if (lift<.002) lift = 0;
+    const show = throwing() && throwFor<RELEASE ? (player.gear===Items.SMOKE ? 'smoke' : 'frag') : healing() ? 'kit' : null;
+    for (const k in held) held[k].visible = k===show && !player.dead && vmRoot.visible;
+    if (show){ handAt(heldAt); held[show].position.copy(heldAt); held[show].rotation.copy(show==='kit' ? heldTurn.set(.55,.42+Math.sin(healFor*2.3)*.06,.06) : heldTurn.set(.2-throwFor*3,.5,.35)); }
+  }
+  /* The hand that holds the magazine in a reload holds these too. */
+  const reach = new THREE.Vector3(), from = new THREE.Vector3(), PALM = new THREE.Vector3(0,-.06,0);
+  /** Takes the left hand off the gun, for as long as it is busy. left: see ARMS.pose(). */
+  function leftHand(root, left){
+    if (lift<.02) return left;
+    if (throwing() || healing()) handAt(reach); else reach.set(-.10,-.45,-.45);
+    root.worldToLocal(reach);
+    from.copy(left[0]).lerp(reach, lift);
+    for (const k in held) if (held[k].visible){                  // in the palm, wherever the hand has got to
+      held[k].position.copy(from).add(PALM); root.localToWorld(held[k].position);
+    }
+    return [from, left[3]<.5 || !left[2] ? left[1] : left[2], 'rifle_mag', lift];
+  }
+
+  /* ---- on the screen ---- */
+  const hud = {};
+  const set = (id, text) => { if (hud[id]!==text){ hud[id] = text; $(id).textContent = text; } };
+  function drawHud(){
+    const none = !!localMP?.gunGame; $('gearHud').hidden = none; if (none) return;
+    set('grenadeName', player.gear===Items.SMOKE ? 'SMOKE' : 'FRAG'); set('grenadeNum', '× '+player.grenades); set('kitNum', '× '+player.medkits);
+    $('gearHud').firstElementChild.classList.toggle('none', player.grenades<=0); $('gearHud').lastElementChild.classList.toggle('none', player.medkits<=0);
+    const el = $('healBar'), key = keyNameOf('medkit'), low = G.running && !player.dead && !healing() && !throwing() && player.medkits>0 && player.hp<=50;
+    el.classList.toggle('on', healing() || low && !!key); el.classList.toggle('busy', healing());
+    if (healing()){ set('healText', key ? `USING MEDICAL KIT — ${key} TO STOP` : 'USING MEDICAL KIT'); $('healFill').style.transform = `scaleX(${clamp(healFor*60/Items.HEAL.ticks,0,1)})`; }
+    else if (low) set('healText', `PRESS ${key} TO USE YOUR MEDICAL KIT`);
+  }
+  function clear(){ view.clear(); seen.clear(); clouds = NONE; throwFor = healFor = -1; lift = blastT = 0; for (const f of FLYING){ f.id = -1; f.mesh.visible = false; } }
+  return {
+    throwGrenade, useKit, stopHealing, throwing, healing, busy:() => throwing() || healing(), hurtSquad, stepMission, leftHand, clear,
+    push:(tick, list, now=performance.now()) => view.push(tick, list, now),
+    get lift(){ return lift; }, get clouds(){ return clouds; },
+    /** Does smoke hide b from a? */
+    hidden:(a, b) => clouds.length>0 && Items.hidden(a, b, clouds),
+    /** Everything thrown that hasn't gone off, for the squad to run from. */
+    live:() => (localMP ? view.frames.at(-1)?.list : mission.field?.items)?.filter(i => i.kind===Items.FRAG && !i.off) || NONE,
+    reset(){
+      clear(); Object.assign(mission, {tick:0, spare:0, throwAt:0, healT:0}); mission.field = new Items.Field({ray:solid.surfaceAt, onBlast:missionBlast});
+      player.gear = pickedGear(); Object.assign(player, localMP?.gunGame ? Items.SUPPLY.none : localMP?.mode==='pvp' ? Items.SUPPLY.pvp : Items.SUPPLY.coop);
+    },
+    frame(dt, now){ stepHands(dt); drawItems(dt, now); drawHud(); }
+  };
+})();
+
+/* =========================================================================
    19. GAME FLOW
    ========================================================================= */
 function resetWorldState(){
@@ -8733,6 +9062,7 @@ function resetWorldState(){
   _sweepAt=0; _noiseCd=0;
   UI.killCount.textContent='0';
   updateVitalsUI(); updateAmmoUI();
+  items.reset();
   if(localMP) localMP.reset();
 }
 /* Choosing guns: one of each kind, kept for next time. Not in gun game. */
@@ -8756,8 +9086,24 @@ const racks = $('racks');
   }
   racks.appendChild(rack);
 });
+/* The grenade everyone brings one kind of, and the medical kit everyone has. See multiplayer/items.js. */
+{
+  const card = (tag, art, name, blurb, extra='') => `<${tag} class="gear" ${extra}><canvas width="156" height="104" data-art="${art}"></canvas><span><strong>${name}</strong><small>${blurb}</small></span></${tag}>`;
+  $('gearRow').innerHTML = '<h3><b data-key-name="grenade"></b>GRENADE</h3><h3><b data-key-name="medkit"></b>MEDICAL KIT</h3>' +
+    Items.GEAR.map((g, i) => card('button', g.id, g.name, g.blurb, `type="button" data-gear="${i}"`)).join('') +
+    card('div', 'kit', 'ALWAYS WITH YOU', `Takes ${Items.HEAL.ticks/60} seconds and gives back ${Items.HEAL.health} health. You can't shoot meanwhile.`);
+  for (const b of $('gearRow').querySelectorAll('button')) b.addEventListener('click', () => {
+    try { localStorage.setItem(GEAR_KEY, b.dataset.gear); } catch(_){}
+    SFX.pin(); showPick();
+  });
+}
 showKeys();
 function showPick(){
+  for (const b of $('gearRow').querySelectorAll('button')) b.setAttribute('aria-pressed', String(+b.dataset.gear===pickedGear()));
+  for (const c of $('gearRow').querySelectorAll('canvas')) if (!c.drawn){
+    c.drawn = true;
+    const g = new THREE.Group(), model = GEAR_MODELS[c.dataset.art](); g.add(model); model.rotation.y = PI*.62; drawPart(c, g);   // its front to the camera
+  }
   for (const card of racks.querySelectorAll('.gun')) card.setAttribute('aria-pressed', String(WEAPONS.some(w => w.number===+card.dataset.gun)));
   for (const card of racks.querySelectorAll('.gun')){
     const n = +card.dataset.gun;
@@ -8998,8 +9344,8 @@ const localMP = (() => {
   const isFriend=id=>mode==='coop'||id===me||!!teams&&teams[id]===teams[me];
   const nameOf=id=>id===me?'YOU':many?'PLAYER '+id.slice(1):mode==='pvp'?'ENEMY':'TEAMMATE';
   /** guns: with this player's own, for the copy that predicts them. */
-  const buildCore=mine=>{const core=new coreAPI.DuoHost({mode,rules,ids,teams,...motorEnv});if(mine)core.setGuns(me,mine.guns,mine.kit);return core;};
-  const myGuns=()=>gunGameOn?{}:{guns:pickedGuns(),kit:pickedKit()};
+  const buildCore=mine=>{const core=new coreAPI.DuoHost({mode,rules,ids,teams,...motorEnv});if(mine){core.setGuns(me,mine.guns,mine.kit);core.setGear(me,mine.gear);}return core;};
+  const myGuns=()=>gunGameOn?{}:{guns:pickedGuns(),kit:pickedKit(),gear:pickedGear()};
   /** Load what the others carry before the match starts, and keep to the guns the host says this player has. */
   let gunsReady=false;
   function noteGuns(world){
@@ -9160,7 +9506,7 @@ const localMP = (() => {
   /** This player was hit. Told by the snapshot and by the hit event, whichever is first,
       and once for each pellet, but only a kill is news after the first. */
   function hurt({seq,part,killed,from,by=others[0].id}){
-    const shot=by+':'+seq,killer=nameOf(by);
+    const shot=by+':'+seq,own=by===me,killer=nameOf(by);
     if(!hurtBy.has(shot)){
       hurtBy.add(shot);if(hurtBy.size>64)hurtBy.delete(hurtBy.values().next().value);
       G.dmgFlash=Math.min(.7,G.dmgFlash+.3);updateVitalsUI();
@@ -9169,7 +9515,7 @@ const localMP = (() => {
     }
     if(killed){
       const head=part==='head';
-      killFeed('YOU',head,killer);killMessage(many?'KILLED BY '+killer:'YOU WERE KILLED',head?'HEADSHOT':'',true);
+      killFeed('YOU',head,killer);killMessage(many&&!own?'KILLED BY '+killer:'YOU WERE KILLED',own?'YOUR OWN GRENADE':part==='blast'?'GRENADE':head?'HEADSHOT':'',true);
       emitCombat('death',{killer,head});
     }
   }
@@ -9178,7 +9524,7 @@ const localMP = (() => {
     const head=part==='head',victim=mode==='pvp'?nameOf(target):ENEMY_NAMES[Number(String(target).slice(3))]||'HOSTILE';
     if(mode==='coop'&&isHost)return;           // killEnemy() has already said so
     killFeed(victim,head);showHitmark(true);
-    if(mode==='pvp')killMessage('ENEMY DOWN',head?'HEADSHOT':'');
+    if(mode==='pvp')killMessage('ENEMY DOWN',part==='blast'?'GRENADE':head?'HEADSHOT':'');
     emitCombat('kill',{victim,head});
   }
   /** A kill between two other players. */
@@ -9195,7 +9541,7 @@ const localMP = (() => {
   let lastInputAck=-1,unackedInputs=[],facedLife=-1;
   let halted=false;                        // paused, when playing alone
   let matchRevision=0,readyRevision=0,readyAcked=false,hostTickOffset=0;
-  let jumpPressCounter=0,reloadPressCounter=0;
+  let jumpPressCounter=0,reloadPressCounter=0,throwPressCounter=0;
   const epochKey='ironhold-host-epoch:'+room+':'+mode;
   if(isHost){try{matchRevision=Number(sessionStorage.getItem(epochKey))||0;}catch{matchRevision=0;}}
   function refreshLifeNotice(now=performance.now()){
@@ -9338,8 +9684,8 @@ const localMP = (() => {
       sprint:active&&wantsSprint(),
       crouch:active&&wantsCrouch(),
       jump:active&&held('jump'),reload:active&&(reloadRequest||held('reload')),
-      jumpPress:jumpPressCounter,reloadPress:reloadPressCounter,weapon:wantedWeapon,
-      ads:active&&!!player.ads&&player.switching<=0};
+      jumpPress:jumpPressCounter,reloadPress:reloadPressCounter,throwPress:throwPressCounter,weapon:wantedWeapon,
+      ads:active&&!!player.ads&&player.switching<=0,heal:active&&items.healing()};
     if(active)reloadRequest=false;
     return input;
   }
@@ -9349,6 +9695,7 @@ const localMP = (() => {
     player.onGround=p.grounded;player.crouch=p.crouch;player.sprint=p.sprint;
     player.height=p.height;player.jumpsLeft=p.jumpsLeft;
     player.hp=p.hp;player.armor=p.armor;player.dead=!p.alive;
+    player.gear=p.gear;player.grenades=p.grenades;player.medkits=p.medkits;
     // Mouse angles are local, with the authoritative yaw/pitch capped in the motor.
     player.yaw=p.yaw;player.pitch=p.pitch;
     if(Array.isArray(p.inventory))p.inventory.forEach((ammo,i)=>{
@@ -9399,6 +9746,7 @@ const localMP = (() => {
         new THREE.Vector3(pellet.end.x,pellet.end.y,pellet.end.z));
       return {killed:e.dead};
     },
+    blast:items.hurtSquad,
     world:core=>({kills:G.kills,
       ai:enemies.map(e=>({x:e.obj.position.x,y:e.obj.position.y,z:e.obj.position.z,
         yaw:e.obj.rotation.y,hp:e.hp,dead:e.dead})),
@@ -9413,6 +9761,7 @@ const localMP = (() => {
   /** Score this player's own shots, once the host has confirmed them. Pellets of one
       shot are one hit, and as in single player only a killing headshot counts. */
   function countHit({part,seq,killed}){
+    if(Items.isBlast(seq))return;
     if(!countedHits.has(seq)){countedHits.add(seq);G.hits++;}
     if(killed&&part==='head')G.headshots++;
   }
@@ -9429,8 +9778,8 @@ const localMP = (() => {
   function startPageHost(){
     const duel=mode==='pvp'?window.IronholdSpawns.duelOptions(mapCollision,body):{};
     match=new window.IronholdHostMatch.HostMatch({mode,rules,ids,teams,env:{...motorEnv,...duel},weapons:GUNS.map(w=>w.base),send,
-      worldRayDistance:mapCollision.worldRayDistance,hooks:{...enemyHooks,hit:hostHit,hurt,news,shot:s=>other(s.by||'p2').incoming.add([s]),
-        ticked(core){noteAway(core.ids.filter(id=>core.away.has(id)));for(const o of others)o.showAvatar(isAway(o.id)?null:{...core.players[o.id],pose:stability.poseOf(core.players[o.id],core.tick)});localView.tick(core.players.p1);showHost(core.players.p1);},
+      worldRayDistance:mapCollision.worldRayDistance,surfaceAt:mapCollision.surfaceAt,hooks:{...enemyHooks,hit:hostHit,hurt,news,shot:s=>other(s.by||'p2').incoming.add([s]),
+        ticked(core){items.push(core.tick,match.items.list());noteAway(core.ids.filter(id=>core.away.has(id)));for(const o of others)o.showAvatar(isAway(o.id)?null:{...core.players[o.id],pose:stability.poseOf(core.players[o.id],core.tick)});localView.tick(core.players.p1);showHost(core.players.p1);},
         finished:core=>hostFinished(mode==='coop'?G.kills>=10:core.leaders().includes('p1'))}});
     hostCore=match.core;link=match.link;
   }
@@ -9449,7 +9798,7 @@ const localMP = (() => {
       if(m.matchId!==matchId)return;           // still in flight from before a restart
       workerTick=m;hostCore=m.core;link=m.link;connected=m.connected;rtt=m.rtt;workerDropped=m.dropped;
       if(m.stepMs!==undefined)tickMs.add(m.stepMs);
-      noteAway(m.core.away);
+      noteAway(m.core.away);items.push(m.core.tick,m.core.items);
       if(G.started&&!G.over)for(const o of others){const p=m.core.players[o.id];
         o.tickView.push(m.at,performance.now(),m.core.tick,{...p,pose:stability.poseOf(p,m.core.tick)});}
     }else if(m.type==='hit')hostHit(m);
@@ -9467,7 +9816,7 @@ const localMP = (() => {
     if(inMatch){showStatus('MATCH STOPPED — RESTART REQUIRED');hostFinished(false);}
     // Carry on in the drawing loop, as before the worker existed.
     inWorker=false;workerLink=null;prediction=null;attachChannel(openChannel());startPageHost();
-    if(G.started){match.reset({matchId,matchRevision});hostCore=match.core;if(localReady){const {guns,kit}=myGuns();match.setReady(guns,kit);}}
+    if(G.started){match.reset({matchId,matchRevision});hostCore=match.core;if(localReady){const {guns,kit,gear}=myGuns();match.setReady(guns,kit,gear);}}
   }
   /* The host player moves at once, like the joining player: predict here, then
      replay whatever the worker had not played yet on top of its answer. */
@@ -9569,7 +9918,7 @@ const localMP = (() => {
     snap={...s,arrival};connected=true;
     lastReceived=arrival;clientMatchReady=s.state==='playing';
     updateLobby(s.state,s.countdownTicks);
-    noteAway(s.away);
+    noteAway(s.away);items.push(s.tick,s.items,arrival);
     for(const o of others)o.timeline.push(s.players[o.id],arrival,s.tick);
     // Being hit shows at once, with the health it cost; the bullet waits for its shooter.
     // With more than two, a shot doesn't say who it struck, so the hit event has to.
@@ -9608,7 +9957,7 @@ const localMP = (() => {
         if(m.matchRevision>matchRevision){
           matchRevision=m.matchRevision;matchId=m.matchId;lastSnapshotTick=-1;
           lastInputAck=-1;unackedInputs=[];outbox.clear();hurtBy.clear();hostTickOffset=0;readyAcked=false;
-          others.forEach(o=>o.clear());aiTimelines.forEach(t=>t.clear());
+          items.clear();others.forEach(o=>o.clear());aiTimelines.forEach(t=>t.clear());
         }
         if(m.matchId===matchId){
           connected=true;lastReceived=now;
@@ -9616,11 +9965,13 @@ const localMP = (() => {
         }
       }
       if(m.type==='snapshot')applySnapshot(m.snapshot);
-      if(m.type==='hit-confirmed'&&m.shooter===me&&m.seq>0){
+      const blast=m.type==='hit-confirmed'&&Items.isBlast(m.seq)&&snap?.items?.find(i=>Items.blastSeq(i.id)===m.seq);
+      if(m.type==='hit-confirmed'&&m.shooter===me&&m.target===me&&G.started)hurt({seq:m.seq,part:m.part,killed:m.killed,from:blast,by:me});
+      else if(m.type==='hit-confirmed'&&m.shooter===me&&m.seq>0){
         markHit(m.part,m.seq);countHit(m);if(m.killed)killed(m);
       }
       if(m.type==='hit-confirmed'&&m.shooter!==me&&G.started&&other(m.shooter)){
-        if(m.target===me)hurt({seq:m.seq,part:m.part,killed:m.killed,from:snap?.players[m.shooter],by:m.shooter});
+        if(m.target===me)hurt({seq:m.seq,part:m.part,killed:m.killed,from:blast||snap?.players[m.shooter],by:m.shooter});
         else if(m.killed&&other(m.target))news(m);
       }
       if(m.type==='ping'&&Number.isSafeInteger(m.nonce))send('pong',{nonce:m.nonce});
@@ -9658,7 +10009,7 @@ const localMP = (() => {
   function reset(){
     ready=true;halted=false;localReady=false;reloadRequest=false;ended=false;enteredMatch=false;fireSeq=0;lastSnapshotTick=-1;previousLifeId=-1;
     snap=null;endScore=null;lastSnapshotArrival=0;lastLifeNotice='';lastInputAck=-1;unackedInputs=[];facedLife=-1;
-    readyAcked=false;readyRevision=0;hostTickOffset=0;jumpPressCounter=0;reloadPressCounter=0;
+    readyAcked=false;readyRevision=0;hostTickOffset=0;jumpPressCounter=0;reloadPressCounter=0;throwPressCounter=0;
     if(isClient)link.clear();outbox.clear();localView.clear();others.forEach(o=>o.clear());remoteTimeline.restart();gone=[];shown=null;markedHits.clear();countedHits.clear();hurtBy.clear();lastModeState='lobby';
     if(mode==='pvp'){duelShown.us=duelShown.them=-1;showDuelScore(0,0);}G.time=ruleSet.matchTicks/60;if(gunGameOn)gunGame.reset();$('killMsg').className='';aiTimelines.forEach(t=>t.clear());
     correctionCount=0;document.getElementById('mpLife').classList.remove('on');
@@ -9720,14 +10071,14 @@ const localMP = (() => {
     if(localReady)return;
     localReady=true;readyRevision=1;readyAcked=false;
     if(inWorker)workerLink.post('ready',myGuns());
-    else if(isHost){const {guns,kit}=myGuns();match.setReady(guns,kit);}
+    else if(isHost){const {guns,kit,gear}=myGuns();match.setReady(guns,kit,gear);}
     else if(matchId)send('ready',{matchId,revision:readyRevision});
     updateLobby(isHost?hostCore.state:'lobby',isHost?hostCore.countdownTicks:0);
   });
   function showLobby(){
     updateLobby('lobby',0);
     if(solo){ // nobody to wait for, so the click that started the game is enough
-      localReady=true;if(inWorker)workerLink.post('ready',myGuns());else {const {guns,kit}=myGuns();match.setReady(guns,kit);}
+      localReady=true;if(inWorker)workerLink.post('ready',myGuns());else {const {guns,kit,gear}=myGuns();match.setReady(guns,kit,gear);}
       requestLock();
     }
   }
@@ -9738,6 +10089,7 @@ const localMP = (() => {
     $('duel').querySelector('.them:last-child').textContent='BOT';
   }
   function requestReload(){reloadRequest=true;reloadPressCounter++;}
+  function requestThrow(){throwPressCounter++;}
   function requestJump(){if(G.running&&!G.paused)jumpPressCounter++;}
   /* Sends the shot and returns where its bullets go, worked out as the host will.
      hit() says what a bullet would strike on this screen. It can be wrong, for
@@ -9807,7 +10159,7 @@ const localMP = (() => {
     lobby.lastElementChild.textContent='Everyone must ready up to start the countdown.';
   }
   if(gunGameOn)document.querySelector('#startScreen .hint').textContent='TWO KILLS WITH EACH GUN — FIRST TO FINISH THE LADDER WINS';
-  return {role,mode,solo,gunGame:gunGameOn,winKills,scores,isDraw,group:many?(teams?'teams':'ffa'):null,standings,isHost,isClient,others,laserUsers,step,reset,showLobby,requestReload,onClientFired:fire,
+  return {role,mode,solo,gunGame:gunGameOn,winKills,scores,isDraw,group:many?(teams?'teams':'ffa'):null,standings,isHost,isClient,others,laserUsers,step,reset,showLobby,requestReload,requestThrow,onClientFired:fire,
     onLocalFired:fire,markHit,shown:()=>shown,requestJump,targetForEnemy,presentation,recordFrame:ms=>frameMs.add(ms),recordScript:ms=>scriptMs.add(ms),
     isPlaying,viewPos:()=>localView.sample(fixedClock.alpha),
     remoteState:()=>(isHost?hostCore:snap)?.players[others[0].id],
@@ -10232,6 +10584,8 @@ function frame(now){
   dustField.camPos.value.copy(camera.position);
   skyUniforms.uTime.value = now*0.001;
   updateSunShafts();
+  if (!localMP && G.running && !G.over) items.stepMission(dt);
+  items.frame(dt, now);
   if (!G.paused || localMP) updateSoldiers(dt);
   updateEnemyTags();
   updateViewmodel(dt, mdx, mdy);
