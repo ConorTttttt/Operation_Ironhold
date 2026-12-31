@@ -24,7 +24,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[2] / 'assets'
 
 def sources():
-    return sorted([*ROOT.glob('**/*.glb'), *ROOT.glob('textures/*.jpg')])
+    return sorted([*ROOT.glob('**/*.glb'), *ROOT.glob('textures/**/*.jpg')])
 
 def pictures(path):
     """[(rgb, whether it is a normal map)]"""
