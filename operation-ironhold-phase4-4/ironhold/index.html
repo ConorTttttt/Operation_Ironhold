@@ -286,10 +286,11 @@
   .stat .v span{font-size:.5em;color:rgba(223,230,236,.4);margin-left:1px;}
   .stat .k{font-size:9px;letter-spacing:.24em;color:rgba(223,230,236,.44);margin-top:9px;font-weight:600;}
   #endSub{font-size:12px;letter-spacing:.24em;color:rgba(223,230,236,.5);margin-top:6px;}
-  button.btn{pointer-events:auto;cursor:pointer;margin-top:34px;font-family:inherit;font-size:13px;letter-spacing:.34em;font-weight:700;
+  .btn{pointer-events:auto;cursor:pointer;margin-top:34px;font-family:inherit;font-size:13px;letter-spacing:.34em;font-weight:700;
     color:#fff;padding:15px 42px;background:rgba(255,179,64,.1);border:1px solid rgba(255,179,64,.55);transition:all .18s;}
-  button.btn:hover{background:rgba(255,179,64,.24);box-shadow:0 0 30px rgba(255,179,64,.25);}
-  button.btn:active{transform:translateY(1px);}
+  .btn:hover{background:rgba(255,179,64,.24);box-shadow:0 0 30px rgba(255,179,64,.25);}
+  .btn:active{transform:translateY(1px);}
+  a.btn{display:inline-block;text-decoration:none;} .btn[hidden]{display:none;}
 
   /* Hybrid V1 — graphics settings are available before launch and while paused.
      The overlay does not touch the simulation, hitboxes, AI or mission timer. */
@@ -334,6 +335,7 @@
   #mpLobby.on{display:flex} #mpLobby strong{font-size:30px;letter-spacing:.18em}
   #mpReady{margin-top:26px;padding:13px 34px;border:1px solid #72dfff;background:#0b3445;
     color:#eafaff;cursor:pointer;font:700 17px ui-monospace,monospace}
+  #mpLobby.solo #mpReady,#mpLobby.solo>:last-child{display:none}
   #mpReady:disabled{opacity:.5;cursor:default} #mpLobbyText{max-width:600px;margin:14px}
   #mpLife{display:none;position:absolute;top:21%;left:50%;transform:translateX(-50%);z-index:24;
     background:rgba(4,8,15,.88);border:1px solid #fc7456;color:#fff;padding:22px 35px;
@@ -420,6 +422,7 @@
 </div>
 
 <div id="pause"><div class="t">PAUSED</div><div class="s">CLICK OUTSIDE SETTINGS TO RESUME</div>
+  <a class="btn" href="/" data-menu hidden>MAIN MENU</a>
   <div class="visual-panel" data-visual-panel>
     <div class="visual-heading">GRAPHICS / HYBRID V1 <span data-visual-current>HYBRID</span></div>
     <div class="visual-buttons" role="group" aria-label="Graphics preset">
@@ -490,6 +493,7 @@
     <div class="stat"><div class="v" id="sTime">0:00</div><div class="k">TIME SURVIVED</div></div>
   </div>
   <button class="btn" id="restartBtn">REDEPLOY</button>
+  <a class="btn" href="/" data-menu hidden>MAIN MENU</a>
 </div>
 
 <div id="mpLobby"><strong>MULTIPLAYER STAGING</strong><div id="mpLobbyText">Waiting for both players to connect.</div>
@@ -518,6 +522,7 @@
 <script src="multiplayer/worker-host.js"></script>
 <script src="multiplayer/ws-bridge.js"></script>
 <script src="multiplayer/moq-bridge.js"></script>
+<script src="multiplayer/bot-player.js"></script>
 <script>
 "use strict";
 /* =========================================================================
@@ -5902,6 +5907,9 @@ function requestLock(){
 UI.startScreen.addEventListener('click', ()=>{ SFX.init(); startGame(); });
 UI.pause.addEventListener('click', ()=>{ SFX.init(); requestLock(); });
 $('restartBtn').addEventListener('click', e=>{ e.stopPropagation(); restart(); });
+/* Practice opened from the app's first page has a way back to it. */
+if (new URLSearchParams(location.search).get('menu')==='1')
+  for (const a of document.querySelectorAll('[data-menu]')){ a.hidden = false; a.addEventListener('click', e=>e.stopPropagation()); }
 
 /* =========================================================================
    14. SHOOTING
@@ -7601,7 +7609,7 @@ function endGame(win){
   $('endTitle').textContent = localMP?.mode==='pvp' ? (win?'DUEL WON':'DUEL ENDED') :
     (win ? 'SECTOR CLEARED' : (localMP?.matchReason?.()==='squad-eliminated'?'SQUAD ELIMINATED':
       player.dead?'KILLED IN ACTION':'MISSION FAILED'));
-  $('endTag').textContent = localMP?.mode==='pvp'?'DUEL REPORT // LOCAL TEST':
+  $('endTag').textContent = localMP?.mode==='pvp'?(localMP.solo?'PRACTICE REPORT':'DUEL REPORT // LOCAL TEST'):
     (win ? 'MISSION REPORT // SUCCESS' : 'MISSION REPORT // FAILURE');
   $('sKills').innerHTML = (localMP?.mode==='pvp'?localMP.localScore():G.kills) + '<span>/10</span>';
   $('sHeads').textContent = G.headshots;
@@ -7623,15 +7631,17 @@ const localMP = (() => {
   const q=new URLSearchParams(location.search),role=q.get('localmp');
   if(!['host','client'].includes(role))return null;
   const transport=q.get('transport');
+  /* Practice: a duel whose other player is a program on this PC. See bot-player.js. */
+  const solo=transport==='bot'&&role==='host',skill=q.get('bot')||'regular';
   const useMoQ=transport==='moq',useGateway=transport==='ws';
-  if(!(useMoQ?window.IronholdMoQ:useGateway?window.IronholdLAN:window.BroadcastChannel)||!window.IronholdDuo||!window.IronholdHits||!window.IronholdAccuracy||!window.IronholdMapSeed||
+  if(!(solo?window.IronholdBot:useMoQ?window.IronholdMoQ:useGateway?window.IronholdLAN:window.BroadcastChannel)||!window.IronholdDuo||!window.IronholdHits||!window.IronholdAccuracy||!window.IronholdMapSeed||
      !window.IronholdRepeat||!window.IronholdLink||!window.IronholdRemoteShots||!window.IronholdFootfalls||!window.IronholdMapCollision||!window.IronholdSpawns||!window.IronholdHostMatch||!window.IronholdWorkerHost){
     console.error('[Ironhold] Missing duo/shot modules or BroadcastChannel');return null;
   }
   const isHost=role==='host',isClient=!isHost;
-  const mode=q.get('mode')==='pvp'?'pvp':'coop';
+  const mode=solo||q.get('mode')==='pvp'?'pvp':'coop';
   const room=(q.get('room')||'ironhold-demo').replace(/[^A-Za-z0-9_-]/g,'').slice(0,32)||'ironhold-demo';
-  const openChannel=()=>useMoQ?window.IronholdMoQ.connect({
+  const openChannel=()=>solo?window.IronholdBot.connect({room,mode,skill,world:mapCollision,body,weapons:WEAPONS}):useMoQ?window.IronholdMoQ.connect({
     role,room,mode,token:q.get('moqToken')||'',
     url:q.get('sidecar')||'ws://127.0.0.1:9564/game'
   }):useGateway?window.IronholdLAN.connect({
@@ -7641,11 +7651,11 @@ const localMP = (() => {
   /* The PvP host's match runs in a background worker, which also owns the
      connection. ?worker=0 keeps it in the drawing loop, as co-op always does. */
   let inWorker=isHost&&mode==='pvp'&&q.get('worker')!=='0'&&typeof Worker!=='undefined';
-  let channel=inWorker?null:openChannel();
   const coreAPI=window.IronholdDuo,stability=window.IronholdStability;
   const mapCollision=window.IronholdMapCollision.create({THREE,colliders,worldSolid,groundMesh,ceilMesh});
   const body={radius:P_RADIUS,standHeight:STAND_H};
   const motorEnv=window.IronholdMapCollision.motorEnv(mapCollision,body);
+  let channel=inWorker?null:openChannel();
   const buildCore=()=>new coreAPI.DuoHost({mode,...motorEnv});
   let match=null;                          // the host's match, unless a worker has it
   let hostCore=isHost?buildCore():null;    // match.core, or the worker's latest copy of it
@@ -7768,6 +7778,7 @@ const localMP = (() => {
   let ended=false,clientMatchReady=false,lastModeState='lobby',matchId=null,previousLifeId=-1,enteredMatch=false;
   let lastLifeNotice='';
   let lastInputAck=-1,unackedInputs=[],facedLife=-1;
+  let halted=false;                        // paused, when playing alone
   let matchRevision=0,readyRevision=0,readyAcked=false,hostTickOffset=0;
   let jumpPressCounter=0,reloadPressCounter=0;
   const epochKey='ironhold-host-epoch:'+room+':'+mode;
@@ -7812,7 +7823,7 @@ const localMP = (() => {
     if(!perfEnabled||now-lastPerfPaint<500)return;
     lastPerfPaint=now;
     const round=n=>Number.isFinite(n)?n.toFixed(1):'–';
-    perfUI.textContent=`IRONHOLD 4.7.1 [F8 TO HIDE]\n${role.toUpperCase()} | ${mode.toUpperCase()} | ${useMoQ?'MoQ':useGateway?'WS':'LOCAL'}\n`+
+    perfUI.textContent=`IRONHOLD 4.7.1 [F8 TO HIDE]\n${role.toUpperCase()} | ${mode.toUpperCase()} | ${solo?'BOT':useMoQ?'MoQ':useGateway?'WS':'LOCAL'}\n`+
       `Link: ${connected?'CONNECTED':'WAITING'}\n`+
       `Display: ${Math.round(1000/displayMs)} Hz (a new frame every ${round(displayMs)} ms)\n`+
       `Frame: ${round(frameMs.percentile(.5))} ms typical, ${round(frameMs.percentile(.95))} ms p95\n`+
@@ -7852,8 +7863,8 @@ const localMP = (() => {
   }
   const status=document.createElement('div');
   status.style.cssText='position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:50;padding:9px 15px;color:#e5f6ff;background:rgba(0,14,21,.88);border:1px solid #3d7888;border-radius:5px;font:12px/1.4 monospace;pointer-events:none;text-align:center';
-  document.body.appendChild(status);
-  const showStatus=s=>{status.style.display='';status.textContent=`${useMoQ?'MoQ NATIVE (EXPERIMENTAL)':useGateway?'PHASE 4 LAN DIAGNOSTIC':'PHASE 3.5'} ${mode.toUpperCase()} | ${role.toUpperCase()} | ${s} | ${useMoQ?'REQUIRES VERIFIED NATIVE DRIVER':useGateway?'WS TEST, NOT MOQ':'LOCAL TABS ONLY'}`;};
+  if(!solo)document.body.appendChild(status);
+  const showStatus=s=>{if(solo)return;status.style.display='';status.textContent=`${useMoQ?'MoQ NATIVE (EXPERIMENTAL)':useGateway?'PHASE 4 LAN DIAGNOSTIC':'PHASE 3.5'} ${mode.toUpperCase()} | ${role.toUpperCase()} | ${s} | ${useMoQ?'REQUIRES VERIFIED NATIVE DRIVER':useGateway?'WS TEST, NOT MOQ':'LOCAL TABS ONLY'}`;};
   /* The score has its own place on screen, so the line above is only for setting up
      a match and for problems. */
   function showMatch(state,us,them){
@@ -8020,7 +8031,7 @@ const localMP = (() => {
     workerLink=window.IronholdWorkerHost.connect({url:'multiplayer/host-worker.js',onmessage:fromWorker,onfail:workerFailed,
       setup:{three:document.querySelector('script[src*="three"]').src,weapons,body,
         map:window.IronholdMapCollision.describe({THREE,colliders,worldSolid,groundMesh,ceilMesh}),
-        config:{role,mode,room,transport,moqToken:q.get('moqToken')||'',sidecar:q.get('sidecar')||'ws://127.0.0.1:9564/game',
+        config:{role,mode,room,transport,skill,moqToken:q.get('moqToken')||'',sidecar:q.get('sidecar')||'ws://127.0.0.1:9564/game',
           ticket:q.get('ticket')||'',gateway:q.get('gateway')||'wss://127.0.0.1:9443/game'}}});
   }
   function fromWorker(m){
@@ -8083,6 +8094,12 @@ const localMP = (() => {
   function step(dt){
     // Network/lobby and host clock MUST continue during pause; movement inputs go neutral.
     if(!G.started||G.over)return;
+    // Alone, pausing stops everything. With someone else in the match it can't.
+    if(solo&&G.paused!==halted){
+      halted=G.paused;fixedClock.accumulator=0;
+      if(inWorker)workerLink.post('pause',{paused:halted});else if(!halted)channel.nudge();
+    }
+    if(halted){if(inWorker)followWorker();return;}
     if(inWorker){followWorker();fixedClock.advance(dt,link.waiting?()=>{}:tickWorkerHost);refreshLifeNotice();return;}
     const cpuStart=performance.now();
     watchLink(cpuStart,dt*1000);
@@ -8211,7 +8228,7 @@ const localMP = (() => {
   if(inWorker)startWorkerHost();
   else{attachChannel(channel);if(isHost)startPageHost();}
   function reset(){
-    ready=true;localReady=false;reloadRequest=false;ended=false;enteredMatch=false;fireSeq=0;lastSnapshotTick=-1;previousLifeId=-1;
+    ready=true;halted=false;localReady=false;reloadRequest=false;ended=false;enteredMatch=false;fireSeq=0;lastSnapshotTick=-1;previousLifeId=-1;
     snap=null;lastSnapshotArrival=0;lastLifeNotice='';lastInputAck=-1;unackedInputs=[];facedLife=-1;
     readyAcked=false;readyRevision=0;hostTickOffset=0;jumpPressCounter=0;reloadPressCounter=0;
     if(isClient)link.clear();outbox.clear();localView.clear();remoteTimeline.restart();shown=null;markedHits.clear();countedHits.clear();incoming.clear();hurtBy.clear();lastModeState='lobby';
@@ -8236,6 +8253,15 @@ const localMP = (() => {
   const isPlaying=()=>!link.waiting&&(isHost?hostCore?.state==='playing':clientMatchReady);
   function updateLobby(state,countdown=0){
     if(!G.started||G.over)return;
+    if(state==='playing'&&solo){
+      G.running=true;lobby.classList.remove('on');
+      if(!enteredMatch){
+        enteredMatch=true;SFX.resume();
+        // The mouse was let go during the countdown.
+        if(document.pointerLockElement!==document.body){G.paused=true;UI.pause.classList.add('on');}
+      }
+      return;
+    }
     if(state==='playing'){
       // The READY click precedes countdown by 2s, so browser pointer lock
       // needs a fresh user gesture. Game/transport clocks continue meanwhile.
@@ -8251,6 +8277,7 @@ const localMP = (() => {
     if(state==='finished')return;
     G.running=false;
     lobby.classList.add('on');
+    if(solo){lobbyText.textContent=countdown?'STARTING IN '+Math.ceil(countdown/60)+'…':'GETTING THE YARD READY…';return;}
     readyButton.disabled=localReady;
     readyButton.textContent=localReady?'READY ✓':'READY UP';
     lobbyText.textContent=state==='countdown'?'MATCH BEGINS IN '+Math.ceil(countdown/60)+'…':
@@ -8269,7 +8296,19 @@ const localMP = (() => {
     else if(matchId)send('ready',{matchId,revision:readyRevision});
     updateLobby(isHost?hostCore.state:'lobby',isHost?hostCore.countdownTicks:0);
   });
-  function showLobby(){updateLobby('lobby',0);}
+  function showLobby(){
+    updateLobby('lobby',0);
+    if(solo){ // nobody to wait for, so the click that started the game is enough
+      localReady=true;if(inWorker)workerLink.post('ready');else match.setReady();
+      requestLock();
+    }
+  }
+  if(solo){
+    lobby.classList.add('solo');lobby.querySelector('strong').textContent='1V1 PRACTICE';
+    document.querySelector('.slug.br').textContent='1V1 AGAINST A BOT · 03:00 ON THE CLOCK';
+    document.querySelector('#startScreen .hint').textContent='FIRST TO 10 KILLS WINS';
+    $('duel').querySelector('.them:last-child').textContent='BOT';
+  }
   function requestReload(){reloadRequest=true;reloadPressCounter++;}
   function requestJump(){if(G.running&&!G.paused)jumpPressCounter++;}
   /* Sends the shot and returns where its bullets go, worked out as the host will.
@@ -8311,7 +8350,7 @@ const localMP = (() => {
     return Math.hypot(e.obj.position.x-p.x,e.obj.position.z-p.z)<
       Math.hypot(e.obj.position.x-hostCore.players.p1.x,e.obj.position.z-hostCore.players.p1.z)?p:null;
   }
-  return {role,mode,isHost,isClient,avatar,step,reset,showLobby,requestReload,onClientFired:fire,
+  return {role,mode,solo,isHost,isClient,avatar,step,reset,showLobby,requestReload,onClientFired:fire,
     onLocalFired:fire,markHit,shown:()=>shown,requestJump,targetForEnemy,presentation,recordFrame:ms=>frameMs.add(ms),recordScript:ms=>scriptMs.add(ms),
     isPlaying,viewPos:()=>localView.sample(fixedClock.alpha),
     remoteState:()=>isHost?hostCore.players.p2:snap?.players.p1,
@@ -8321,7 +8360,7 @@ const localMP = (() => {
     timeoutWin:()=>isHost&&hostCore.score.p1>hostCore.score.p2,
     matchReason:()=>isHost?hostCore?.reason:snap?.reason,
     localScore:()=>isHost?hostCore.score.p1:(snap?.score?.p2||0),
-    stats:()=>({role,mode,room,transport:useMoQ?'moq-sidecar':useGateway?'websocket-test':'broadcast-channel',connected,hostTick:hostCore?.tick??null,
+    stats:()=>({role,mode,room,transport:solo?'bot':useMoQ?'moq-sidecar':useGateway?'websocket-test':'broadcast-channel',connected,hostTick:hostCore?.tick??null,
       state:hostCore?.state??snap?.state,snapshotTick:lastSnapshotTick,
       matchLoop:isHost?(inWorker?'worker':'page'):null,shotsQueued:match?.shotQueue.length??0,rttMs:rtt||null,clockDroppedSeconds:droppedClock(),
       frameP50Ms:frameMs.percentile(.5),frameP95Ms:frameMs.percentile(.95),displayMs,drawMs:drawTime.ms,scriptMs:scriptMs.percentile(.5),missedShare:missedShare(),renderSize:[RTW,RTH],simP95Ms:tickMs.percentile(.95),

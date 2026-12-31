@@ -4,6 +4,13 @@ One file per PC: `Ironhold.exe` for Windows and `Ironhold-linux` for Linux. Play
 
 **Hosting from Linux and joining from Windows is the easiest way round.** The joining PC only makes outgoing connections, so Windows Firewall has nothing to let in. If Windows hosts, it has to allow Ironhold through its firewall.
 
+## Practice alone
+
+The first page also opens two kinds of practice, with no code, connection or second PC:
+
+- **Fight a bot** is a 1v1 under the multiplayer rules, against an easy, regular or hard bot. The bot (`multiplayer/bot-player.js`) takes the place of the connection, so the match itself runs the same code as a real one.
+- **Fight the squad** is the original mission: one life, three minutes, 10 soldiers.
+
 ## How it works
 
 - `main.cjs` unpacks the game, launcher and network driver to the player's app data folder and starts `app.cjs`.
