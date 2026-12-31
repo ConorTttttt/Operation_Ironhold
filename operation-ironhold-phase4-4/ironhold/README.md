@@ -69,6 +69,24 @@ is saved in the browser on this PC. Other players never receive it.
 | Mouse wheel | Cycle weapons |
 | `Esc` | Pause |
 
+### Controller
+
+Plug one in and press any button. It works beside the mouse and keyboard, in the menus too, and
+the prompts name whichever was used last. Its buttons are changed in the rounded boxes under **CHANGE KEYS**.
+
+| Input | Action |
+| --- | --- |
+| Left stick | Move; press it in to sprint until you let go, or hold it in to hold your breath while scoped |
+| Right stick | Look |
+| `RT` / `LT` | Fire / aim while held |
+| `A` `B` `X` `Y` | Jump / crouch on and off / reload / next weapon |
+| `LB` `RB` | Previous weapon / fire mode |
+| D-pad | Rifle up, shotgun right, pistol down, sniper left |
+| Start | Pause |
+
+The right stick turns slower across an enemy in plain sight. It never moves the view by itself, does
+nothing for an enemy behind cover, and does not affect the mouse.
+
 ## The round
 
 Eliminate all ten hostiles inside 3:00. You start with 100 health and 50 armor, where armor

@@ -4,33 +4,35 @@
  * other players only ever see actions (forward, jump, reload), not keys.
  * A key is named by where it is on the keyboard (KeyboardEvent.code), so WASD
  * stays in the same place on every layout. Mouse buttons are Mouse0 to Mouse4,
- * and the wheel is WheelUp and WheelDown.
+ * and the wheel is WheelUp and WheelDown. Controller buttons are Pad0 to Pad16
+ * (see gamepad.js) and are kept as a second set of choices, one for each action.
  */
 (function(root,factory){
   const api=factory();
   if(typeof module==='object'&&module.exports)module.exports=api;
   if(typeof window!=='undefined')window.IronholdKeys=api;
 })(typeof globalThis!=='undefined'?globalThis:this,function(){'use strict';
-  const STORE='ironhold.keys.v1',SLOTS=2;
-  /* hold: works for as long as it is down, so the wheel can't do it. */
+  const STORE='ironhold.keys.v1',SLOTS=2,PAD_STORE='ironhold.pad.v1';
+  /* hold: works for as long as it is down, so the wheel can't do it.
+     pad: its usual controller button. Moving has none: it is on the left stick. */
   const ACTIONS=Object.freeze([
     {id:'forward',name:'FORWARD',base:['KeyW'],hold:true},
     {id:'back',name:'BACK',base:['KeyS'],hold:true},
     {id:'left',name:'LEFT',base:['KeyA'],hold:true},
     {id:'right',name:'RIGHT',base:['KeyD'],hold:true},
-    {id:'jump',name:'JUMP / CLIMB',base:['Space']},
-    {id:'sprint',name:'SPRINT / HOLD BREATH',base:['ShiftLeft'],hold:true},
-    {id:'crouch',name:'CROUCH',base:['ControlLeft','KeyC'],hold:true},
-    {id:'fire',name:'FIRE',base:['Mouse0']},
-    {id:'aim',name:'AIM',base:['Mouse2']},
-    {id:'reload',name:'RELOAD',base:['KeyR']},
-    {id:'mode',name:'FIRE MODE',base:['KeyV']},
-    {id:'gun1',name:'RIFLE',base:['Digit1']},
-    {id:'gun2',name:'SHOTGUN',base:['Digit2']},
-    {id:'gun3',name:'PISTOL',base:['Digit3']},
-    {id:'gun4',name:'SNIPER',base:['Digit4']},
-    {id:'next',name:'NEXT WEAPON',base:['WheelDown']},
-    {id:'previous',name:'PREVIOUS WEAPON',base:['WheelUp']}
+    {id:'jump',name:'JUMP / CLIMB',base:['Space'],pad:'Pad0'},
+    {id:'sprint',name:'SPRINT / HOLD BREATH',base:['ShiftLeft'],pad:'Pad10',hold:true},
+    {id:'crouch',name:'CROUCH',base:['ControlLeft','KeyC'],pad:'Pad1',hold:true},
+    {id:'fire',name:'FIRE',base:['Mouse0'],pad:'Pad7'},
+    {id:'aim',name:'AIM',base:['Mouse2'],pad:'Pad6'},
+    {id:'reload',name:'RELOAD',base:['KeyR'],pad:'Pad2'},
+    {id:'mode',name:'FIRE MODE',base:['KeyV'],pad:'Pad5'},
+    {id:'gun1',name:'RIFLE',base:['Digit1'],pad:'Pad12'},
+    {id:'gun2',name:'SHOTGUN',base:['Digit2'],pad:'Pad15'},
+    {id:'gun3',name:'PISTOL',base:['Digit3'],pad:'Pad13'},
+    {id:'gun4',name:'SNIPER',base:['Digit4'],pad:'Pad14'},
+    {id:'next',name:'NEXT WEAPON',base:['WheelDown'],pad:'Pad3'},
+    {id:'previous',name:'PREVIOUS WEAPON',base:['WheelUp'],pad:'Pad4'}
   ].map(Object.freeze));
   const BY_ID=Object.fromEntries(ACTIONS.map(a=>[a.id,a]));
   /* Esc always frees the mouse, and the rest belong to the browser, the system or the game. */
@@ -46,6 +48,16 @@
     return '';
   }
 
+  const isPad=code=>typeof code==='string'&&/^Pad\d+$/.test(code);
+  /** The same for a controller button. Start pauses, and Back and Home belong to the system or empty a box. */
+  function refusePad(id,code){
+    if(!BY_ID[id].pad)return 'MOVING STAYS ON THE LEFT STICK';
+    if(!isPad(code)||/^Pad(8|9|1[6-9]|[2-9]\d+)$/.test(code))return "THAT BUTTON CAN'T BE USED";
+    return '';
+  }
+  const KEYS={store:STORE,slots:SLOTS,base:a=>a.base,refuse:(id,code)=>isPad(code)?"A CONTROLLER BUTTON CAN'T GO HERE":refuse(id,code)};
+  const PAD={store:PAD_STORE,slots:1,base:a=>[a.pad],refuse:refusePad};
+
   const NAMES={ShiftLeft:'SHIFT',ControlLeft:'CTRL',AltLeft:'ALT',ArrowUp:'↑',ArrowDown:'↓',ArrowLeft:'←',ArrowRight:'→',
     Mouse0:'LEFT CLICK',Mouse1:'MIDDLE CLICK',Mouse2:'RIGHT CLICK',Mouse3:'MOUSE 4',Mouse4:'MOUSE 5',
     Backquote:'`',Minus:'-',Equal:'=',BracketLeft:'[',BracketRight:']',Backslash:'\\',Semicolon:';',Quote:"'",
@@ -54,8 +66,8 @@
   const byLayout=code=>/^Key[A-Z]$/.test(code)||(code in NAMES&&NAMES[code].length===1&&!code.startsWith('Arrow'));
 
   class KeyBinds{
-    constructor(storage){this.storage=storage;this.printed={};this.reset(false);this.load();}
-    /** The keys of an action: SLOTS places, empty ones null. */
+    constructor(storage,kind=KEYS){this.storage=storage;this.kind=kind;this.printed={};this.reset(false);this.load();}
+    /** The keys of an action: SLOTS places (one for a controller), empty ones null. */
     slots(id){return this.binds[id];}
     actionOf(code){return this.byCode[code]||null;}
     index(){
@@ -65,7 +77,7 @@
     /** Give a key to an action. A key does one thing, so it leaves the action it was on.
      *  Returns {error} or {took: that action's id, or null}. */
     assign(id,slot,code){
-      const error=refuse(id,code);if(error)return {error};
+      const error=this.kind.refuse(id,code);if(error)return {error};
       const from=this.actionOf(code);
       if(from)this.binds[from]=this.binds[from].map(c=>c===code?null:c);
       this.binds[id][slot]=code;this.index();this.save();
@@ -73,17 +85,17 @@
     }
     clear(id,slot){this.binds[id][slot]=null;this.index();this.save();}
     reset(save=true){
-      this.binds={};for(const a of ACTIONS)this.binds[a.id]=Array.from({length:SLOTS},(_,i)=>a.base[i]||null);
+      this.binds={};for(const a of ACTIONS)this.binds[a.id]=Array.from({length:this.kind.slots},(_,i)=>this.kind.base(a)[i]||null);
       this.index();if(save)this.save();
     }
-    save(){try{this.storage.setItem(STORE,JSON.stringify({binds:this.binds,printed:this.printed}));}catch(_){} }
+    save(){try{this.storage.setItem(this.kind.store,JSON.stringify({binds:this.binds,printed:this.printed}));}catch(_){} }
     load(){
-      let saved=null;try{saved=JSON.parse(this.storage.getItem(STORE));}catch(_){}
+      let saved=null;try{saved=JSON.parse(this.storage.getItem(this.kind.store));}catch(_){}
       if(!saved||typeof saved.binds!=='object'||!saved.binds)return;
-      const used=new Set(),usable=(id,code)=>code&&!refuse(id,code)&&!used.has(code)&&!!used.add(code);
+      const used=new Set(),usable=(id,code)=>code&&!this.kind.refuse(id,code)&&!used.has(code)&&!!used.add(code);
       const chosen=ACTIONS.filter(a=>Array.isArray(saved.binds[a.id]));
       for(const {id} of chosen)
-        this.binds[id]=Array.from({length:SLOTS},(_,i)=>usable(id,saved.binds[id][i])?saved.binds[id][i]:null);
+        this.binds[id]=Array.from({length:this.kind.slots},(_,i)=>usable(id,saved.binds[id][i])?saved.binds[id][i]:null);
       // An action newer than the saved choice gets its usual keys, unless they were given away.
       for(const a of ACTIONS)if(!chosen.includes(a))this.binds[a.id]=this.binds[a.id].map(c=>usable(a.id,c)?c:null);
       for(const code in saved.printed||{})this.learn(code,saved.printed[code]);
@@ -99,5 +111,5 @@
     /** The first key of an action, for prompts. '' if it has none. */
     name(id){return this.label(this.binds[id].find(Boolean));}
   }
-  return {ACTIONS,BY_ID,SLOTS,STORE,codeOf,refuse,isWheel,create:storage=>new KeyBinds(storage)};
+  return {ACTIONS,BY_ID,SLOTS,STORE,codeOf,refuse,isWheel,create:storage=>new KeyBinds(storage),createPad:storage=>new KeyBinds(storage,PAD)};
 });
