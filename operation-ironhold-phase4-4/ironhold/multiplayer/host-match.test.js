@@ -153,3 +153,14 @@ test('a full close shotgun hit kills a healthy, armoured player; a rifle still n
     assert.equal(n,shots,weapon);
   }
 });
+test('a crouched head is as tall a target as a standing one, from any side',()=>{
+  const {rayBox}=require('./hit-authority.js'),{playerActor}=require('./host-match.js');
+  for(const crouch of [false,true])for(const [ox,oz] of [[0,9],[9,0],[0,-9],[-9,0]]){
+    const boxes=playerActor('x',{x:0,y:0,z:0,crouch,alive:true,lifeId:0}).hitboxes,tall={head:0,body:0,legs:0};let gaps=0;
+    const top=crouch?1.12:1.76;
+    for(let y=.005;y<top;y+=.01){let best=null;for(const b of boxes){const d=rayBox({x:ox,y,z:oz},{x:-ox/9,y:0,z:-oz/9},b,50);
+      if(Number.isFinite(d)&&(!best||d<best.d))best={d,part:b.part};}
+      if(best)tall[best.part]++;else gaps++;}
+    assert.ok(tall.head>=33&&tall.head<=35,`head ${tall.head} cm`);assert.ok(tall.body>=40&&tall.legs>=30&&gaps<=1,JSON.stringify({tall,gaps}));
+  }
+});

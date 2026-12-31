@@ -17,8 +17,11 @@
     return {id,kind:'player',team,alive:p.alive,lifeId:p.lifeId,
       eye:{x:p.x,y:p.y+height*.92,z:p.z},hitboxes:p.alive?[
         {part:'head',center:{x:p.x,y:p.y+height-.13,z:p.z},half:{x:.19,y:.17,z:.20}},
-        {part:'body',center:{x:p.x,y:p.y+height*.63,z:p.z},half:{x:.30,y:.33,z:.23}},
-        {part:'legs',center:{x:p.x,y:p.y+.42,z:p.z},half:{x:.24,y:.43,z:.22}}]:[]};
+        // Crouched, the body and legs fold up below the head, as the soldier does.
+        ...(p.crouch?[{part:'body',center:{x:p.x,y:p.y+.57,z:p.z},half:{x:.30,y:.21,z:.23}},
+          {part:'legs',center:{x:p.x,y:p.y+.175,z:p.z},half:{x:.24,y:.185,z:.22}}]:
+        [{part:'body',center:{x:p.x,y:p.y+height*.63,z:p.z},half:{x:.30,y:.33,z:.23}},
+          {part:'legs',center:{x:p.x,y:p.y+.42,z:p.z},half:{x:.24,y:.43,z:.22}}])]:[]};
   }
   /* hooks, all optional:
    *   stepWorld()               advance the enemies, once per tick
