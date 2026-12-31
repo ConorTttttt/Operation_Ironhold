@@ -11,13 +11,14 @@ HIGH.add('ground', {
     ground_yard: {srgb:false, aniso:2, flat:'#d9001a'},
     ground_marks:{srgb:false, aniso:2, flat:'#00ff00'}
   },
-  look:(m, t) => ({
+  look:(m, t) => (window.IronholdMirror.water(t.ground_yard), {
     map:t.ground, normalMap:t.ground_n, replacesPatch:true, last:true,
     patch(sh){
-      Object.assign(sh.uniforms, {tMarks:m.userData.marks, tGrit:{value:t.ground_grit},
+      Object.assign(sh.uniforms, window.IronholdMirror.uniforms, {tMarks:m.userData.marks, tGrit:{value:t.ground_grit},
         tYard:{value:t.ground_yard}, tSpots:{value:t.ground_marks}});
       const put = (chunk, code) => { sh.fragmentShader = sh.fragmentShader.replace(`#include <${chunk}>`, code); };
       put('common', `#include <common>
+        #define OWN_MIRROR                    // see assets/light/mirror.js
         uniform sampler2D tMarks, tGrit, tYard, tSpots;
         float gWater, gDamp, gStone, gPatch, gShow; vec2 gFlip, gBay; float gTurn; bool gSeam; vec4 gGrit;`);
       put('map_fragment', `
@@ -91,15 +92,30 @@ HIGH.add('ground', {
           gS *= 1.0 - gWater;
           normal = normalize((viewMatrix*vec4(gS.x, 1.0, -gS.y, 0.0)).xyz); }`);
       /* a sun behind thin cloud lies on the water as a haze, not a lamp */
+      put('lights_physical_pars_fragment', `#include <lights_physical_pars_fragment>
+        #if NUM_HEMI_LIGHTS > 1
+        ${window.IronholdMirror.GLSL}
+        #endif`);
       put('lights_fragment_end', `#include <lights_fragment_end>
+        #if NUM_HEMI_LIGHTS > 1
+        if (gDamp > 0.0) { /* water mirrors the yard and the sky, more so the flatter you look at it */
+          vec3 gR = normalize(vHiPos - cameraPosition); float gFlat = 1.0 - max(-gR.y, 0.0);
+          if (gWater > 0.0) {
+            vec2 gStir = (vec2(hiNoise(gP*2.6), hiNoise(gP*2.6+17.0)) - 0.5)*0.006;
+            reflectedLight.indirectSpecular += waterShows(vHiPos, gR, gStir, bakedSky)*gShow*gWater*(0.05 + 0.90*pow(gFlat, 3.4)); }
+          if (gWater < 1.0) reflectedLight.indirectSpecular +=
+            skyToward(vec3(gR.x, -gR.y, gR.z), 0.45)*bakedSky*gShow*(1.0-gWater)*gDamp*0.12*pow(gFlat, 5.0); }
+        #endif
         if (gDamp > 0.0) { float gHaze = hiNoise(gP*vec2(1.3,3.1)+9.0);
           reflectedLight.directSpecular /= 1.0 + reflectedLight.directSpecular*mix(1.6, 5.0-2.5*gHaze, max(gWater, gDamp)); }`);
       put('emissivemap_fragment', `#include <emissivemap_fragment>
+        #if NUM_HEMI_LIGHTS < 2
         if (gDamp > 0.0) { /* water shows the clouds, more so the flatter you look at it */
           vec3 gR = normalize(vHiPos - cameraPosition); float gUp = max(-gR.y, 0.0);
           float gSky = hiNoise(gR.xz/(gUp+0.10)*1.6 + 3.0);
           totalEmissiveRadiance += mix(vec3(0.26,0.29,0.33), vec3(0.52,0.52,0.51), gSky)
-            *gShow*(gWater*(0.03 + 0.80*pow(1.0-gUp, 4.5)) + (1.0-gWater)*gDamp*0.10*pow(1.0-gUp, 5.0)); }`);
+            *gShow*(gWater*(0.03 + 0.80*pow(1.0-gUp, 4.5)) + (1.0-gWater)*gDamp*0.10*pow(1.0-gUp, 5.0)); }
+        #endif`);
     }
   })
 });

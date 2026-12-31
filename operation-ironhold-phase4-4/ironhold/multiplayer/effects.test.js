@@ -49,3 +49,7 @@ test('the smoke that is drawn is still the sum the match uses',()=>{
   /* billows may thin only the outer rim, where the cloud is nearly clear */
   assert.match(smoke,/s \*= mix\(1\.0, smoothstep\(0\.10,0\.62,[^)]*n\), smoothstep\(0\.62,0\.98,length\(p\)\/R\)\);/);
 });
+test('every place that hands over the smoke gives the time too, or it would stop drifting',()=>{
+  const calls=[...html.matchAll(/SMOKE\.update\(([^;]*)\);/g)].map(m=>m[1]);
+  assert.ok(calls.length>=2);for(const c of calls)assert.match(c,/smokeTime$/,c);
+});

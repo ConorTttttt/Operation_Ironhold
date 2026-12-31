@@ -10,6 +10,7 @@ Each player chooses their own on the start or pause screen. It is saved on that 
 | Corner shading | off | off | half resolution | full resolution |
 | Surface detail | half-size pictures | full size | better ground, brick, concrete, containers, fence, far buildings, crates and guns; full size, `_fine` pictures and fine grain on the rest | as High |
 | Bounced light | flat | flat | baked | baked |
+| Reflections | painted sky on water | painted sky on water | yard and soldiers in water at half resolution, sky on guns and smooth surfaces | as High, water at three quarters |
 | Bumps, dust, sun shafts | off | on | on | on |
 | Scanned props | off | off | on | on |
 
@@ -32,6 +33,11 @@ only those of the four guns in use are loaded. Keep each surface's average brigh
 change and pass on, with no credit needed. `tools/art/scans/` fetches them and makes the game's pictures and `assets/props/scanned-props.glb`.
 SCANNED PROPS in the graphics settings turns both on or off at any level, and nothing of them is fetched while it is off. The plain tyres
 are still what stops players and bullets.
+
+**Reflections.** `assets/light/mirror.js` goes on and off with the baked light, which also tells it how much sky reaches a spot. Near
+water, the yard is drawn a second time from under the ground, only where the water shows. If `ground_yard.jpg` changes, run
+`tools/art/high/puddles.py` and put what it prints in `PUDDLES`. New lit, solid things show in water by themselves within seconds;
+see-through things and effects never do.
 
 **Finer pictures.** Put `<name>_fine.jpg` in `assets/textures/`, run `tools/art/pack-textures.py` and add `'<name>'` to
 `FINE_PICTURES`. They are fetched only while surface detail is on Fine, replace the normal ones live, and fall back to them if missing.

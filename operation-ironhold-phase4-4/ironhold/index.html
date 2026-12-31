@@ -721,6 +721,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="vendor/GLTFLoader.js"></script>
 <script src="assets/light/baked-light.js"></script>
+<script src="assets/light/mirror.js"></script>
 <script src="assets/characters/soldier.js"></script>
 <!-- Hit registration and opt-in local two-player proof (Phase 3). -->
 <script src="multiplayer/arsenal.js"></script>
@@ -1480,9 +1481,9 @@ THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begi
   .replace(/(RE_Direct\( directLight, geometry, material, reflectedLight \);)(\s*\}\s*#pragma unroll_loop_end\s*#endif\s*#if \( NUM_RECT)/, '$1 }$2');
 /* Seen towards the sun, wet ground and barrel lids mirror so much of it that they went pure white.
    Shine up to 0.15 is left as it is; anything stronger is eased in and never passes 0.42. The gun in
-   your hands has lights of its own (no sky light) and keeps its look. */
+   your hands has lights of its own (no sky light, or three black ones: see mirror.js) and keeps its look. */
 THREE.ShaderChunk.lights_fragment_end += `
-  #if NUM_HEMI_LIGHTS > 0
+  #if NUM_HEMI_LIGHTS > 0 && NUM_HEMI_LIGHTS < 3
     { float shine = max( reflectedLight.directSpecular.r, max( reflectedLight.directSpecular.g, reflectedLight.directSpecular.b ) );
       if ( shine > 0.15 ) reflectedLight.directSpecular *= ( 0.15 + 0.27 * ( shine - 0.15 ) / ( shine + 0.12 ) ) / shine; }
   #endif`;
@@ -1699,6 +1700,8 @@ function allocTargets(){
   /* the post chain and particle pools are built further down the file, so the
      boot call has nothing to notify yet */
   if (allocTargets.onResize) allocTargets.onResize();
+  const small = graphics.shading===2 ? 0.75 : 0.5;            // water never needs every dot
+  IronholdMirror.resize(RTW*small, RTH*small, isGL2 && THREE.WebGLMultisampleRenderTarget ? Math.min(graphics.shading===2 ? 4 : 2, MOST_SAMPLES) : 0);
 }
 allocTargets();
 
@@ -2505,6 +2508,7 @@ skyDome.updateMatrixWorld = function(){
   this.matrixWorld.setPosition(camera.position);
 };
 scene.add(skyDome);
+const farOff = [skyDome];           // what surrounds the yard, for reflections
 
 /* ---- distant skyline ------------------------------------------------------
    Silhouettes, not paint. On the old sheet these were thirty texels tall and
@@ -2576,7 +2580,7 @@ scene.add(skyDome);
   g.setIndex(idx);
   const sl = new THREE.Mesh(g, SMOKE.noHaze(new THREE.MeshBasicMaterial({ vertexColors:true, side:THREE.DoubleSide })));
   sl.frustumCulled = false;
-  scene.add(sl);
+  scene.add(sl); farOff.push(sl);
 }
 
 /* =========================================================================
@@ -9006,7 +9010,7 @@ function updateViewmodel(dt, mdx, mdy){
 
   /* lift the fill only while aiming — see the light rig comment up top */
   const fill = IronholdLight.fill(camera.position);
-  vmAmb.intensity  = (VM_LIGHT_BASE.amb  + 0.24*ae)*fill;
+  vmAmb.intensity  = (VM_LIGHT_BASE.amb  + 0.24*ae)*fill*(IronholdLight.on ? 0.8 : 1);      // reflections do part of its work
   vmKey.intensity  = VM_LIGHT_BASE.key  + 0.40*ae;
   vmFill.intensity = (VM_LIGHT_BASE.fill + 0.30*ae)*fill;
   vmRim.intensity  = (VM_LIGHT_BASE.rim  + 0.16*ae)*fill;
@@ -9215,7 +9219,7 @@ const items = (() => {
     if (blastT>0){                                 // the gun's own flash light, so that no new light has to be built into every surface
       blastT -= dt; if (flashT<=0){ muzzleLight.position.copy(blastAt); muzzleLight.position.y += .5; muzzleLight.intensity = Math.max(0, blastT/.16)*11; }
     }
-    SMOKE.update(clouds, camera, now*.001);
+    smokeClouds = clouds; smokeTime = now*.001; SMOKE.update(clouds, camera, smokeTime);
   }
 
   /* ---- hands ---- */
@@ -10699,6 +10703,7 @@ function keepStillShadows(still){
     contactShadows.baked(on, IronholdLight.still);
     /* those footprints hid a thin line of sun along the foot of shaded walls (see MAT.container.shadowSide) */
     walls.material.shadowSide = on ? THREE.FrontSide : null;
+    IronholdMirror.use(on, vmScene);
     redrawStillShadows();
   });
   for (const list of solids.values()){
@@ -11024,6 +11029,7 @@ function frame(now){
   /* ---------------- render ---------------- */
   const drawStart = performance.now();
   renderer.info.reset();
+  IronholdMirror.draw(renderer, scene, camera, IronholdLight.fill(camera.position), farOff, seenFrom);
   sortContainers(camera);
   renderer.setRenderTarget(sceneRT);
   renderer.clear(true,true,true);
@@ -11058,6 +11064,11 @@ function frame(now){
   watchDisplay(rawFrameMs, drawTime.ms, scriptMs);
   if(localMP)localMP.recordScript(scriptMs);
 }
+
+/** Gets smoke and containers ready to be drawn from another camera, or from the usual one again. No camera: no smoke. */
+let smokeClouds = [], smokeTime = 0;
+function seenFrom(cam){ if (cam) sortContainers(cam); SMOKE.update(cam ? smokeClouds : [], cam || camera, smokeTime); }
+canvas.addEventListener('webglcontextrestored', () => IronholdMirror.lost());
 
 /* Hundreds of megabytes of pictures handed over at once can choke a graphics chip
    that shares the computer's memory, and the whole desktop with it. Send about a
