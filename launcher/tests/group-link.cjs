@@ -4,7 +4,6 @@
  *   IRONHOLD_MOQ_DRIVER=<driver> node group-link.cjs [teams|ffa] [seconds]
  */
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
-process.env.IRONHOLD_GROUPS='1';
 const {createApp,fromRepository}=require('../app.cjs'),{GAME}=require('../files.cjs');
 const {HostMatch}=require(path.join(__dirname,'../..',GAME,'multiplayer/host-match.js'));
 const [,,game='teams',seconds='8']=process.argv,count=game==='teams'?4:3,sleep=ms=>new Promise(r=>setTimeout(r,ms));

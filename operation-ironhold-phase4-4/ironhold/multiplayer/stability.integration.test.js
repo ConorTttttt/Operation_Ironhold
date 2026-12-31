@@ -9,9 +9,9 @@ test('host sends last simulated input sequence and client bounds replay',()=>{
  assert.match(html,/if\(unackedInputs\.length>40\)unackedInputs\.shift\(\)/);
 });
 test('remote AI and player representation interpolate, never alter host hit simulation',()=>{
- assert.match(html,/remoteTimeline\.push\(s\.players\.p1/);
+ assert.match(html,/o\.timeline\.push\(s\.players\[o\.id\]/);
  assert.match(html,/aiTimelines\[i\]\?\.push/);
- assert.match(html,/remoteTimeline\.sample\(now\)/);
+ assert.match(html,/o\.timeline\.sample\(now\)/);
  assert.match(hostMatch,/history\.record\(core\.tick,\[\.\.\.this\.ids\.map\(id=>playerActor/);
 });
 test('paused multiplayer death and disconnection notices remain separate from result screen',()=>{

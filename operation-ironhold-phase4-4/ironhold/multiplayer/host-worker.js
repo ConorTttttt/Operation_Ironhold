@@ -12,26 +12,26 @@ function start({three,config,weapons,map,body}){
   importScripts(three);
   self.window=self; // the shared modules publish themselves on window
   importScripts('duo-core.js','hit-authority.js','weapon-accuracy.js','net-snapshot.js','shot-repeat.js','link-health.js','remote-shots.js',
-    'map-collision.js','spawn-points.js','host-match.js','ws-bridge.js','moq-bridge.js',
+    'map-collision.js','spawn-points.js','host-match.js','ws-bridge.js','moq-bridge.js','group-tabs.js',
     ...(config.transport==='bot'?['bot-player.js']:[]));
-  const {role,mode,rules,room,transport}=config;
+  const {role,mode,rules,ids,teams,room,transport}=config;
   const world=IronholdMapCollision.fromData(THREE,map);
-  channel=transport==='bot'?IronholdBot.connect({room,mode,skill:config.skill,world,body,weapons}):transport==='moq'?IronholdMoQ.connect({role,room,mode,token:config.moqToken,url:config.sidecar}):
+  channel=transport==='bot'?IronholdBot.connect({room,mode,skill:config.skill,world,body,weapons}):transport==='moq'?IronholdMoQ.connect({role,room,mode,token:config.moqToken,url:config.sidecar,players:ids.length>2?ids:null}):
     transport==='ws'?IronholdLAN.connect({role,room,mode,ticket:config.ticket,url:config.gateway}):
-    new BroadcastChannel('ironhold-phase35-'+room);
-  match=new IronholdHostMatch.HostMatch({mode,rules,bufferHost:true,weapons,worldRayDistance:world.worldRayDistance,
+    ids.length>2?IronholdGroupTabs.connect({room,me:'p1'}):new BroadcastChannel('ironhold-phase35-'+room);
+  match=new IronholdHostMatch.HostMatch({mode,rules,ids,teams,bufferHost:true,weapons,worldRayDistance:world.worldRayDistance,
     env:{...IronholdMapCollision.motorEnv(world,body),...IronholdSpawns.duelOptions(world,body)},
-    send:(type,payload)=>channel.postMessage({type,role,mode,room,...payload}),
-    hooks:{hit:e=>post('hit',e),hurt:e=>post('hurt',e),shot:shot=>post('remote-shot',{shot}),
-      finished:core=>{const win=core.score.p1>core.score.p2;match.end(win);
+    send:(type,payload,to)=>channel.postMessage({type,role,mode,room,...payload},to),
+    hooks:{hit:e=>post('hit',e),hurt:e=>post('hurt',e),news:e=>post('news',e),shot:shot=>post('remote-shot',{shot}),
+      finished:core=>{const win=core.leaders().includes('p1');match.end(win);
         publish();running=false;post('finished',{win});}}});
   channel.onmessage=ev=>{const m=ev.data;
     if(m&&m.room===room&&m.mode===mode&&m.role!==role&&typeof m.type==='string'){
-      const was=match.connected;match.receive(m,now());
+      const was=match.connected;match.receive(m,now(),ev.from);
       if(match.connected!==was)publish();
     }};
   if(transport==='moq'){
-    channel.onstatus=event=>{if(event.state!=='ready')match.connected=false;post('link',{event});};
+    channel.onstatus=event=>{if(event.state!=='ready'){if(event.player)match.peers[event.player].connected=false;else match.connected=false;}post('link',{event});};
     channel.onclose=()=>{match.connected=false;post('closed');};
   }
   post('started');
@@ -40,7 +40,7 @@ function publish(){
   const c=match.core;
   post('tick',{at:tickAt,stepMs,link:{waiting:match.link.waiting,leftMs:match.link.leftMs},dropped,connected:match.connected,rtt:match.rtt,shotSeq:match.localShotSeq,
     matchId:match.matchId,core:{tick:c.tick,state:c.state,reason:c.reason,countdownTicks:c.countdownTicks,
-      matchTicks:c.matchTicks,overtime:c.overtime,score:c.score,players:c.players,ackSeq:c.lastConsumedSeq.p1}});
+      matchTicks:c.matchTicks,overtime:c.overtime,score:c.score,away:c.ids.filter(id=>c.away.has(id)),players:c.players,ackSeq:c.lastConsumedSeq.p1}});
 }
 function loop(){
   if(!running||paused)return;

@@ -54,7 +54,7 @@ function openBrowser(url){
 }
 
 /* ---- the app ------------------------------------------------------------- */
-async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairing.PORT,groups=process.env.IRONHOLD_GROUPS==='1'}){
+async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairing.PORT}){
   const page=fs.readFileSync(path.join(__dirname,'page.html'),'utf8');
   const contentSha=sha256(fs.readFileSync(path.join(game,'index.html'))),driverSha=sha256(fs.readFileSync(driver));
   const apiToken=crypto.randomBytes(24).toString('base64url');
@@ -204,7 +204,7 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
       req.on('data',d=>{body+=d;if(body.length>1000)req.destroy();});
       req.on('end',()=>{let v;try{v=JSON.parse(body||'{}');}catch{json(400,{});return;}
         if(pathname==='/api/host'&&['pvp','coop','gungame'].includes(v.mode))host(v.mode);
-        else if(pathname==='/api/lobby'&&groups&&['teams','ffa'].includes(v.game))hostGroup(v.game);
+        else if(pathname==='/api/lobby'&&['teams','ffa'].includes(v.game))hostGroup(v.game);
         else if(pathname==='/api/partner')current?.lobby?.setPartner(v.id);
         else if(pathname==='/api/start')current?.go?.();
         else if(pathname==='/api/join')join(v.code);
@@ -214,7 +214,7 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
       return;
     }
     if(req.method!=='GET'){reply(405,'text/plain','');return;}
-    if(pathname==='/'){reply(200,TYPES['.html'],page.replace('__TOKEN__',apiToken).replace('__GROUPS__',groups?'1':'').replace('__BUILD__',build).replace('__LOG__',logFile.replace(/&/g,'&amp;').replace(/</g,'&lt;')));return;}
+    if(pathname==='/'){reply(200,TYPES['.html'],page.replace('__TOKEN__',apiToken).replace('__BUILD__',build).replace('__LOG__',logFile.replace(/&/g,'&amp;').replace(/</g,'&lt;')));return;}
     const file=files.get(pathname);
     if(!file){reply(404,'text/plain','Not found');return;}
     try{reply(200,TYPES[path.extname(pathname)]||'application/octet-stream',file());}catch{reply(500,'text/plain','');}

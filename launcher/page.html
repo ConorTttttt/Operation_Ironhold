@@ -14,8 +14,8 @@ ul{list-style:none;margin:10px 0 14px;padding:0}li{padding:7px 0;border-top:1px 
 <main><h1>OPERATION IRONHOLD</h1>
 <p id="error" role="alert" hidden></p>
 <div id="idle">
-<section><h2>Host a match</h2><p>You get a code to read out to the other player.</p>
-<div class="row"><button id="pvp">Host 1v1</button><button id="gungame" class="plain">Host gun game</button><button id="coop" class="plain">Host co-op</button></div></section>
+<section><h2>Host a match</h2><p>You get a code to read out to whoever is joining. Free-for-all is for three or four players.</p>
+<div class="row"><button id="pvp">Host 1v1</button><button id="gungame" class="plain">Host gun game</button><button id="teams" class="plain">Host 2v2</button><button id="ffa" class="plain">Host free-for-all</button><button id="coop" class="plain">Host co-op</button></div></section>
 <section><h2>Join a match</h2><p>Type the code from the host's screen.</p>
 <form id="join"><input id="code" aria-label="Join code" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false"><button>Join</button></form></section>
 <section><h2>Practice on your own</h2><p>No second PC or code needed. The bot plays a 1v1 by the same rules as a real opponent. Against the squad, you have one life and three minutes to beat 10 soldiers.</p>
@@ -26,15 +26,12 @@ ul{list-style:none;margin:10px 0 14px;padding:0}li{padding:7px 0;border-top:1px 
 <p>On the other PC, open Ironhold, type this code and click Join. The game then opens on both screens.</p>
 <p id="nets" hidden><label>If the other PC can't connect, try another network: <select id="net"></select></label></p>
 <button class="plain stop">Cancel</button></section>
-<section id="group" data-on="__GROUPS__" hidden>
-<div id="groupHost"><h2>Host for three or four players</h2><p>Everyone joins with the same code. You start when all are in.</p>
-<div class="row"><button id="teams" class="plain">Host 2v2</button><button id="ffa" class="plain">Host free-for-all</button></div></div>
-<div id="lobby"><div id="groupCode"><h2>Join code</h2><div id="groupShow"></div>
+<section id="lobby" hidden><div id="groupCode"><h2>Join code</h2><div id="groupShow"></div>
 <p>Everyone else opens Ironhold, types this code and clicks Join.</p>
 <p id="groupNets" hidden><label>If someone can't connect, try another network: <select id="groupNet"></select></label></p></div>
 <h2 id="lobbyTitle"></h2><ul id="lobbyList"></ul>
 <p id="mates" hidden><label>Your teammate: <select id="mate"></select></label></p>
-<p id="lobbyNote" role="status"></p><div class="row"><button id="go">Start match</button><button class="plain stop">Leave</button></div></div></section>
+<p id="lobbyNote" role="status"></p><div class="row"><button id="go">Start match</button><button class="plain stop">Leave</button></div></section>
 <section id="busy" hidden><h2 id="busyText"></h2><p>If your firewall asks, allow Ironhold on private networks.</p><button class="plain stop">Cancel</button></section>
 <small>Version __BUILD__. Both PCs need the same one. Log: __LOG__</small></main>
 <script>
@@ -67,8 +64,8 @@ call('stop').then(()=>setInterval(()=>leaving||fetch('/api/state',{headers}).the
 let groupCodes='',lobbyWas='';
 function drawGroup(s){
   if(leaving)return;
-  const idle=['idle','error'].includes(s.phase),lobby=s.phase==='lobby',host=s.role==='host';
-  $('group').hidden=!(lobby||idle&&$('group').dataset.on);$('groupHost').hidden=lobby;$('lobby').hidden=!lobby;
+  const lobby=s.phase==='lobby',host=s.role==='host';
+  $('lobby').hidden=!lobby;
   if(!lobby){groupCodes=lobbyWas='';return;}
   if(lobbyWas===JSON.stringify(s))return;lobbyWas=JSON.stringify(s);
   $('groupCode').hidden=!host;
@@ -86,7 +83,6 @@ function drawGroup(s){
   $('lobbyNote').textContent=n<s.least?`Waiting for ${s.least-n} more.`:host?(n<s.most?'You can start now or wait for one more.':'Everyone is in.'):'Waiting for the host to start.';
 }
 {const drawPair=draw;draw=s=>{drawPair(s);drawGroup(s);};}
-drawGroup({phase:'idle'});
 $('groupNet').onchange=()=>$('groupShow').textContent=$('groupNet').value;
 $('mate').onchange=()=>call('partner',{id:$('mate').value});$('go').onclick=()=>call('start');
 $('teams').onclick=()=>call('lobby',{game:'teams'});$('ffa').onclick=()=>call('lobby',{game:'ffa'});

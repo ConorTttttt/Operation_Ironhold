@@ -23,6 +23,7 @@
    *   hitActor(id,pellet,aim)   damage an enemy; true if it counted
    *   hit({part,seq,killed,target}) the host player's shot landed
    *   hurt({part,seq,killed,from,by}) the host player was hit, from that spot
+   *   news({shooter,target,part}) one joining player killed another
    *   shot(shot)                a joining player fired; see remote-shots.js
    *   world(core)               extra snapshot fields
    *   ticked(core)              after each tick, before its snapshot is sent
@@ -224,6 +225,7 @@
           // Everyone hears of a kill; a hit concerns only the two players in it.
           for(const to of this.clients)if(!this.many||killed||to===id||to===target)
             this.send('hit-confirmed',{seq:req.seq,shooter:id,part:pellet.part,target,killed},to);
+          if(killed&&id!=='p1'&&target!=='p1')hooks.news?.({shooter:id,target,part:pellet.part});
           if(id==='p1')hooks.hit?.({part:pellet.part,seq:req.seq,killed,target});
         }
       }
