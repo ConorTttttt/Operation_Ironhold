@@ -28,9 +28,12 @@
   const f = n => Number(n).toFixed(5), v3 = a => `vec3(${a.map(f)})`;
   const chunk = THREE.ShaderChunk;
   chunk.lights_physical_pars_fragment = `
-    #if NUM_HEMI_LIGHTS > 1
+    #if NUM_HEMI_LIGHTS == 2
     uniform mediump sampler3D bakedProbes; uniform sampler2D bakedGround;
     float bakedSky = 1.0;                     // how much open sky wet ground has to mirror
+    vec3 bakedAll = vec3( ${f(OPEN)} ), bakedLean = vec3( 0.0 );
+    /* light arriving here from one direction, against that in the open: 1 is open sky. For mirror.js. */
+    vec3 bakedToward( vec3 dir ) { return min( bakedAll * max( 1.0 + dot( bakedLean, vec3( dir.x, max( dir.y, 0.0 ), dir.z ) ), 0.0 ) / ${f(OPEN)}, 1.3 ); }
     /* rgb: light on this spot; a: 1 in the yard, fading to 0 just past its fence */
     vec4 bakedLight( vec3 viewPos, vec3 viewFace, vec3 viewNormal ) {
       vec3 at = ( viewPos - viewMatrix[ 3 ].xyz ) * mat3( viewMatrix ) - ${v3(FROM)};
@@ -41,12 +44,14 @@
       if ( at.y < 0.03 && face.y > 0.9 ) {
         vec3 g = texture2D( bakedGround, at.xz / ${v3(SIZE)}.xz ).rgb; g *= g * ${f(TOP)};
         bakedSky = mix( 1.0, smoothstep( 0.52, 0.95, dot( g, vec3( 0.2126, 0.7152, 0.0722 ) ) / ${f(OPEN)} ) * 0.85 + 0.15, inside );
+        bakedAll = mix( bakedAll, g, inside );
         return vec4( g, inside );
       }
       vec3 q = ( ( at + face * ${f(STEP*.6)} ) / ${f(STEP)} + 0.5 ) / ${v3(CELLS)};
       q.z = clamp( q.z, ${f(.5/Z)}, ${f(1-.5/Z)} ) * 0.5;
       vec4 a = texture( bakedProbes, q ), b = texture( bakedProbes, q + vec3( 0.0, 0.0, 0.5 ) ) * 4.0 - 2.0;
       vec3 n = viewNormal * mat3( viewMatrix );
+      bakedAll = mix( bakedAll, a.rgb * a.rgb * ${f(TOP)}, inside ); bakedLean = inside * vec3( b.a, dot( b.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ), a.a * 4.0 - 2.0 );
       return vec4( max( a.rgb * a.rgb * ${f(TOP)} * ( 1.0 + b.rgb * n.y + b.a * n.x + ( a.a * 4.0 - 2.0 ) * n.z ), 0.0 ), inside );
     }
     #endif\n` + chunk.lights_physical_pars_fragment;
@@ -55,18 +60,18 @@
     chunk.lights_fragment_begin = chunk.lights_fragment_begin.replace(from, to);
   };
   swap('IncidentLight directLight;', `IncidentLight directLight;
-    #if NUM_HEMI_LIGHTS > 1
+    #if NUM_HEMI_LIGHTS == 2
       vec4 baked = bakedLight( geometry.position, geometryNormal, geometry.normal );
       totalEmissiveRadiance *= bakedSky;
     #endif`);
   /* light 0 is the sun; the others are the fill that the baked light stands in for */
   const sunlit = 'getDirectionalDirectLightIrradiance( directionalLight, geometry, directLight );';
   swap(sunlit, sunlit+`
-    #if NUM_HEMI_LIGHTS > 1 && UNROLLED_LOOP_INDEX > 0
+    #if NUM_HEMI_LIGHTS == 2 && UNROLLED_LOOP_INDEX > 0
       directLight.color *= 1.0 - baked.a;
     #endif`);
   chunk.lights_fragment_end = `
-    #if NUM_HEMI_LIGHTS > 1 && defined( RE_IndirectDiffuse )
+    #if NUM_HEMI_LIGHTS == 2 && defined( RE_IndirectDiffuse )
       irradiance = mix( irradiance, baked.rgb * PI, baked.a );
     #endif\n` + chunk.lights_fragment_end;
 
