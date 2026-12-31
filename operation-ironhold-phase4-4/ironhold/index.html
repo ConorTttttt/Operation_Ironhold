@@ -411,8 +411,11 @@
   .visual-heading button:hover{color:#ffcb77;}
   #pause .set-panel{margin-top:12px;}
   /* the start column is already full height, so this sits in the free corner */
-  #startScreen .set-panel{position:absolute;right:30px;bottom:52px;width:330px;z-index:2;}
-  @media(max-width:899px){#startScreen .set-panel{display:none;}}  /* still in the pause menu */
+  .gfx-panel details{margin-top:9px;} .gfx-panel summary{font-size:9px;letter-spacing:.1em;color:#a1b4c3;cursor:pointer;}
+  .gfx-panel summary:hover,.gfx-panel summary:focus-visible{color:#ffcb77;}
+  @media(max-height:900px){#startScreen .col:has(.gfx-panel details[open]) :is(.keys,.hint){display:none;}}   /* makes room for the list */
+  #startScreen .set-panel:not(.gfx-panel){position:absolute;right:30px;bottom:52px;width:330px;z-index:2;}
+  @media(max-width:899px){#startScreen .set-panel:not(.gfx-panel){display:none;}}  /* still in the pause menu */
   @media(max-height:680px){#startScreen .visual-panel{padding:6px 10px;margin-top:7px;}
     #startScreen .visual-buttons{margin-top:4px;} #startScreen .visual-note{display:none;}}
   #pause{position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;
@@ -517,14 +520,23 @@
 
 <div id="pause"><div class="t">PAUSED</div><div class="s" id="resumeHint" tabindex="-1">CLICK OUTSIDE SETTINGS TO RESUME</div>
   <a class="btn" href="/" data-menu hidden>MAIN MENU</a>
-  <div class="visual-panel" data-visual-panel>
-    <div class="visual-heading">GRAPHICS / HYBRID V1 <span data-visual-current>HYBRID</span></div>
-    <div class="visual-buttons" role="group" aria-label="Graphics preset">
-      <button type="button" data-visual="competitive" aria-pressed="false">COMPETITIVE</button>
-      <button type="button" data-visual="hybrid" aria-pressed="true">HYBRID</button>
-      <button type="button" data-visual="cinematic" aria-pressed="false">CINEMATIC</button>
+  <div class="visual-panel set-panel gfx-panel" data-visual-panel>
+    <div class="visual-heading">GRAPHICS <span data-graphics-current>MEDIUM</span></div>
+    <div class="visual-buttons" role="group" aria-label="Graphics quality">
+      <button type="button" data-graphics="low" aria-pressed="false">LOW</button>
+      <button type="button" data-graphics="medium" aria-pressed="true">MEDIUM</button>
+      <button type="button" data-graphics="high" aria-pressed="false">HIGH</button>
+      <button type="button" data-graphics="ultra" aria-pressed="false">ULTRA</button>
     </div>
-    <div class="visual-note">Same geometry, visibility distance and hitboxes in every preset.</div>
+    <details><summary>CHOOSE EACH ONE</summary>
+      <label>MOST SHARPNESS <input type="range" data-gfx="sharp"><output></output></label>
+      <label>SMOOTH EDGES <input type="range" data-gfx="edges"><output></output></label>
+      <label>SHADOWS <input type="range" data-gfx="shadows"><output></output></label>
+      <label>CORNER SHADING <input type="range" data-gfx="shading"><output></output></label>
+      <label>SURFACE DETAIL <input type="range" data-gfx="pictures"><output></output></label>
+      <label>BUMPS AND DUST <input type="range" data-gfx="extras"><output></output></label>
+    </details>
+    <div class="visual-note" data-graphics-note>Only changes your own screen. High and Ultra are for PCs with a separate graphics card.</div>
   </div>
   <div class="visual-panel set-panel" data-visual-panel>
     <div class="visual-heading">SETTINGS <button type="button" data-set-reset>RESET</button></div>
@@ -560,14 +572,23 @@
     </div>
     <div class="cta" tabindex="-1">PRESS TO START</div>
     <div class="hint">ELIMINATE ALL 10 HOSTILES BEFORE THE CLOCK RUNS OUT</div>
-    <div class="visual-panel" data-visual-panel>
-      <div class="visual-heading">GRAPHICS / HYBRID V1 <span data-visual-current>HYBRID</span></div>
-      <div class="visual-buttons" role="group" aria-label="Graphics preset">
-        <button type="button" data-visual="competitive" aria-pressed="false">COMPETITIVE</button>
-        <button type="button" data-visual="hybrid" aria-pressed="true">HYBRID</button>
-        <button type="button" data-visual="cinematic" aria-pressed="false">CINEMATIC</button>
+    <div class="visual-panel set-panel gfx-panel" data-visual-panel>
+      <div class="visual-heading">GRAPHICS <span data-graphics-current>MEDIUM</span></div>
+      <div class="visual-buttons" role="group" aria-label="Graphics quality">
+        <button type="button" data-graphics="low" aria-pressed="false">LOW</button>
+        <button type="button" data-graphics="medium" aria-pressed="true">MEDIUM</button>
+        <button type="button" data-graphics="high" aria-pressed="false">HIGH</button>
+        <button type="button" data-graphics="ultra" aria-pressed="false">ULTRA</button>
       </div>
-      <div class="visual-note">Competitive keeps target contrast high; cinematic adds polish. Gameplay is identical.</div>
+      <details><summary>CHOOSE EACH ONE</summary>
+        <label>MOST SHARPNESS <input type="range" data-gfx="sharp"><output></output></label>
+        <label>SMOOTH EDGES <input type="range" data-gfx="edges"><output></output></label>
+        <label>SHADOWS <input type="range" data-gfx="shadows"><output></output></label>
+        <label>CORNER SHADING <input type="range" data-gfx="shading"><output></output></label>
+        <label>SURFACE DETAIL <input type="range" data-gfx="pictures"><output></output></label>
+        <label>BUMPS AND DUST <input type="range" data-gfx="extras"><output></output></label>
+      </details>
+      <div class="visual-note" data-graphics-note>Only changes your own screen. High and Ultra are for PCs with a separate graphics card.</div>
     </div>
   </div>
   <div class="visual-panel set-panel" data-visual-panel>
@@ -1261,6 +1282,44 @@ function hearFootfalls(dt){
 /* =========================================================================
    2. RENDERER / SCENE / POST FX
    ========================================================================= */
+/* Graphics choices. Personal to this player: never sent to the other one. What blocks a
+   player or a bullet, how far you see, fog, smoke, colours and screen darkening are the
+   same whatever is chosen. Medium is the look everything was made for.
+     pictures  0 half size, 1 full size, 2 also fine grain on yard surfaces near you
+     shadows   0, 1, 2: the sun's shadow map is 1024, 2048 or 4096 points
+     shading   0, 1, 2: darker corners and undersides; off, half resolution, full
+     edges     0, 1, 2: each dot's outline is sampled 2, 4 or 8 times
+     sharp     how big the drawing may be against the window, at most: see SHARPNESS
+     extras    surface bumps, dust in the air and shafts of sun */
+const GRAPHICS = Object.freeze({
+  low    : {pictures:0, shadows:0, shading:0, edges:0, sharp:1, extras:0},
+  medium : {pictures:1, shadows:1, shading:0, edges:1, sharp:1, extras:1},
+  high   : {pictures:2, shadows:2, shading:1, edges:1, sharp:1, extras:1},
+  ultra  : {pictures:2, shadows:2, shading:2, edges:2, sharp:3, extras:1}
+});
+const GRAPHICS_MOST = {pictures:2, shadows:2, shading:2, edges:2, sharp:3, extras:1};
+const GRAPHICS_KEY = 'ironhold.graphics.v2', GRAPHICS_TRIAL = 'ironhold.graphics.trial';
+const heavyGraphics = g => Object.keys(g).some(k => g[k] > GRAPHICS.medium[k]);
+/** What was saved, or Medium. The old Competitive choice becomes Low; the old Cinematic one only changed colours. */
+function readGraphics(store){
+  const out = {...GRAPHICS.medium};
+  try {
+    const saved = JSON.parse(store.getItem(GRAPHICS_KEY));
+    if (!saved && store.getItem('ironhold.visual.v1')==='competitive') return {...GRAPHICS.low};
+    for (const k in out) if (Number.isInteger(saved?.[k]) && saved[k]>=0 && saved[k]<=GRAPHICS_MOST[k]) out[k] = saved[k];
+    /* still marked as being tried: the PC or the browser went down soon after it was turned on */
+    if (heavyGraphics(out) && store.getItem(GRAPHICS_TRIAL)){
+      store.removeItem(GRAPHICS_TRIAL); store.setItem(GRAPHICS_KEY, JSON.stringify(GRAPHICS.medium));
+      return {...GRAPHICS.medium, fellBack:true};
+    }
+  } catch(_){}
+  return out;
+}
+let graphicsFellBack = false;
+const graphics = readGraphics(localStorageOrNone());
+if (graphics.fellBack){ graphicsFellBack = true; delete graphics.fellBack; }
+function localStorageOrNone(){ try { return localStorage; } catch(_){ return {getItem:()=>null, setItem(){}, removeItem(){}}; } }
+
 const canvas   = document.getElementById('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias:false, powerPreference:'high-performance', stencil:false });
 /* Seven of the ten direct lights are muzzle flashes, dark nearly all the time, yet
@@ -1290,12 +1349,13 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const isGL2 = renderer.capabilities.isWebGL2;
 /* Every render into the 4x target ends by averaging its samples down. Only the
    last one per frame is looked at, and nothing reads the averaged depth. */
-let skipResolve = false, blitFB = null;
+let skipResolve = false, wantDepth = false, blitFB = null;     // wantDepth: the corner shading does read it
 if (isGL2){
   const gl = renderer.getContext();
   blitFB = gl.blitFramebuffer.bind(gl);
   gl.blitFramebuffer = (x0,y0,x1,y1,X0,Y0,X1,Y1,mask,filter) => {
-    if (!skipResolve) blitFB(x0,y0,x1,y1,X0,Y0,X1,Y1, mask & ~gl.DEPTH_BUFFER_BIT, filter);
+    mask = (skipResolve ? 0 : mask & ~gl.DEPTH_BUFFER_BIT) | (wantDepth ? gl.DEPTH_BUFFER_BIT : 0);
+    if (mask) blitFB(x0,y0,x1,y1,X0,Y0,X1,Y1, mask, filter);
   };
 }
 
@@ -1343,14 +1403,30 @@ const PACKED = (() => {
       });
     } catch(_){ return null; }
   };
-  /** Makes a texture show a packed picture instead of what it had. */
-  const put = (t, {width, height, mipmaps, format}) => {
+  /** Makes a texture show a packed picture instead of what it had, without its largest size on Low. */
+  const all = new Map();
+  const put = (t, picture) => {
+    all.set(t, picture);
+    const skip = graphics.pictures===0 && picture.width*picture.height >= 5e5 ? 1 : 0;
+    const {format} = picture, mipmaps = picture.mipmaps.slice(skip), {width, height} = mipmaps[0];
     t.isCompressedTexture = true; t.image = {width, height}; t.mipmaps = mipmaps;
     t.format = THREE.RGBA_BPTC_Format; t.internalFormat = format==='bc5' ? 'IRONHOLD_BC5' : null;
     t.flipY = t.generateMipmaps = false; t.needsUpdate = true;
     return t;
   };
-  return {load, put};
+  /** Changes every picture to the size now chosen, a few at a time as in sendTextures(). */
+  let round = 0;
+  const resize = async () => {
+    const mine = ++round; let sent = 0;
+    for (const [t, picture] of all){
+      if (picture.width*picture.height < 5e5) continue;          // the same at every choice
+      t.dispose(); put(t, picture);
+      renderer.initTexture(t);
+      sent += t.image.width*t.image.height;
+      if (sent >= 1e6){ sent = 0; gl.flush(); await new Promise(requestAnimationFrame); if (mine!==round) return; }
+    }
+  };
+  return {load, put, resize};
 })();
 /* BC5 holds a direction's x and y. No real one points straight back, so that means z is missing. */
 THREE.ShaderChunk.normal_fragment_maps = THREE.ShaderChunk.normal_fragment_maps.replace(
@@ -1420,23 +1496,32 @@ const VM_LIGHT_BASE = {amb:0.40, key:1.52, fill:0.38, rim:0.42};
 
 /* ---- render targets ---- */
 const rtType = isGL2 ? THREE.HalfFloatType : THREE.UnsignedByteType;
+const MOST_SAMPLES = (()=>{
+  if (!isGL2) return 0;
+  const gl = renderer.getContext(), can = gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES);
+  return can && can.length ? can[0] : 4;
+})();
 function makeRT(w,h,depth){
   const opts = { minFilter:THREE.LinearFilter, magFilter:THREE.LinearFilter,
                  format:THREE.RGBAFormat, type:rtType, depthBuffer:!!depth, stencilBuffer:false };
   if (depth && isGL2 && THREE.WebGLMultisampleRenderTarget){
     const rt = new THREE.WebGLMultisampleRenderTarget(w,h,opts);
-    rt.samples = 4;
+    rt.samples = Math.min(renderScale > 1 ? 4 : 8, 2 << graphics.edges, MOST_SAMPLES);     // several dots per pixel smooth edges too
+    if (graphics.shading) rt.depthTexture = new THREE.DepthTexture(w, h, THREE.UnsignedIntType);
     return rt;
   }
   return new THREE.WebGLRenderTarget(w,h,opts);
 }
-let sceneRT, bloomA, bloomB, RTW, RTH;
+let sceneRT, bloomA, bloomB, shadeA = null, shadeB = null, RTW, RTH;
 /* The canvas and the offscreen targets shrink together and the browser stretches
    the canvas, so the last pass and the browser's own copying get cheaper too.
    The HUD is separate page elements and stays sharp. */
 const fullPixels = innerWidth*innerHeight*DPR*DPR;
-const SCALE_STEPS = [1.0, 0.88, 0.76, 0.64, 0.55];
-if (fullPixels > 4.5e6) SCALE_STEPS.push(0.45);      // a full 4K window
+const SHARPNESS = [0.76, 1, 1.25, 1.5];
+/** The steps up to the chosen sharpness. More than one dot per pixel only where that is under 9 million. */
+const scaleSteps = () => [1.5, 1.25, 1, 0.88, 0.76, 0.64, 0.55, ...(fullPixels > 4.5e6 ? [0.45] : [])]   // the last for a full 4K window
+  .filter(s => s <= SHARPNESS[graphics.sharp] && (s <= 1 || fullPixels*s*s <= 9e6));
+const SCALE_STEPS = scaleSteps();
 /* Start at about 1080p's worth of pixels. A quick card climbs from there within
    seconds; a slow one doesn't stutter through its first fight on the way down. */
 let scaleIdx = SCALE_STEPS.findIndex(s => fullPixels*s*s <= 2.2e6);
@@ -1446,11 +1531,16 @@ function allocTargets(){
   renderer.setPixelRatio(DPR*renderScale);
   RTW = Math.max(2, Math.floor(innerWidth*DPR*renderScale));
   RTH = Math.max(2, Math.floor(innerHeight*DPR*renderScale));
-  if (sceneRT) { sceneRT.dispose(); bloomA.dispose(); bloomB.dispose(); }
+  for (const rt of [sceneRT, bloomA, bloomB, shadeA, shadeB]) if (rt){ if (rt.depthTexture) rt.depthTexture.dispose(); rt.dispose(); }
   sceneRT = makeRT(RTW,RTH,true);
   const bw = Math.max(2, RTW>>2), bh = Math.max(2, RTH>>2);
   bloomA = makeRT(bw,bh,false);
   bloomB = makeRT(bw,bh,false);
+  shadeA = shadeB = null;
+  if (graphics.shading && isGL2){
+    const half = graphics.shading===1 ? 2 : 1;
+    [shadeA, shadeB] = [0,1].map(()=>{ const rt = makeRT(Math.ceil(RTW/half), Math.ceil(RTH/half), false); rt.texture.minFilter = rt.texture.magFilter = THREE.NearestFilter; return rt; });
+  }
   /* the post chain and particle pools are built further down the file, so the
      boot call has nothing to notify yet */
   if (allocTargets.onResize) allocTargets.onResize();
@@ -1524,7 +1614,7 @@ const adaptive = (()=>{
   const N = 48, ring = new Float32Array(N);
   let n = 0, spent = 0, sum = 0, settle = 0, slowFor = 0, okFor = 0, retry = 8, hold = 0, holdNext = 120;
   let drop = null, raising = false;
-  const set = i => { scaleIdx = i; renderScale = SCALE_STEPS[i]; allocTargets(); slowFor = okFor = 0; settle = 4; };
+  const set = i => { scaleIdx = i = Math.min(i, SCALE_STEPS.length-1); renderScale = SCALE_STEPS[i]; allocTargets(); slowFor = okFor = 0; settle = 4; };
   return function(dt, draw=null){
     if (dt > 0.25){ n = spent = sum = 0; return; }     // hidden tab, not a slow frame
     if (settle > 0){ settle--; return; }
@@ -1602,6 +1692,71 @@ const blurMat = postMat(`
     gl_FragColor = vec4(c, 1.0);
   }`, { tDiffuse:{value:null}, dir:{value:new THREE.Vector2()} });
 
+/* Corner shading: how much of the open sky each point misses because of what is close to
+   it, worked out from the depth of the picture. The world is darkened by it before the
+   gun is drawn, so the gun neither gets it nor casts it. Fades out with distance, and never
+   takes more than 60% of the light, so nobody can hide in it. */
+const SHADE_DEPTH = `
+  uniform highp sampler2D tDepth; uniform vec4 lens; varying vec2 vUv;       // lens: half width and height at 1 m, near, far
+  float far1(vec2 uv){ float d = texture2D(tDepth, uv).r; return lens.z*lens.w/(lens.w-d*(lens.w-lens.z)); }`;
+const shadeLens = {value:new THREE.Vector4()}, shadeDepth = {value:null};
+const shadeMat = postMat(SHADE_DEPTH + `
+  uniform vec2 dot1; uniform float step1;
+  /* q counts whole dots of the depth picture: between two of them the depth would be the wrong one's */
+  vec3 at(vec2 q){ vec2 uv = (clamp(floor(q), vec2(0.0), 1.0/dot1-1.0)+0.5)*dot1; float z = far1(uv); return vec3((uv*2.0-1.0)*lens.xy*z, z); }
+  void main(){
+    vec2 q = floor(gl_FragCoord.xy)*step1+0.1; vec3 p = at(q);
+    if (p.z > 45.0){ gl_FragColor = vec4(1.0, min(p.z, 400.0), 0.0, 1.0); return; }
+    vec3 l = p-at(q-vec2(1.0,0.0)), r = at(q+vec2(1.0,0.0))-p, d = p-at(q-vec2(0.0,1.0)), u = at(q+vec2(0.0,1.0))-p;
+    vec2 last = 1.0/dot1-2.0;                              // at the picture's edge only one side has a neighbour
+    bool useL = q.x > 1.0 && (q.x > last.x || abs(l.z) < abs(r.z)), useD = q.y > 1.0 && (q.y > last.y || abs(d.z) < abs(u.z));
+    vec3 n = normalize(cross(useL ? l : r, useD ? d : u));
+    if (dot(n, p) > 0.0) n = -n;                           // points at the eye
+    const float R = 0.9;
+    vec2 reach = min(vec2(R/p.z)/(2.0*lens.xy), vec2(0.12, 0.2))/dot1;
+    float turn = fract(52.9829189*fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))))*6.2832, sum = 0.0;
+    for (int i=0; i<TAPS; i++){
+      float k = (float(i)+0.5)/float(TAPS), a = turn+float(i)*2.39996;
+      vec3 v = at(q+0.4+vec2(cos(a), sin(a))*reach*k)-p;
+      float vv = dot(v,v), f = max(0.0, 1.0-vv/(R*R));
+      sum += f*f*max(0.0, dot(v,n)-0.012-0.004*p.z)/sqrt(vv+0.0004);
+    }
+    float open = clamp(1.0-sum*5.0/float(TAPS), 0.0, 1.0);
+    gl_FragColor = vec4(mix(open, 1.0, smoothstep(22.0, 45.0, p.z)), p.z, 0.0, 1.0);
+  }`, { tDepth:shadeDepth, lens:shadeLens, dot1:{value:new THREE.Vector2()}, step1:{value:1} });
+shadeMat.defines = {TAPS:12};
+const shadeBlurMat = postMat(`
+  uniform sampler2D tShade; uniform vec2 dir; varying vec2 vUv;
+  void main(){
+    vec2 c = texture2D(tShade, vUv).rg; float sum = c.r, w = 1.0;
+    for (int i=-3; i<=3; i++) if (i!=0){
+      vec2 s = texture2D(tShade, vUv+dir*float(i)).rg;
+      float k = max(0.0, 1.0-abs(s.g-c.g)/(0.02+0.03*c.g)); sum += s.r*k; w += k;
+    }
+    gl_FragColor = vec4(sum/w, c.g, 0.0, 1.0);
+  }`, { tShade:{value:null}, dir:{value:new THREE.Vector2()} });
+/* a half-size picture is spread over the full one without leaking across outlines */
+const shadeUseMat = postMat(SHADE_DEPTH + `
+  uniform sampler2D tShade; uniform vec2 size;
+  void main(){
+    float z = far1(vUv), sum = 0.0, w = 0.0; vec2 q = vUv*size-0.5, b = floor(q), f = q-b;
+    for (int i=0; i<4; i++){
+      vec2 o = vec2(i==1||i==3 ? 1.0 : 0.0, i>1 ? 1.0 : 0.0), s = texture2D(tShade, (b+o+0.5)/size).rg, m = mix(1.0-f, f, o);
+      float k = (m.x*m.y+0.001)/(0.01+abs(s.g-min(z,400.0))/max(z,0.1)); sum += s.r*k; w += k;
+    }
+    gl_FragColor = vec4(vec3(mix(0.4, 1.0, sum/w)), 1.0);
+  }`, { tDepth:shadeDepth, lens:shadeLens, tShade:{value:null}, size:{value:new THREE.Vector2()} });
+shadeUseMat.blending = THREE.MultiplyBlending;
+function shadeCorners(){
+  const w = shadeA.width, h = shadeA.height, tall = Math.tan(camera.fov*PI/360), blur = shadeBlurMat.uniforms;
+  shadeLens.value.set(tall*camera.aspect, tall, camera.near, camera.far); shadeDepth.value = sceneRT.depthTexture;
+  shadeMat.uniforms.dot1.value.set(1/RTW, 1/RTH); shadeMat.uniforms.step1.value = graphics.shading===1 ? 2 : 1;
+  blit(shadeMat, shadeA);
+  blur.tShade.value = shadeA.texture; blur.dir.value.set(1/w, 0); blit(shadeBlurMat, shadeB);
+  blur.tShade.value = shadeB.texture; blur.dir.value.set(0, 1/h); blit(shadeBlurMat, shadeA);
+  shadeUseMat.uniforms.tShade.value = shadeA.texture; shadeUseMat.uniforms.size.value.set(w, h);
+}
+
 const compMat = postMat(`
   uniform sampler2D tScene, tBloom;
   uniform vec2  res;
@@ -1672,9 +1827,9 @@ const compMat = postMat(`
     gl_FragColor = vec4(pow(max(col,0.0), vec3(0.4545)), 1.0);
   }`, {
     tScene:{value:null}, tBloom:{value:null}, res:{value:new THREE.Vector2()},
-    time:{value:0}, bloom:{value:0.60}, vig:{value:1.0}, dmg:{value:0}, low:{value:0},
+    time:{value:0}, bloom:{value:0.49}, vig:{value:0.43}, dmg:{value:0}, low:{value:0},
     ab:{value:0.5}, flash:{value:0}, scope:{value:0},
-    grade:{value:1}, exposure:{value:1.14}, contrast:{value:1.07}, grainAmount:{value:0.030}
+    grade:{value:0.9}, exposure:{value:1.16}, contrast:{value:1.055}, grainAmount:{value:0.009}
   });
 
 /* =========================================================================
@@ -1938,14 +2093,33 @@ function makeFlashTex(){
   const t=new THREE.CanvasTexture(c); t.encoding=THREE.sRGBEncoding; return t;
 }
 
+/* Yard pictures that also come as <name>_fine.jpg (with its .bcn, from pack-textures.py), made
+   for High and Ultra. They are fetched only while SURFACE DETAIL is on FINE, and may be any size. */
+const FINE_PICTURES = new Set([]);
+const finePictures = [];             // look again at which file each should show
 /* The painted textures above are what you see if the pictures can't be loaded,
    for instance when this file is opened on its own. */
 function loadPicture(tex, name){
-  const path = 'assets/textures/'+name+'.jpg';
-  modelLoads.push(Promise.resolve(PACKED && PACKED.load(path)).then(packed => packed ? PACKED.put(tex, packed[0]) :
-    new Promise((ok, no) => new THREE.ImageLoader().load(path, ok, undefined, no))
-      .then(img => { tex.image = img; tex.needsUpdate = true; }))
-    .catch(() => console.warn('Picture not used: '+name)));
+  /** Loads one file into the texture; false if it can't be. */
+  const from = async file => {
+    const path = 'assets/textures/'+file+'.jpg', packed = PACKED && await PACKED.load(path);
+    const img = packed ? null : await new Promise((ok, no) => new THREE.ImageLoader().load(path, ok, undefined, no)).catch(() => null);
+    if (!packed && !img) return false;
+    tex.dispose();
+    if (packed) PACKED.put(tex, packed[0]); else { tex.image = img; tex.needsUpdate = true; }
+    return true;
+  };
+  let shown = '', turn = Promise.resolve();
+  const pick = async () => {
+    const want = graphics.pictures===2 && FINE_PICTURES.has(name) ? name+'_fine' : name;
+    if (want===shown) return;
+    if (await from(want)) shown = want;
+    else if (want!==name && !shown && await from(name)) shown = name;
+    else if (!shown) console.warn('Picture not used: '+name);
+  };
+  const run = () => turn = turn.then(pick);
+  if (FINE_PICTURES.has(name)) finePictures.push(run);
+  modelLoads.push(run());
   return tex;
 }
 /* a single flat colour until its picture arrives */
@@ -2316,13 +2490,50 @@ MAT.fence.onBeforeCompile = sh => {
 for (const k in MAT) MAT[k].name = MAT[k].name || k;      // copies keep it; sounds go by it
 
 /* Surface relief for the lighting only: collision, raycasts and physics don't
-   see it. The visual presets switch these on and off together. */
+   see it. The graphics choices switch these on and off together. */
 const relief = [];                   // [material, normal map]
 for (const name of ['floor','concrete','wall','crate','barrel'])
   relief.push([MAT[name], loadPicture(plainTex('#8080ff',false), name+'_n')]);
 /* Viewed at a slant, up to 16 samples go into each dot. Colour is worth that; these aren't. */
 for (const t of [TEX.yard, ...relief.map(r => r[1])]) t.anisotropy = 1;
 relief[0][1].repeat.set(9,9);
+
+/* Fine grain: up close, one dot of a yard picture covers several on the screen. This lays a
+   small pattern of grit and scratches over it, with far finer dots. From further away it
+   averages out to nothing. Number: how often it repeats across one copy of the picture. */
+const grained = [];
+const GRAIN = (()=>{
+  const S=512, [c,x]=cvs(S), img=x.createImageData(S,S), v=new Float32Array(S*S);
+  let seed=7; const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;       // its own dice: the yard's must fall the same for everyone
+  for (const [cells, much] of [[512,.30],[256,.34],[128,.26],[48,.2]]){
+    const g=Array.from({length:cells*cells},()=>rnd()-.5), at=(i,j)=>g[(j%cells)*cells+i%cells];
+    for (let j=0;j<S;j++) for (let i=0;i<S;i++){
+      const u=i*cells/S, w=j*cells/S, a=u|0, b=w|0, s=u-a, t=w-b;
+      v[j*S+i]+=much*((at(a,b)*(1-s)+at(a+1,b)*s)*(1-t)+(at(a,b+1)*(1-s)+at(a+1,b+1)*s)*t);
+    }
+  }
+  for (let k=0;k<900;k++){                                                   // pits and short scratches
+    let i=rnd()*S, j=rnd()*S; const a=rnd()*6.3, n=k%6?2:8+rnd()*26, d=k%6?-.28:(rnd()-.6)*.24;
+    for (let q=0;q<n;q++){ v[((j+S|0)%S)*S+(i+S|0)%S]+=d; i=(i+Math.cos(a)+S)%S; j=(j+Math.sin(a)+S)%S; }
+  }
+  let mean=0; for (const n of v) mean+=n/v.length;
+  for (let k=0;k<v.length;k++){ img.data.fill(clamp((v[k]-mean)*255+128,0,255),k*4,k*4+3); img.data[k*4+3]=255; }
+  x.putImageData(img,0,0);
+  const t=finishTex(c,null,false); t.anisotropy=Math.min(4,MAXANISO); return t;
+})();
+function addGrain(m, times){
+  const was=m.onBeforeCompile;
+  m.onBeforeCompile=(sh,r)=>{
+    was.call(m,sh,r); sh.uniforms.tGrain={value:GRAIN};
+    sh.fragmentShader='uniform sampler2D tGrain;\n'+sh.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+      #ifdef FINE_GRAIN
+        diffuseColor.rgb *= 0.4 + 1.2*texture2D(tGrain, vUv*vec2(${times.map(n=>n.toFixed(2)).join()})).r;
+      #endif`);
+  };
+  m.customProgramCacheKey=()=>'grain'+times;
+  m.grainTimes=times; grained.push(m);
+}
+for (const [m, n] of [['floor',3.1],['wall',7.3],['concrete',5.3],['crate',3.1],['barrel',3.1]]) addGrain(MAT[m],[n,n]);
 
 /* How many metres of wall one copy of a picture covers. Boxes take their texture
    scale from their real size, so bricks are the same size on every wall. */
@@ -2356,6 +2567,7 @@ function instancedByColor(geo, baseMat, entries){
     const mat = baseMat.clone();
     const bumps = relief.find(r => r[0]===baseMat);
     if (bumps) relief.push([mat, bumps[1]]);
+    if (baseMat.grainTimes) addGrain(mat, baseMat.grainTimes);
     mat.color = sRGB(color);
     const im = new THREE.InstancedMesh(geo, mat, list.length);
     im.castShadow = im.receiveShadow = true;
@@ -2976,6 +3188,7 @@ const CONTAINER_COLORS = [0xa85748, 0x707f56, 0x53718c];     // red, green, blue
         return m;
       });
       near.material.map.anisotropy = MAXANISO;
+      addGrain(near.material, [12.3,12.3]);
       relief.push([near.material, near.material.normalMap]);
       const size = near.geometry.boundingBox.getSize(new THREE.Vector3());
       const at = mine.map(e=>{
@@ -3007,7 +3220,7 @@ const CONTAINER_COLORS = [0xa85748, 0x707f56, 0x53718c];     // red, green, blue
         s.near.instanceMatrix.needsUpdate = s.far.instanceMatrix.needsUpdate = true;
       }
     };
-    setVisualProfile(visualMode, false);
+    applyGraphics();
   });
 }
 
@@ -3911,7 +4124,7 @@ const _sfT = new THREE.Vector3(), _sfX = new THREE.Vector3(), _sfM = new THREE.M
   const shaftMat = new THREE.ShaderMaterial({
     transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
     side:THREE.DoubleSide, fog:false,
-    uniforms:{ opacity:{value:1} },
+    uniforms:{ opacity:{value:0.52} },
     vertexShader:`varying vec2 vUv; varying float vD;
       void main(){ vUv=uv; vec4 mv=modelViewMatrix*vec4(position,1.0); vD=-mv.z;
                    gl_Position=projectionMatrix*mv; }`,
@@ -3961,66 +4174,88 @@ function updateSunShafts(){
 }
 
 /* =========================================================================
-   HYBRID V1 — LOCAL GRAPHICS PRESETS (NO GAMEPLAY / NETWORK DEPENDENCY)
-
-   All modes use identical fog density, world geometry, visibility distance,
-   collision and hitboxes. A PvP host never receives these settings over MoQ;
-   every renderer is free to choose its local quality budget. The low preset
-   cannot disable gameplay smoke or world occluders (none are altered here).
+   GRAPHICS CHOICES — see GRAPHICS at the top of the renderer
    ========================================================================= */
-const VISUAL_PROFILES = Object.freeze({
-  competitive:{label:'COMPETITIVE', bloom:0.26, vignette:0.24, chroma:0.04,
-    grade:0.72, exposure:1.15, contrast:1.025, grain:0.0,
-    shafts:0, dust:false, relief:false, shadowSize:1024},
-  hybrid:{label:'HYBRID', bloom:0.49, vignette:0.43, chroma:0.11,
-    grade:0.9, exposure:1.16, contrast:1.055, grain:0.009,
-    shafts:0.52, dust:true, relief:true, shadowSize:2048},
-  cinematic:{label:'CINEMATIC', bloom:0.66, vignette:0.62, chroma:0.18,
-    grade:1.0, exposure:1.14, contrast:1.07, grain:0.016,
-    shafts:0.92, dust:true, relief:true, shadowSize:2048}
-});
-let visualMode='hybrid';
 let shadowPart=[1,1];               // how much of a full shadow map the yard needs; see fitShadowMap
-function setVisualProfile(mode, persist=true){
-  if (!Object.prototype.hasOwnProperty.call(VISUAL_PROFILES,mode)) mode='hybrid';
-  visualMode=mode;
-  const p=VISUAL_PROFILES[mode];
-  const u=compMat.uniforms;
-  u.bloom.value=p.bloom; u.vig.value=p.vignette; u.ab.value=p.chroma;
-  u.grade.value=p.grade; u.exposure.value=p.exposure;
-  u.contrast.value=p.contrast; u.grainAmount.value=p.grain;
-  dustField.points.visible=p.dust;
-  sunShafts.forEach(m=>{m.visible=p.shafts>0;});
-  if (sunShafts.length) sunShafts[0].material.uniforms.opacity.value=p.shafts;
+/** Puts the current choices into effect. Costs nothing where nothing changed. */
+function applyGraphics(){
+  dustField.points.visible=!!graphics.extras;
+  sunShafts.forEach(m=>{m.visible=!!graphics.extras;});
   for (const [m, map] of relief){
-    const next=p.relief?map:null;
+    const next=graphics.extras?map:null;
     if (m.normalMap!==next){m.normalMap=next; m.needsUpdate=true;}
   }
-  const [sw,sh]=shadowPart.map(f=>f*p.shadowSize);
+  for (const m of grained){
+    const on=graphics.pictures===2;
+    if (on!==('FINE_GRAIN' in m.defines)){ if(on)m.defines.FINE_GRAIN=''; else delete m.defines.FINE_GRAIN; m.needsUpdate=true; }
+  }
+  const [sw,sh]=shadowPart.map(f=>f*(1024<<graphics.shadows));
   if (sun.shadow.mapSize.x!==sw || sun.shadow.mapSize.y!==sh){
     sun.shadow.mapSize.set(sw,sh);
+    /* finer points need less of a gap to keep a surface from shading itself */
+    sun.shadow.bias=graphics.shadows===2?-.0003:-.0008; sun.shadow.normalBias=graphics.shadows===2?.016:.026;
     if (sun.shadow.map){sun.shadow.map.dispose(); sun.shadow.map=null;}
     renderer.shadowMap.needsUpdate=true;
   }
-  document.querySelectorAll('[data-visual]').forEach(b=>{
-    b.setAttribute('aria-pressed',String(b.dataset.visual===mode));
-  });
-  document.querySelectorAll('[data-visual-current]').forEach(el=>{el.textContent=p.label;});
-  if (persist){try{localStorage.setItem('ironhold.visual.v1',mode);}catch(_){} }
+}
+const GRAPHICS_SHOW={
+  pictures:['HALF','FULL','FINE'], shadows:['SOFT','MEDIUM','CRISP'], shading:['OFF','ON','FINE'],
+  edges:['2×','4×','8×'], sharp:['75%','100%','125%','150%'], extras:['OFF','ON']
+};
+function showGraphics(){
+  const name=Object.keys(GRAPHICS).find(n=>Object.keys(graphics).every(k=>graphics[k]===GRAPHICS[n][k]))||'custom';
+  document.querySelectorAll('[data-graphics]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.graphics===name)));
+  document.querySelectorAll('[data-graphics-current]').forEach(el=>{el.textContent=name.toUpperCase();});
+  document.querySelectorAll('[data-gfx]').forEach(el=>{const v=graphics[el.dataset.gfx];el.value=v;el.nextElementSibling.textContent=GRAPHICS_SHOW[el.dataset.gfx][v];});
+  if (graphicsFellBack) document.querySelectorAll('[data-graphics-note]').forEach(el=>{el.textContent='Back on Medium, because the game stopped soon after a higher setting was turned on.';});
+  return name;
+}
+/** A heavy choice is marked as on trial until it has run for a while, so a PC it stops isn't given it again. */
+let trialTimer=0;
+function tryGraphics(){
+  clearTimeout(trialTimer);
+  const store=localStorageOrNone(), done=()=>{try{store.removeItem(GRAPHICS_TRIAL);}catch(_){} };
+  if (!heavyGraphics(graphics)){done();return;}
+  try{store.setItem(GRAPHICS_TRIAL,'1');}catch(_){}
+  trialTimer=setTimeout(done,30000);
+}
+addEventListener('pagehide',()=>{ if(trialTimer)try{localStorage.removeItem(GRAPHICS_TRIAL);}catch(_){} });
+function setGraphics(next){
+  const was={...graphics}; Object.assign(graphics,next); graphicsFellBack=false;
+  try{localStorage.setItem(GRAPHICS_KEY,JSON.stringify(graphics));}catch(_){}
+  tryGraphics(); showGraphics(); applyGraphics();
+  if (PACKED && !was.pictures!==!graphics.pictures) PACKED.resize();
+  if ((was.pictures===2)!==(graphics.pictures===2)) for (const again of finePictures) again();
+  if (was.sharp!==graphics.sharp){
+    SCALE_STEPS.splice(0,Infinity,...scaleSteps());
+    scaleIdx=SCALE_STEPS.findIndex(s=>s<=renderScale); if(scaleIdx<0)scaleIdx=SCALE_STEPS.length-1;
+  }
+  if (renderScale!==SCALE_STEPS[scaleIdx] || was.edges!==graphics.edges || was.shading!==graphics.shading){
+    renderScale=SCALE_STEPS[scaleIdx]; allocTargets();
+  }
 }
 document.querySelectorAll('[data-visual-panel]').forEach(panel=>{
-  panel.addEventListener('click',e=>e.stopPropagation());
+  panel.addEventListener('click',e=>e.stopPropagation());   // main menu click starts; pause click resumes
 });
-document.querySelectorAll('[data-visual]').forEach(b=>{
-  b.addEventListener('click',e=>{
-    e.stopPropagation(); // main menu click starts; pause click resumes
-    setVisualProfile(b.dataset.visual);
-  });
+document.querySelectorAll('[data-graphics]').forEach(b=>{
+  b.addEventListener('click',()=>setGraphics(GRAPHICS[b.dataset.graphics]));
   b.addEventListener('pointerdown',e=>e.stopPropagation());
 });
-let savedVisual='hybrid';
-try{savedVisual=localStorage.getItem('ironhold.visual.v1')||'hybrid';}catch(_){}
-setVisualProfile(savedVisual,false);
+document.querySelectorAll('[data-gfx]').forEach(el=>{
+  Object.assign(el,{min:0,max:GRAPHICS_MOST[el.dataset.gfx],step:1});
+  el.addEventListener('input',()=>setGraphics({[el.dataset.gfx]:Number(el.value)}));
+});
+/* A graphics reset on a heavy choice: carry on with the normal one. */
+canvas.addEventListener('webglcontextlost',()=>{
+  if (!heavyGraphics(graphics)) return;
+  Object.assign(graphics,GRAPHICS.medium); graphicsFellBack=true; clearTimeout(trialTimer);
+  try{localStorage.setItem(GRAPHICS_KEY,JSON.stringify(graphics));localStorage.removeItem(GRAPHICS_TRIAL);}catch(_){}
+  canvas.addEventListener('webglcontextrestored',()=>{
+    showGraphics(); applyGraphics(); SCALE_STEPS.splice(0,Infinity,...scaleSteps());
+    scaleIdx=Math.max(0,SCALE_STEPS.findIndex(s=>s<=Math.min(1,renderScale))); renderScale=SCALE_STEPS[scaleIdx]; allocTargets();
+  },{once:true});
+});
+showGraphics(); applyGraphics(); tryGraphics();
 
 /* =========================================================================
    GAME SETTINGS — mouse and stick sensitivity, field of view and volume.
@@ -6788,7 +7023,7 @@ const controller = (() => {
       if (dir===P.LEFT) from.stepDown(); else from.stepUp();
       from.dispatchEvent(new Event('input', {bubbles:true})); return;
     }
-    const all = [...el.querySelectorAll('button,a[href],input,[tabindex]')].filter(e => e!==from && !e.disabled && e.getClientRects().length);
+    const all = [...el.querySelectorAll('button,a[href],input,summary,[tabindex]')].filter(e => e!==from && !e.disabled && e.getClientRects().length);
     /* DEPLOY sticks to the bottom of the window, but belongs after the last gun */
     const box = e => { const r = e.getBoundingClientRect(), d = getComputedStyle(e).position==='sticky' ? el.scrollHeight : 0;
       return {left:r.left, right:r.right, top:r.top+d, bottom:r.bottom+d}; };
@@ -9005,7 +9240,7 @@ const localMP = (() => {
       `Refreshes missed: ${Math.round(missedShare()*100)}%\n`+
       `Drawing finished after: ${drawTime.ms===null?'not measured':round(drawTime.ms)+' ms (waiting included)'}\n`+
       `Script: ${round(scriptMs.percentile(.5))} ms a frame\n`+
-      `Resolution: ${RTW} x ${RTH} (${Math.round(renderScale*100)}%) ${visualMode.toUpperCase()}\n`+
+      `Resolution: ${RTW} x ${RTH} (${Math.round(renderScale*100)}%) ${showGraphics().toUpperCase()}\n`+
       `Sim step p95: ${round(tickMs.percentile(.95))} ms\n`+
       `Snapshot age: ${isClient&&snap?round(now-snap.arrival)+' ms':'n/a'}\n`+
       `Snapshot interval p95: ${round(snapshotIntervals.percentile(.95))} ms\n`+
@@ -9649,7 +9884,7 @@ function fitShadowMap(still){
   const [l, r, wide] = fit(cam.left, cam.right, all.min.x, all.max.x), [b, t, high] = fit(cam.bottom, cam.top, all.min.y, all.max.y);
   Object.assign(cam, {left:l, right:r, bottom:b, top:t}); cam.updateProjectionMatrix();
   shadowPart = [wide, high];
-  setVisualProfile(visualMode, false);
+  applyGraphics();
 }
 
 /* Only soldiers and dropped things move through the sun, yet the whole yard used to be
@@ -10025,8 +10260,11 @@ function frame(now){
   sortContainers(camera);
   renderer.setRenderTarget(sceneRT);
   renderer.clear(true,true,true);
-  skipResolve = G.started;             /* the gun's pass finishes the picture */
+  skipResolve = G.started || !!shadeA; /* the gun's pass finishes the picture, or the shading does */
+  wantDepth = !!shadeA;
   renderer.render(scene, camera);
+  wantDepth = false;
+  if (shadeA){ shadeCorners(); skipResolve = G.started; blit(shadeUseMat, sceneRT); }
   skipResolve = false;
   if (G.started){                      /* viewmodel stays hidden on the menus */
     renderer.clearDepth();
