@@ -11,7 +11,7 @@
   const DT=1/60, RATE=60;
   const finite=Number.isFinite, clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
   const PI=Math.PI;
-  const cfg=Object.freeze({walk:4.9,sprint:7.9,crouch:2.35,accel:64,airAccel:11,
+  const cfg=Object.freeze({walk:4.9,sprint:7.9,crouch:2.35,aimSpeed:.6,aimBrake:25,accel:64,airAccel:11,
     friction:11.5,gravity:-19.5,jump:6.95,doubleJump:6.05,
     radius:.36,standHeight:1.72,crouchHeight:1.08,maxX:29.2,maxZ:29.2,
     inputTimeout:15,respawnTicks:180,matchTicks:10800});
@@ -72,11 +72,13 @@
     const ceiling=env.ceiling?env.ceiling(p.x,p.z,p.y+cfg.crouchHeight):Infinity;
     p.crouch=wantsCrouch || (p.crouch && ceiling-p.y <=cfg.standHeight+.1);
     p.height=p.crouch?cfg.crouchHeight:cfg.standHeight;
-    p.sprint=!!(c.sprint&&!p.crouch&&c.forward>0);
+    p.sprint=!!(c.sprint&&!p.crouch&&!c.ads&&c.forward>0);
     const f=c.forward,s=c.strafe,sy=Math.sin(p.yaw),cy=Math.cos(p.yaw);
     let wx=-sy*f+cy*s,wz=-cy*f-sy*s;
     const len=Math.hypot(wx,wz);if(len){wx/=len;wz/=len;}
-    const speed=p.crouch?cfg.crouch:(p.sprint?cfg.sprint:cfg.walk);
+    let speed=p.crouch?cfg.crouch:(p.sprint?cfg.sprint:cfg.walk);
+    // Aiming slows every gun. Brake into it, so raising the sights isn't a jolt.
+    if(c.ads)speed=Math.max(speed*cfg.aimSpeed,Math.hypot(p.vx,p.vz)-cfg.aimBrake*dt);
     const accel=p.grounded?cfg.accel:cfg.airAccel;
     if(len){p.vx+=wx*accel*dt;p.vz+=wz*accel*dt;}
     if(p.grounded){const v=Math.hypot(p.vx,p.vz);if(v){
