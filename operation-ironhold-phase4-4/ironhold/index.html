@@ -2304,6 +2304,9 @@ const MAT = {
                                               color:0x71777d })
 };
 linearizeMats(MAT);
+/* Shadows normally come from the far side of a box, which let a bright line of sun
+   through along the bottom of every container's shaded side. */
+MAT.container.shadowSide = THREE.FrontSide;
 /* Only the wire's outline comes from the picture. Its colour can't: a canvas forgets
    the colour of see-through dots, which turned the far fence purple. */
 MAT.fence.onBeforeCompile = sh => {
@@ -2341,7 +2344,7 @@ function addCollider(x,y,z,w,h,d){
 function instancedByColor(geo, baseMat, entries){
   if (baseMat===MAT.barrel){         // the side uses the picture's top half, the lids a quarter
     const uv = geo.attributes.uv;
-    for (let i=0;i<uv.count;i++) uv.setXY(i, i<30?uv.getX(i):uv.getX(i)*0.5, uv.getY(i)*0.5+(i<30?0.5:0));
+    for (let i=0;i<uv.count;i++) uv.setXY(i, i<50?uv.getX(i):uv.getX(i)*0.5, uv.getY(i)*0.5+(i<50?0.5:0));
   }
   const buckets = new Map();
   for (const e of entries){
@@ -3083,7 +3086,7 @@ if (window.IronholdMapSeed) rng = window.IronholdMapSeed.mapRandom(location.sear
 /* ---- barrel stacks ---- */
 {
   const R=0.36,H=0.95;
-  const g = new THREE.CylinderGeometry(R,R,H,14,1);
+  const g = new THREE.CylinderGeometry(R,R,H,24,1);
   const list = [];
   const stacks = [
     [6.5,-12.5],[-6.0,14.0],[8.5,16.5],[-10.5,-20.5],[24.0,-24.5],[2.0,22.0],
@@ -3104,6 +3107,40 @@ if (window.IronholdMapSeed) rng = window.IronholdMapSeed.mapRandom(location.sear
     return { x:p[0], y:p[1]+H/2, z:p[2], rotY:rand(0,7), color:pick(BARREL_TINTS) };
   });
   instancedByColor(g, MAT.barrel, entries);
+}
+
+/* Looks only: sizes and places are as before, and nothing here may use rng(). */
+/** A tyre round the y axis: flat tread with grooves, bulged sides, open middle. */
+function tyreShape(R, half){
+  const pt = (r,y) => new THREE.Vector2(R*r, half*y);
+  const g = new THREE.LatheGeometry([pt(.56,-.62),pt(.60,-.86),pt(.76,-1),pt(.92,-.92),pt(.985,-.72),pt(1,-.42),
+    pt(.955,-.38),pt(.955,-.28),pt(1,-.24),pt(1,.24),pt(.955,.28),pt(.955,.38),pt(1,.42),pt(.985,.72),pt(.92,.92),pt(.76,1),pt(.60,.86),pt(.56,.62),pt(.56,-.62)], 20);
+  g.computeVertexNormals();
+  const n = g.attributes.normal, last = n.count-19;       // the first and last of 19-point rings meet
+  for (let i=0;i<19;i++){
+    const v = new THREE.Vector3().fromBufferAttribute(n,i).add(new THREE.Vector3().fromBufferAttribute(n,last+i)).normalize();
+    n.setXYZ(i,v.x,v.y,v.z); n.setXYZ(last+i,v.x,v.y,v.z);
+  }
+  return g;
+}
+/** Sandbag cloth: a coarse weave and one seam. */
+function clothTex(){
+  const [c,x]=cvs(128); x.fillStyle='#fffaf0'; x.fillRect(0,0,128,128);
+  for (let i=0;i<128;i+=2){ x.fillStyle=`rgba(60,48,30,${.05+.09*((i*7)%5)/5})`; x.fillRect(i,0,1,128); x.fillRect(0,i,128,1); }
+  x.fillStyle='rgba(50,40,26,.55)'; x.fillRect(0,60,128,2);
+  return finishTex(c,null,true);
+}
+/** One side of a taped cardboard box. */
+function cardTex(){
+  const [c,x]=cvs(256); x.fillStyle='#e9ddc8'; x.fillRect(0,0,256,256);
+  for (let i=0;i<256;i+=4){ x.fillStyle='rgba(120,90,50,.07)'; x.fillRect(i,0,2,256); }
+  x.fillStyle='rgba(70,48,24,.75)'; x.fillRect(0,126,256,2);                 // where the flaps meet
+  x.fillStyle='rgba(214,190,140,.95)'; x.fillRect(0,110,256,34); x.fillStyle='rgba(255,250,225,.35)'; x.fillRect(0,112,256,5);
+  x.fillStyle='rgba(50,36,22,.75)'; x.font='bold 22px Arial'; x.fillText('IRONHOLD',24,190); x.font='13px Arial'; x.fillText('SECTOR 7   QTY 24',24,210);
+  x.fillRect(200,176,30,3); x.fillRect(206,186,3,34); x.fillRect(221,186,3,34);
+  const e=x.createLinearGradient(0,0,0,256); e.addColorStop(0,'rgba(60,40,20,.35)'); e.addColorStop(.06,'rgba(60,40,20,0)'); e.addColorStop(.85,'rgba(60,40,20,0)'); e.addColorStop(1,'rgba(50,35,20,.55)');
+  x.fillStyle=e; x.fillRect(0,0,256,256); x.strokeStyle='rgba(60,40,20,.5)'; x.lineWidth=4; x.strokeRect(0,0,256,256);
+  return finishTex(c,null,true);
 }
 
 /* ---- burnt-out flatbed in the open centre ----
@@ -3128,6 +3165,8 @@ if (window.IronholdMapSeed) rng = window.IronholdMapSeed.mapRandom(location.sear
     return m;
   };
 
+  /* From here to the wheels, these boxes stand in for the truck in yard-props.glb. They are
+     what you see if it can't be loaded, and what bullets hit either way. */
   /* ladder frame + axles */
   add(4.9,0.16,0.20,  0,0.46, 0.72, FRAME, 0, 0.03);
   add(4.9,0.16,0.20,  0,0.46,-0.72, FRAME, 0, 0.03);
@@ -3158,17 +3197,19 @@ if (window.IronholdMapSeed) rng = window.IronholdMapSeed.mapRandom(location.sear
   add(1.30,0.16,0.12,  2.95,0.52, 0.80, FRAME, 0, 0, false);
   add(1.30,0.16,0.12,  2.95,0.52,-0.80, FRAME, 0, 0, false);
 
-  /* wheels: three mounted, one burnt to the rim, one loose in the dirt */
-  const wheel = new THREE.CylinderGeometry(0.44,0.44,0.32,16); wheel.rotateZ(PI/2);
-  const rim   = new THREE.CylinderGeometry(0.25,0.25,0.34,14); rim.rotateZ(PI/2);
-  [[1.45,0.44,0.98],[1.45,0.44,-0.98],[-1.45,0.44,-0.98]].forEach(p=>{
+  /* wheels: two mounted, one burnt to the rim, one loose in the dirt; the last corner sits on the sandbags */
+  const wheel = tyreShape(0.44,0.16); wheel.rotateX(PI/2);
+  const rim   = new THREE.CylinderGeometry(0.25,0.25,0.30,20); rim.rotateX(PI/2);
+  [[2.5,0.44,-0.98],[-1.45,0.44,-0.98]].forEach(p=>{
     const m=new THREE.Mesh(wheel,MAT.rubber); m.position.set(p[0],p[1],p[2]);
     m.castShadow=true; G.add(m); worldSolid.push(m);
+    const h=new THREE.Mesh(rim,MAT.metal); h.position.copy(m.position); h.castShadow=true; G.add(h);
   });
   const burnt=new THREE.Mesh(rim,MAT.metal); burnt.position.set(-1.45,0.26,0.98);
   burnt.castShadow=true; G.add(burnt); worldSolid.push(burnt);
+  for (const o of G.children) o.userData.standIn = 'truck';
   const loose=new THREE.Mesh(wheel,MAT.rubber);
-  loose.position.set(-2.9,0.16,1.9); loose.rotation.z=PI/2; loose.castShadow=true;
+  loose.position.set(-2.9,0.16,1.9); loose.rotation.x=PI/2; loose.castShadow=true;
   G.add(loose); worldSolid.push(loose);
 
   /* scorch ring under the cab, then scattered panel debris */
@@ -3205,20 +3246,22 @@ if (window.IronholdMapSeed) rng = window.IronholdMapSeed.mapRandom(location.sear
   {
     G.updateMatrixWorld(true);
     const solid = new Set(worldSolid), walk = new Set(groundMesh);
-    const buckets = new Map(), keepSolid = new Map(), keepWalk = new Map();
+    const buckets = {truck:new Map(), rest:new Map()}, keepSolid = new Map(), keepWalk = new Map();
     G.traverse(o=>{
       if (!o.isMesh) return;
+      const into = buckets[o.userData.standIn || 'rest'];
       const g = o.geometry.clone().applyMatrix4(o.matrixWorld);
-      if (!buckets.has(o.material)) buckets.set(o.material, []);
-      buckets.get(o.material).push(g);
+      if (!into.has(o.material)) into.set(o.material, []);
+      into.get(o.material).push(g);
       if (solid.has(o)) keepSolid.set(o.material, true);
       if (walk.has(o))  keepWalk.set(o.material, true);
     });
     for (let i=worldSolid.length-1;i>=0;i--) if (worldSolid[i].parent===G) worldSolid.splice(i,1);
     for (let i=groundMesh.length-1;i>=0;i--) if (groundMesh[i].parent===G) groundMesh.splice(i,1);
-    for (const [mat, geos] of buckets){
+    for (const part in buckets) for (const [mat, geos] of buckets[part]){
       const m = new THREE.Mesh(mergeGeoms(geos), mat);
       m.castShadow = m.receiveShadow = true;
+      if (part==='truck') m.userData.standIn = part;
       scene.add(m);
       if (keepSolid.get(mat)) worldSolid.push(m);
       if (keepWalk.get(mat))  groundMesh.push(m);
@@ -3278,7 +3321,8 @@ if (window.IronholdMapSeed) rng = window.IronholdMapSeed.mapRandom(location.sear
   for (const k in MC) MC[k].vertexColors = true;
   /* bullets and footsteps sound like what they hit, going by these names */
   for (const k in MC) MC[k].name = {woodDk:'wood', card:'crate', dark:'steel', yellow:'steel', green:'steel', rusty:'rust'}[k] || k;
-  const bucket = new Map();                        // material -> geometry list
+  let bucket = new Map();                          // material -> geometry list
+  const loose = bucket, standIns = {forklift:new Map(), skip:new Map()};   // replaced by yard-props.glb
   const V = new THREE.Vector3(), Q = new THREE.Quaternion(), E = new THREE.Euler();
   function put(geo, mat, x,y,z, rx,ry,rz, sx,sy,sz){
     const g = geo.clone();
@@ -3295,10 +3339,16 @@ if (window.IronholdMapSeed) rng = window.IronholdMapSeed.mapRandom(location.sear
     bucket.get(mat).push(g);
   }
   const BOX = new THREE.BoxGeometry(1,1,1);
-  const CYL = new THREE.CylinderGeometry(1,1,1,10);
-  const CYL16= new THREE.CylinderGeometry(1,1,1,16);
-  const TOR = new THREE.TorusGeometry(1, 0.34, 8, 18);
-  const CONE= new THREE.ConeGeometry(1,1,10);
+  const CYL = new THREE.CylinderGeometry(1,1,1,18);
+  const CYL16= new THREE.CylinderGeometry(1,1,1,32);
+  const TOR = tyreShape(1.34, 0.34); TOR.rotateX(PI/2);
+  const CONE= new THREE.CylinderGeometry(0.16,1,1,20);
+  const BAG = new THREE.SphereGeometry(1,14,10);       // squared off, with the ends drawn in
+  { const p=BAG.attributes.position, q=v=>Math.sign(v)*Math.abs(v)**0.42*0.56;
+    for (let i=0;i<p.count;i++){ const x=p.getX(i), y=p.getY(i), z=p.getZ(i), end=1-0.22*Math.abs(q(x))**3*6;
+      p.setXYZ(i, q(x), q(y)*end*(1-0.10*(1-Math.abs(x))), q(z)*end); }
+    BAG.computeVertexNormals(); }
+  MC.sack.map = clothTex(); MC.card.map = cardTex(); MC.card.color.copy(sRGB(0xb08d62));
 
   /* ---------- pallet: 3 runners, 5 deck boards ---------- */
   function pallet(px,py,pz,ry,tilt){
@@ -3369,7 +3419,7 @@ if (window.IronholdMapSeed) rng = window.IronholdMapSeed.mapRandom(location.sear
     } else {
       put(BOX,  MC.dark,    px, 0.02, pz, 0, 0,0, 0.42,0.045,0.42);
       put(CONE, MC.plastic, px, 0.34, pz, 0, 0,0, 0.19,0.62,0.19);
-      put(CYL,  MC.card,    px, 0.40, pz, 0, 0,0, 0.145,0.09,0.145);
+      put(CYL,  MC.steel,   px, 0.40, pz, 0, 0,0, 0.133,0.09,0.133);
     }
     extraShadows.push({x:px,z:pz,hw:0.24,hd:0.24,s:0.5});
     /* a knocked-over cone is flat enough to stride over; an upright one isn't */
@@ -3432,9 +3482,11 @@ if (window.IronholdMapSeed) rng = window.IronholdMapSeed.mapRandom(location.sear
   /* ---------- skip / dumpster ---------- */
   {
     const px=-11.8, pz=17.6, ry=0.16;
+    bucket = standIns.skip;
     put(BOX, MC.rusty, px, 0.62, pz, 0,ry,0, 2.9,1.24,1.55);
     put(BOX, MC.dark,  px, 1.26, pz, 0,ry,0, 2.98,0.10,1.63);
     put(BOX, MC.dark,  px, 0.16, pz, 0,ry,0, 3.0,0.14,1.62);
+    bucket = loose;
     /* spilling debris */
     for (let i=0;i<7;i++)
       put(BOX, i%2?MC.card:MC.wood, px+rand(-1.2,1.2), 1.32+rand(0,0.2), pz+rand(-.6,.6),
@@ -3450,7 +3502,7 @@ if (window.IronholdMapSeed) rng = window.IronholdMapSeed.mapRandom(location.sear
       for (let i=0;i<n;i++){
         const off=(i-(n-1)/2)*0.46;
         const c=Math.cos(ry), s=Math.sin(ry);
-        put(BOX, MC.sack, px+c*off, 0.11+row*0.21, pz-s*off, 0, ry+rand(-.1,.1), 0, 0.44,0.21,0.30);
+        put(BAG, MC.sack, px+c*off, 0.11+row*0.21, pz-s*off, 0, ry+rand(-.1,.1), 0, 0.44,0.21,0.30);
       }
     }
     addCollider(px,0,pz,2.4,0.66,0.4);
@@ -3474,6 +3526,7 @@ if (window.IronholdMapSeed) rng = window.IronholdMapSeed.mapRandom(location.sear
   /* ---------- forklift, parked by the loading bay ---------- */
   {
     const px=17.6, pz=1.2, ry=-0.5;
+    bucket = standIns.forklift;
     const c=Math.cos(ry), s=Math.sin(ry);
     const L=(fx,fz)=>[px + c*fx + s*fz, pz - s*fx + c*fz];
     let p;
@@ -3500,6 +3553,7 @@ if (window.IronholdMapSeed) rng = window.IronholdMapSeed.mapRandom(location.sear
     for (const [fx,fz] of [[-0.55,0.62],[0.55,0.62],[-0.45,-0.62],[0.45,-0.62]]){
       p=L(fx,fz); put(CYL, MC.rubber, p[0], 0.30, p[1], 0,ry,PI/2, 0.30,0.20,0.30);
     }
+    bucket = loose;
     addCollider(px,0,pz,1.9,2.5,2.4);
     mapRects.push({x:px,z:pz,w:1.9,d:2.4,c:'#5a6068'});
     extraShadows.push({x:px,z:pz,hw:0.9,hd:1.2,s:0.7});
@@ -3536,9 +3590,9 @@ if (window.IronholdMapSeed) rng = window.IronholdMapSeed.mapRandom(location.sear
   }
 
   /* ---------- merge ---------- */
-  for (const [mat, geos] of bucket){
+  for (const [standIn, list] of [['', loose], ...Object.entries(standIns)]) for (const [mat, geos] of list){
     const m = new THREE.Mesh(mergeGeoms(geos), mat);
-    m.castShadow = true; m.receiveShadow = true;
+    m.castShadow = true; m.receiveShadow = true; m.userData.standIn = standIn;
     scene.add(m); worldSolid.push(m);
   }
 }
@@ -9604,7 +9658,7 @@ function fitShadowMap(still){
    time, and then draws what moves on top. Where that is must never be too small, or a
    shadow would stay behind; `room` covers everything a soldier has beyond his joints. */
 function keepStillShadows(still){
-  if (!isGL2) return;
+  if (!isGL2) return () => { renderer.shadowMap.needsUpdate = true; };
   const gl = renderer.getContext(), cam = sun.shadow.camera;
   const room = 0.7, m = new THREE.Matrix4(), v = new THREE.Vector3(), ball = new THREE.Sphere();
   let all, kept = null, keptOf = null, spots = [], next = [];
@@ -9670,6 +9724,7 @@ function keepStillShadows(still){
   const start = () => { all = renderer.shadowMap.render; renderer.shadowMap.render = render; kept = keptOf = null; };
   canvas.addEventListener('webglcontextrestored', start);
   start();
+  return () => { keptOf = null; renderer.shadowMap.needsUpdate = true; };   // for when something still has changed
 }
 
 /* The yard never moves, so it doesn't need a draw per crate. Everything here is
@@ -9685,21 +9740,33 @@ function keepStillShadows(still){
    player's footing all raycast against them, and raycasts ignore visibility. */
 {
   scene.updateMatrixWorld(true);
-  const casters = new Map(), solids = new Map();
+  const casters = new Map(), solids = new Map(), standIns = new Map(), standInCaster = {};
   const put = (map, key, o) => { if (!map.has(key)) map.set(key, []); map.get(key).push(o); };
   const shown = o => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
   scene.traverse(o => {
     if (!o.isMesh || !shown(o) || Array.isArray(o.material)) return;
     const m = o.material;
     if (o.matrixWorld.determinant() <= 0) return;      // mirrored: winding would flip
-    if (o.castShadow && !m.alphaTest) put(casters, m.shadowSide===null ? m.side : 's'+m.shadowSide, o);
+    const standIn = o.userData.standIn;
+    if (o.castShadow && !m.alphaTest) put(casters, standIn || (m.shadowSide===null ? m.side : 's'+m.shadowSide), o);
+    if (standIn){ put(standIns, standIn, o); return; }
     if (m.isMeshStandardMaterial && !m.transparent && !m.alphaTest && !o.isInstancedMesh &&
         o.renderOrder===0 && !o.children.length)
       put(solids, m.uuid + (o.receiveShadow ? 'r' : ''), o);
   });
 
   const inst = new THREE.Matrix4(), still = [];
-  for (const list of casters.values()){
+  const castOnly = (geo, src) => {
+    geo.deleteAttribute('uv'); geo.deleteAttribute('color');
+    const caster = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+      side:src.side, shadowSide:src.shadowSide, colorWrite:false, depthWrite:false }));
+    caster.castShadow = true;
+    caster.onBeforeRender = () => geo.setDrawRange(0, 0);
+    caster.onAfterRender  = () => geo.setDrawRange(0, Infinity);
+    scene.add(caster); still.push(caster);
+    return caster;
+  };
+  for (const [key, list] of casters){
     const geos = [];
     for (const o of list){
       if (o.isInstancedMesh) for (let i=0;i<o.count;i++){
@@ -9708,17 +9775,11 @@ function keepStillShadows(still){
       } else geos.push(o.geometry.clone().applyMatrix4(o.matrixWorld));
       o.castShadow = false;
     }
-    const geo = mergeGeoms(geos);
-    geo.deleteAttribute('uv'); geo.deleteAttribute('color');
-    const src = list[0].material;
-    const caster = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
-      side:src.side, shadowSide:src.shadowSide, colorWrite:false, depthWrite:false }));
-    caster.castShadow = true;
-    caster.onBeforeRender = () => geo.setDrawRange(0, 0);
-    caster.onAfterRender  = () => geo.setDrawRange(0, Infinity);
-    scene.add(caster); still.push(caster);
+    const caster = castOnly(mergeGeoms(geos), list[0].material);
+    if (standIns.has(key)) standInCaster[key] = caster;
   }
-  fitShadowMap(still); keepStillShadows(still);
+  fitShadowMap(still);
+  const redrawStillShadows = keepStillShadows(still);
   for (const list of solids.values()){
     if (list.length < 2) continue;
     const merged = new THREE.Mesh(
@@ -9734,7 +9795,7 @@ function keepStillShadows(still){
   const flat = new Map(), noMove = new THREE.Matrix4();
   for (const o of scene.children){
     if (!o.isMesh || o.isInstancedMesh || !shown(o) || !isSolid(o.material) || !o.material.isMeshStandardMaterial ||
-        o.material===MAT.floor || o.renderOrder!==0 || !o.matrixWorld.equals(noMove)) continue;
+        o.material===MAT.floor || o.userData.standIn || o.renderOrder!==0 || !o.matrixWorld.equals(noMove)) continue;
     const g = o.geometry;
     if ((g.index || g.attributes.position).count/3 < 600) put(flat, o.material.side, o);
   }
@@ -9745,6 +9806,23 @@ function keepStillShadows(still){
     first.renderOrder = -2;
     scene.add(first);
   }
+
+  /* The real truck, forklift and skip. Only looks and shadows change: the boxes they
+     replace are still there for bullets and footing, as with the containers. */
+  loadModel('assets/props/yard-props.glb', ({scene:model}) => {
+    for (const [name, x, z, turn] of [['truck',0.5,-1.5,0.42], ['forklift',17.6,1.2,-0.5], ['skip',-11.8,17.6,0.16]]){
+      const o = model.getObjectByName(name);
+      o.position.set(x,0,z); o.rotation.set(0,turn,0); o.updateMatrixWorld(true);
+      o.receiveShadow = true; o.material.color.setScalar(0.8);     // the flat light here bleaches paint
+      o.material.map.anisotropy = Math.min(8, MAXANISO);
+      scene.add(o);
+      for (const box of standIns.get(name)) box.visible = false;
+      const boxes = standInCaster[name];
+      scene.remove(boxes); still.splice(still.indexOf(boxes), 1);
+      castOnly(mergeGeoms([o.geometry.clone().applyMatrix4(o.matrixWorld)]), o.material);
+    }
+    redrawStillShadows();
+  });
 }
 
 spawnEnemies();
