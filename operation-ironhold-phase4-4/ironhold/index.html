@@ -291,16 +291,16 @@
     color:rgba(223,230,236,.66);line-height:1.5;font-variant-numeric:tabular-nums;}
   .gun span i{height:3px;background:linear-gradient(90deg,var(--amber) var(--v),rgba(223,230,236,.16) var(--v));}
   .gun span em{font-style:normal;text-align:right;color:#fff;}
-  #armoury .keys-end,#fitting .keys-end{position:sticky;bottom:0;z-index:2;margin-top:clamp(10px,1.8vh,20px);flex:none;}
-  #armoury .btn,#fitting .btn{margin-top:0;background:#2a2115;}
-  #armoury .btn:hover,#fitting .btn:hover{background:#4a3818;}
+  #armoury .keys-end,#fitting .keys-end,#skins .keys-end{position:sticky;bottom:0;z-index:2;margin-top:clamp(10px,1.8vh,20px);flex:none;}
+  #armoury .btn,#fitting .btn,#skins .btn{margin-top:0;background:#2a2115;}
+  #armoury .btn:hover,#fitting .btn:hover,#skins .btn:hover{background:#4a3818;}
   .gun u{display:block;text-decoration:none;font-size:11px;line-height:1.35;color:var(--amber);margin-top:5px;}
   .gun u:empty{display:none;}
   /* what is fitted to each gun: the step after choosing them */
-  #fitting{justify-content:flex-start;overflow-y:auto;padding:clamp(12px,3.4vh,36px) 24px;--line:rgba(223,230,236,.16);--good:#6fdc8c;--bad:#ff8a78;}
-  #fitting .title{font-size:clamp(24px,min(3.6vw,5.4vh),46px);}
-  #fitTabs,#fitMain,#fitSpots{width:min(1320px,94vw);position:relative;z-index:1;flex:none;}
-  #fitTabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:clamp(9px,1.9vh,20px) 0 clamp(8px,1.4vh,14px);}
+  #fitting,#skins{justify-content:flex-start;overflow-y:auto;padding:clamp(12px,3.4vh,36px) 24px;--line:rgba(223,230,236,.16);--good:#6fdc8c;--bad:#ff8a78;}
+  #fitting .title,#skins .title{font-size:clamp(24px,min(3.6vw,5.4vh),46px);}
+  #fitTabs,#fitMain,#fitSpots,#skinTabs,#skinView,#skinCards{width:min(1320px,94vw);position:relative;z-index:1;flex:none;}
+  #fitTabs,#skinTabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:clamp(9px,1.9vh,20px) 0 clamp(8px,1.4vh,14px);}
   .fitTab,.fitOption{font-family:inherit;text-align:left;color:#dfe6ec;background:rgba(10,15,20,.72);border:1px solid var(--line);}
   .fitTab{cursor:pointer;padding:9px 14px;font-size:13px;letter-spacing:.1em;font-weight:700;display:flex;gap:8px;}
   .fitTab b{color:var(--amber);} .fitTab em{margin-left:auto;font-style:normal;font-weight:400;letter-spacing:.03em;color:rgba(223,230,236,.72);white-space:nowrap;}
@@ -326,6 +326,25 @@
   .fitOption strong{display:block;font-size:13px;letter-spacing:.05em;color:#fff;}
   .fitOption small{display:block;font-size:12px;line-height:1.35;color:rgba(223,230,236,.72);}
   @media(max-width:899px){#fitTabs,#fitSpots{grid-template-columns:repeat(2,minmax(0,1fr));}#fitMain{grid-template-columns:minmax(0,1fr);height:auto;}#fitView{height:220px;}}
+  /* skins: the gun, and a card for each skin */
+  #skinView{height:clamp(130px,27vh,300px);border:1px solid var(--line);background:rgba(10,15,20,.55);}
+  #skinView canvas{position:absolute;inset:0;width:100%;height:100%;}
+  #skinView strong,#skinView em{position:absolute;top:12px;font-size:14px;font-weight:700;letter-spacing:.1em;font-style:normal;z-index:1;}
+  #skinView strong{left:16px;color:#fff;} #skinView em{right:16px;color:var(--amber);}
+  #skinCards{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin-top:clamp(8px,1.5vh,14px);}
+  .skinCard{font-family:inherit;text-align:left;color:#dfe6ec;background:rgba(10,15,20,.72);border:1px solid var(--line);cursor:pointer;padding:8px 12px 9px;position:relative;display:flex;flex-direction:column;}
+  .skinCard canvas{position:static;display:block;width:100%;height:clamp(38px,7.4vh,72px);flex:none;}
+  .skinCard strong{display:block;font-size:13px;letter-spacing:.05em;color:#fff;margin-top:4px;}
+  .skinCard small{display:block;font-size:12px;line-height:1.35;color:rgba(223,230,236,.72);}
+  .skinCard .task{color:rgba(223,230,236,.72);margin-top:3px;} .skinCard.locked .task{color:#ffcb77;}
+  .skinCard i{height:3px;margin-top:6px;flex:none;background:linear-gradient(90deg,var(--amber) var(--v),var(--line) var(--v));}
+  .skinCard.locked canvas{opacity:.5;} .skinCard.locked strong::after{content:'LOCKED';position:absolute;top:7px;right:10px;font-size:10px;letter-spacing:.14em;color:rgba(223,230,236,.8);}
+  .skinCard i[hidden]{display:none;}
+  .skinCard.trying{border-color:rgba(223,230,236,.6);}
+  #skinNews{color:var(--amber);font-size:15px;letter-spacing:.06em;margin-top:14px;} #skinNews:empty{display:none;}
+  .skinCard:hover{border-color:rgba(255,179,64,.45);} .skinCard:focus-visible{outline:2px solid #ffcb77;outline-offset:2px;}
+  .skinCard[aria-pressed=true]{background:rgba(255,179,64,.13);border-color:rgba(255,179,64,.75);}
+  @media(max-width:899px){#skinTabs{grid-template-columns:repeat(2,minmax(0,1fr));}#skinCards{grid-template-columns:repeat(3,minmax(0,1fr));}}
   @media(max-width:899px){#racks{grid-template-columns:repeat(2,minmax(0,1fr));}}
   /* choosing keys, over the start screen or the pause menu */
   #keysScreen{z-index:26;background:rgb(8,12,16);justify-content:flex-start;overflow-y:auto;padding:clamp(18px,5vh,54px) 24px;}
@@ -607,7 +626,7 @@
   <div class="title">CHOOSE YOUR GUNS</div>
   <div class="rule"></div>
   <div id="racks"></div>
-  <div class="keys-end"><button type="button" class="btn" id="fitBtn">ATTACHMENTS</button><button type="button" class="btn" id="deployBtn">DEPLOY</button></div>
+  <div class="keys-end"><button type="button" class="btn" id="fitBtn">ATTACHMENTS</button><button type="button" class="btn" id="skinBtn">SKINS</button><button type="button" class="btn" id="deployBtn">DEPLOY</button></div>
 </div>
 
 <div class="screen hide" id="fitting">
@@ -620,6 +639,15 @@
   </div>
   <div id="fitSpots"></div>
   <div class="keys-end"><button type="button" class="btn" id="fitBack">BACK TO GUNS</button><button type="button" class="btn" id="fitDeploy">DEPLOY</button></div>
+</div>
+
+<div class="screen hide" id="skins">
+  <div class="eyebrow">ARMOURY</div>
+  <div class="title">SKINS</div>
+  <div id="skinTabs" role="group" aria-label="Your guns"></div>
+  <div id="skinView"><strong></strong><em role="status"></em><canvas aria-hidden="true"></canvas></div>
+  <div id="skinCards" role="group" aria-label="Skins"></div>
+  <div class="keys-end"><button type="button" class="btn" id="skinBack">BACK TO GUNS</button><button type="button" class="btn" id="skinDeploy">DEPLOY</button></div>
 </div>
 
 <div class="screen hide" id="keysScreen" role="dialog" aria-modal="true" aria-labelledby="keysTitle">
@@ -644,6 +672,7 @@
   <table id="gunTimes" aria-label="Time spent on each gun"></table>
   <table id="standings" aria-label="Kills and deaths of each player"></table>
   <button class="btn" id="restartBtn">REDEPLOY</button>
+  <div id="skinNews" role="status"></div>
   <button type="button" class="btn" id="regunBtn">CHANGE GUNS</button>
   <a class="btn" href="/" data-menu hidden>MAIN MENU</a>
 </div>
@@ -659,6 +688,8 @@
 <script src="assets/characters/soldier.js"></script>
 <!-- Hit registration and opt-in local two-player proof (Phase 3). -->
 <script src="multiplayer/arsenal.js"></script>
+<script src="multiplayer/gun-skins.js"></script>
+<script src="multiplayer/achievements.js"></script>
 <script src="multiplayer/hit-authority.js"></script>
 <script src="multiplayer/weapon-accuracy.js"></script>
 <script src="multiplayer/duo-core.js"></script>
@@ -752,6 +783,15 @@ function mergeGeoms(list){
       co += g.attributes.position.count*3;
     }
     out.setAttribute('color', new THREE.BufferAttribute(col,3));
+  }
+  if (geos.some(g => g.attributes.skinPart)){      // see gun-skins.js
+    const part = new Float32Array(n);
+    let at = 0;
+    for (const g of geos){
+      if (g.attributes.skinPart) part.set(g.attributes.skinPart.array, at);
+      at += g.attributes.position.count;
+    }
+    out.setAttribute('skinPart', new THREE.BufferAttribute(part,1));
   }
   out.computeBoundingSphere();
   return out;
@@ -2667,6 +2707,7 @@ function box(w,h,d,x,y,z,mat,opt){
   const floor = new THREE.Mesh(g, MAT.floor);
   floor.receiveShadow = true;
   scene.add(floor);
+  MAT.floor.userData.mesh = floor;
   worldSolid.push(floor); groundMesh.push(floor);
 }
 
@@ -3917,6 +3958,7 @@ const contactShadows = (()=>{
    exists so the play space reads as a cut-out of somewhere larger instead of a
    60m island. It parallaxes properly, which a painted backdrop cannot.
    ------------------------------------------------------------------------- */
+const farMats = [];
 {
   /* the play area's textured slab stops at 38m; this carries the ground out to
      the horizon so distant structures have something to stand on */
@@ -3931,6 +3973,9 @@ const contactShadows = (()=>{
      surface that out-radiates the fog colour turns into a white cut-out */
   const dm = (c)=> new THREE.MeshLambertMaterial({ color:sRGB(c) });
   const MD = { hull:dm(0x3c3b37), dark:dm(0x2e2e2c), rust:dm(0x3f3128), pale:dm(0x46453f), steel:dm(0x35383c) };
+  for (const k in MD) MD[k].name = 'far_'+k;
+  far.material.name = 'far_ground';
+  farMats.push(far.material, ...Object.values(MD));
   const put = (geo, mat, x,y,z, ry, sx,sy,sz)=>{
     const m = new THREE.Mesh(geo, mat);
     m.position.set(x,y,z);
@@ -5350,7 +5395,7 @@ const WEAPONS = [
    holds the four in use, one for each key, and chooseGuns() changes them. */
 const GUNS = [...WEAPONS, ...window.IronholdArsenal.NEW_GUNS.map(g => ({...g, build:WEAPONS[g.slot].build}))];
 /* `base` is the gun as it comes. fitGun() changes the gun itself, and the match is given the base. */
-GUNS.forEach((w, n) => { w.number = n; w.base = {...w}; w.kit = 0; w.fitted = {}; });
+GUNS.forEach((w, n) => { w.number = n; w.base = {...w}; w.kit = 0; w.fitted = {}; w.skin = 0; });
 
 /* build the viewmodels in use, keep them parented under the animation rig */
 const vmRoot   = new THREE.Group();               // camera-space anchor
@@ -5670,7 +5715,7 @@ function fittable(w, gltf){
       if (vm.dotGlow) vm.dotGlow.visible = !on.sight;
       vm.adsPos.set(0, -sight.position.y*VM_SCALE, own.z);
       vm.adsRef = -own.z - sight.position.z*VM_SCALE;
-      drawFitScreen();
+      drawFitScreen(); drawSkinScreen();
     };
     if (w.kit) withAttachments(show); else show();
   };
@@ -5688,6 +5733,15 @@ function fitGun(w, code){
   w.vm?.showFit?.();
 }
 
+const gunMats = new Set(); let dressGuns = () => {};       // see HIGH
+/* Skins: a gun's own material is repainted, so nothing more is loaded. See multiplayer/gun-skins.js. */
+const patternScale = n => window.IronholdArsenal.slotOf(n)===2 ? .6 : 1;      // pistols are small
+function paintGun(w){
+  w.vm?.model?.traverse(o => { if (o.isMesh && window.IronholdSkins.isGunMaterial(o.material)) window.IronholdSkins.paint(o.material, w.skin, THREE, patternScale(w.number)); });
+}
+/** Puts a skin on one of this player's guns, given as its place in gun-skins.js. */
+function skinGun(w, n){ if (w.skin!==n){ w.skin = n; paintGun(w); } }
+
 /* Only the guns in use are loaded, as each one's pictures take room in graphics memory. */
 function loadGun(w){
   readyGun(w);
@@ -5695,8 +5749,11 @@ function loadGun(w){
   if (w.number >= WEAPONS.length) SFX.useGun(w.sound);
   loadModel('assets/weapons/'+g.file+'_fp.glb', gltf => {
     if (w.vm !== vm){ freeModel(gltf.scene); return; }       // put back while it was loading
+    window.IronholdSkins.markParts(gltf.scene, THREE, w.id);     // before it is first drawn
     (g.use || (() => useGunModel(w, g, gltf)))(w, gltf);
-    fittable(w, gltf);
+    gltf.scene.traverse(o => { if (o.isMesh && /_Atlas$/.test(o.material.name)){ o.material.userData.gun = g.file; gunMats.add(o.material); } });
+    dressGuns();
+    fittable(w, gltf); paintGun(w); drawSkinScreen();
     if (warmed) sendTextures([gltf.scene]);
   });
 }
@@ -5706,6 +5763,7 @@ function freeModel(root){
     o.geometry.dispose();
     for (const k in o.material) if (o.material[k] && o.material[k].isTexture) o.material[k].dispose();
     o.material.dispose();
+    if (gunMats.delete(o.material)) dressGuns(o.material);
   });
 }
 function putBack(w){
@@ -5730,13 +5788,29 @@ const FIT_KEY = 'ironhold.attachments.v1';
 let savedFits = {};
 try { savedFits = JSON.parse(localStorage.getItem(FIT_KEY)) || {}; } catch(_){}
 const savedFit = n => !gunGameLink && window.IronholdArsenal.validFit(n, savedFits[GUNS[n].id]) ? savedFits[GUNS[n].id] : 0;
+/* And its skin, by name, so that the list can grow. */
+const SKIN_KEY = 'ironhold.skins.v1';
+let savedSkins = {};
+try { savedSkins = JSON.parse(localStorage.getItem(SKIN_KEY)) || {}; } catch(_){}
+/* Skins are earned: see multiplayer/achievements.js. All are open while the game has no match records to read. */
+const skinProgress = new window.IronholdAchievements.Progress({read:window.ironholdRecords, store:localStorageOrNone(), change(newly){
+  if (newly.length) $('skinNews').textContent = 'New skin: '+newly.map(id => window.IronholdSkins.SKINS.find(s => s.id===id).name).join(', ');
+  if (!G.started) for (const w of WEAPONS) skinGun(w, savedSkin(w.number));
+  drawSkinScreen();
+}});
+function savedSkin(n){
+  const id = savedSkins[GUNS[n].id];
+  return Math.max(0, window.IronholdSkins.SKINS.findIndex(s => s.id===id && skinProgress.of(id).open));
+}
+const pickedSkins = () => WEAPONS.map(w => w.skin);
 const pickedGuns = () => WEAPONS.map(w => w.number);
 const pickedKit = () => WEAPONS.map(w => w.kit);
-savedPick().forEach((n, slot) => { const w = WEAPONS[slot] = GUNS[n]; fitGun(w, savedFit(n)); loadGun(w); });
-/** The four guns this player uses, by number, one for each key, and what is fitted to each. Before a match only. */
-function chooseGuns(pick, kit = pick.map(savedFit)){
+savedPick().forEach((n, slot) => { const w = WEAPONS[slot] = GUNS[n]; fitGun(w, savedFit(n)); w.skin = savedSkin(n); loadGun(w); });
+/** The four guns this player uses, by number, one for each key, what is fitted to each, and their skins. Before a match only. */
+function chooseGuns(pick, kit = pick.map(savedFit), skins = pick.map(savedSkin)){
   pick.forEach((n, slot) => {
     const was = WEAPONS[slot], w = GUNS[n];
+    skinGun(w, skins[slot]);
     if (was === w && w.vm){ if (w.kit !== kit[slot]) fitGun(w, kit[slot]); return; }
     if (was.vm) putBack(was);
     WEAPONS[slot] = w; fitGun(w, kit[slot]); loadGun(w);
@@ -6018,6 +6092,7 @@ function needSoldierGun(n){
   soldierGunLoads[n] = true;
   if (n >= HOLD_AS.length) SFX.useGun(GUNS[n].sound);
   loadModel('assets/weapons/'+GUN_MODELS[n].file+'_world.glb', ({scene:model}) => {
+    window.IronholdSkins.markParts(model, THREE, GUNS[n].id);
     const gun = flattenGun(model, HOLD_AS[window.IronholdArsenal.slotOf(n)]);
     gun.whole = model;
     if (n) gun.muzzle = model.getObjectByName('Socket_Muzzle').position.clone();
@@ -6061,8 +6136,33 @@ function flattenGun(root, hold){
   }
   return {model:out, hold};
 }
+/** A gun's material in one skin, for everyone who carries it so. It shares the gun's own pictures. */
+const soldierPaint = new Map();
+function paintedFor(mat, i, skin){
+  const key = mat.uuid+'+'+skin;
+  if (!soldierPaint.has(key)){
+    const m = mat.clone(); m.onBeforeCompile = mat.onBeforeCompile; m.customProgramCacheKey = mat.customProgramCacheKey;
+    window.IronholdSkins.paint(m, skin, THREE, patternScale(i)); soldierPaint.set(key, m);
+  }
+  return soldierPaint.get(key);
+}
+/** Builds the shader for skins other people wear before the fight, not when the first of them comes into view. */
+function warmSkins(guns, skins){
+  guns.forEach((n, slot) => {
+    if (!skins[slot]) return;
+    needSoldierGun(n);
+    let tries = 0;
+    const ready = () => {
+      if (!soldierGuns[n]) return void (tries++ < 100 && setTimeout(ready, 100));
+      const {object} = soldierGun(n, 0, skins[slot]), was = renderer.getRenderTarget();
+      scene.add(object); renderer.setRenderTarget(sceneRT); renderer.compile(scene, camera);
+      renderer.setRenderTarget(was); scene.remove(object);
+    };
+    ready();
+  });
+}
 /** Gun number i for a soldier to hold. Until its file has loaded, it borrows the built shapes. */
-function soldierGun(i, kit){
+function soldierGun(i, kit, skin){
   let g = fittedSoldierGun(i, kit);
   if (!g){
     needSoldierGun(i);
@@ -6073,6 +6173,7 @@ function soldierGun(i, kit){
     g.muzzle = vm.muzzle.position.clone();
   }
   const object = g.model.clone();
+  if (skin) object.traverse(o => { if (o.isMesh && window.IronholdSkins.isGunMaterial(o.material)) o.material = paintedFor(o.material, i, skin); });
   return {object, hold:g.hold, muzzle:g.muzzle || new THREE.Vector3(0,.01,-.495)};
 }
 /* Whose side someone is on. Blue is a friend and red is an enemy, everywhere: on the
@@ -6094,8 +6195,8 @@ function dressSoldiers(){
     p.gun.traverse(o => { if (o.isMesh) o.visible = false; });
   }
 }
-function armSoldier(p, i, kit = 0){
-  const key = i+'+'+kit, gun = p.guns[key] || (p.guns[key] = soldierGun(i, kit));
+function armSoldier(p, i, kit = 0, skin = 0){
+  const key = i+'+'+kit+'+'+skin, gun = p.guns[key] || (p.guns[key] = soldierGun(i, kit, skin));
   if (p.soldier.weapon === gun) return;
   p.soldier.setWeapon(gun);
   /* shots, flashes and tracers all start at this point */
@@ -7084,6 +7185,7 @@ const controller = (() => {
     if (shown($('keysScreen'))) return {el:$('keysScreen'), back:keysScreen.close};
     if (UI.pause.classList.contains('on')) return {el:UI.pause, first:$('resumeHint'), back:()=>$('resumeHint').click(), start:$('resumeHint')};
     if (shown($('fitting'))) return {el:$('fitting'), first:$('fitTabs').firstElementChild, back:()=>$('fitBack').click(), start:$('fitDeploy')};
+    if (shown($('skins'))) return {el:$('skins'), first:$('skinTabs').firstElementChild, back:()=>$('skinBack').click(), start:$('skinDeploy')};
     if (shown($('armoury'))) return {el:$('armoury'), first:$('deployBtn'), start:$('deployBtn')};
     if (shown(UI.endScreen)) return {el:UI.endScreen, first:$('restartBtn')};
     if ($('mpLobby').matches('.on:not(.solo)')) return {el:$('mpLobby'), first:$('mpReady'), start:$('mpReady')};
@@ -8831,7 +8933,7 @@ function showPick(){
   for (const card of racks.querySelectorAll('.gun')) card.setAttribute('aria-pressed', String(WEAPONS.some(w => w.number===+card.dataset.gun)));
   for (const card of racks.querySelectorAll('.gun')){
     const n = +card.dataset.gun;
-    card.querySelector('u').textContent = window.IronholdArsenal.fittedTo(n, savedFit(n)).map(a => '+ '+a.name).join('  ');
+    card.querySelector('u').textContent = window.IronholdArsenal.fittedTo(n, savedFit(n)).map(a => '+ '+a.name).concat(savedSkin(n) ? window.IronholdSkins.SKINS[savedSkin(n)].name+' skin' : []).join('  ');
   }
 }
 /* Attachments: the step after choosing guns. Each gun keeps its own. */
@@ -8908,7 +9010,7 @@ function drawFitScreen(newParts){
 }
 /* Pictures of a gun, or of one part, from the right side, drawn by the game's own renderer. */
 const partCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, .01, 10), partBox = new THREE.Box3(), partMid = new THREE.Vector3(), partSize = new THREE.Vector3();
-function drawPart(canvas, root, gun){
+function drawPart(canvas, root, gun, lit = 1){
   if (!root) return;
   const wide = gun ? Math.round(canvas.clientWidth*Math.min(devicePixelRatio, 1.5)) : canvas.width, high = gun ? Math.round(canvas.clientHeight*Math.min(devicePixelRatio, 1.5)) : canvas.height;
   if (!wide || !high) return;
@@ -8919,7 +9021,7 @@ function drawPart(canvas, root, gun){
   /* no hands, no glow, and nothing else that belongs to the first-person view */
   root.traverse(o => { if (o.visible && (o.isSprite || o===ARMS?.scene || o.isSkinnedMesh || gun?.vm.boxHands?.includes(o))){ o.visible = false; hidden.push(o); } });
   for (const o of vmScene.children) if (o.visible && o!==holder && !o.isLight){ o.visible = false; hidden.push(o); }
-  for (const [light, power] of [[vmAmb,2.2],[vmKey,3.2],[vmFill,3.6],[vmRim,1.6]]){ lights.push([light, light.intensity]); light.intensity = power; }
+  for (const [light, power] of [[vmAmb,2.2],[vmKey,3.2],[vmFill,3.6],[vmRim,1.6]]){ lights.push([light, light.intensity]); light.intensity = power*lit; }
   holder.updateMatrixWorld(true); partBox.makeEmpty();
   const seen = o => { for (; o!==holder; o = o.parent) if (!o.visible) return false; return true; };
   holder.traverse(o => { if (o.isMesh && seen(o)){ if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); partBox.union(new THREE.Box3().copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld)); } });
@@ -8952,18 +9054,61 @@ function drawPart(canvas, root, gun){
   canvas.width = wide; canvas.height = high; ctx.imageSmoothingQuality = 'high';
   ctx.setTransform(1, 0, 0, -1, 0, high); ctx.drawImage(big, 0, 0, wide, high);
 }
+/* Skins: one for each gun, kept with that gun. */
+let skinSlot = 0, skinTried = 0;                               // a locked skin can be looked at, not used
+$('skinTabs').innerHTML = WEAPONS.map((_, i) => `<button type="button" class="fitTab"><b>${i+1}</b><span></span><em></em></button>`).join('');
+[...$('skinTabs').children].forEach((tab, slot) => tab.addEventListener('click', () => { skinSlot = slot; skinTried = 0; drawSkinScreen(); }));
+$('skinCards').innerHTML = window.IronholdSkins.SKINS.map((s, n) => `<button type="button" class="skinCard"><canvas aria-hidden="true"></canvas><strong>${s.name}</strong><small>${s.blurb}</small>${n ? '<small class="task"></small><i></i>' : ''}</button>`).join('');
+[...$('skinCards').children].forEach((card, n) => card.addEventListener('click', () => {
+  const w = WEAPONS[skinSlot], open = skinProgress.of(window.IronholdSkins.SKINS[n].id).open;
+  if (w.skin===n && !skinTried) return;
+  skinTried = open ? 0 : n;
+  if (!open) return drawSkinScreen();
+  savedSkins[w.id] = window.IronholdSkins.SKINS[n].id;
+  try { localStorage.setItem(SKIN_KEY, JSON.stringify(savedSkins)); } catch(_){}
+  skinGun(w, n); SFX.draw(w.handling || w.sound); drawSkinScreen();
+}));
+/** Brings the screen in line with the skins chosen. */
+function drawSkinScreen(){
+  if ($('skins').classList.contains('hide')) return;
+  const {SKINS} = window.IronholdSkins, w = WEAPONS[skinSlot], chosen = w.skin, shown = skinTried || chosen, [title, note, canvas] = $('skinView').children;
+  [...$('skinTabs').children].forEach((tab, slot) => {
+    tab.children[1].textContent = WEAPONS[slot].name; tab.children[2].textContent = SKINS[WEAPONS[slot].skin].name;
+    tab.setAttribute('aria-pressed', String(slot===skinSlot));
+  });
+  title.textContent = w.name; note.textContent = SKINS[shown].name.toUpperCase()+(skinTried ? ' IS LOCKED' : '');
+  const cards = [...$('skinCards').children], looks = w.id+'+'+w.kit;
+  cards.forEach((card, n) => {
+    card.setAttribute('aria-pressed', String(n===chosen)); card.classList.toggle('trying', n===skinTried && n>0);
+    const goal = window.IronholdAchievements.forSkin(SKINS[n].id);
+    if (!goal) return;
+    const {done, need, open} = skinProgress.of(SKINS[n].id), [, , , task, bar] = card.children;
+    card.classList.toggle('locked', !open); bar.hidden = open; bar.style.setProperty('--v', done/need*100+'%');
+    task.textContent = !skinProgress.locks ? 'Later: '+goal.task[0].toLowerCase()+goal.task.slice(1) : open ? 'Earned: '+goal.name : `${goal.task} (${done} of ${need})`;
+  });
+  if (!w.vm?.model) return;
+  for (const [n, card] of cards.entries()){                    // the same gun in every skin
+    const c = card.firstElementChild;
+    if (c.looks===looks) continue;
+    c.looks = looks; w.skin = n; paintGun(w); drawPart(c, w.vm.model, w, .62);
+  }
+  w.skin = shown; paintGun(w); drawPart(canvas, w.vm.model, w, .62); w.skin = chosen; paintGun(w);   // nearer the light in a match
+}
 function openArmoury(){
-  $('fitting').classList.add('hide'); UI.startScreen.classList.add('hide'); UI.endScreen.classList.add('hide');
+  $('fitting').classList.add('hide'); $('skins').classList.add('hide'); UI.startScreen.classList.add('hide'); UI.endScreen.classList.add('hide');
   $('armoury').classList.remove('hide'); showPick(); $('deployBtn').focus();
 }
-for (const id of ['deployBtn','fitDeploy']) $(id).addEventListener('click', () => { SFX.init(); startGame(); });
+for (const id of ['deployBtn','fitDeploy','skinDeploy']) $(id).addEventListener('click', () => { SFX.init(); startGame(); });
 $('fitBtn').addEventListener('click', () => { $('armoury').classList.add('hide'); $('fitting').classList.remove('hide'); openFit(fitSlot); $('fitTabs').children[fitSlot].focus(); });
 $('fitBack').addEventListener('click', openArmoury);
+$('skinBtn').addEventListener('click', () => { $('armoury').classList.add('hide'); $('skins').classList.remove('hide'); skinTried = 0; drawSkinScreen(); skinProgress.refresh(); $('skinTabs').children[skinSlot].focus(); });
+$('skinBack').addEventListener('click', openArmoury);
+skinProgress.refresh();
 $('regunBtn').addEventListener('click', openArmoury);
 $('regunBtn').hidden = gunGameLink;
 
 function startGame(){
-  $('armoury').classList.add('hide'); $('fitting').classList.add('hide');
+  $('armoury').classList.add('hide'); $('fitting').classList.add('hide'); $('skins').classList.add('hide');
   resetWorldState();
   UI.startScreen.classList.add('hide');
   UI.endScreen.classList.add('hide');
@@ -9022,6 +9167,8 @@ function endGame(win){
   $('sTime').textContent = Math.floor(secs/60)+':'+String(secs%60).padStart(2,'0');
   SFX.alarm(win);
   if(localMP?.isHost) localMP.broadcastEnd(win);
+  $('skinNews').textContent = '';
+  if(localMP && !localMP.solo) skinProgress.afterMatch();
 }
 
 /* =========================================================================
@@ -9068,14 +9215,15 @@ const localMP = (() => {
   const isFriend=id=>mode==='coop'||id===me||!!teams&&teams[id]===teams[me];
   const nameOf=id=>id===me?'YOU':many?'PLAYER '+id.slice(1):mode==='pvp'?'ENEMY':'TEAMMATE';
   /** guns: with this player's own, for the copy that predicts them. */
-  const buildCore=mine=>{const core=new coreAPI.DuoHost({mode,rules,ids,teams,...motorEnv});if(mine)core.setGuns(me,mine.guns,mine.kit);return core;};
-  const myGuns=()=>gunGameOn?{}:{guns:pickedGuns(),kit:pickedKit()};
+  const buildCore=mine=>{const core=new coreAPI.DuoHost({mode,rules,ids,teams,...motorEnv});if(mine){if(mine.guns)core.setGuns(me,mine.guns,mine.kit);core.setSkins(me,mine.skins);}return core;};
+  const myGuns=()=>({...(gunGameOn?{}:{guns:pickedGuns(),kit:pickedKit()}),skins:pickedSkins()});
   /** Load what the others carry before the match starts, and keep to the guns the host says this player has. */
   let gunsReady=false;
   function noteGuns(world){
     if(!world||world.state==='lobby'){gunsReady=false;return;}
     if(!gunsReady){gunsReady=true;for(const o of others){const p=world.players[o.id];
       for(const n of p.guns||window.IronholdArsenal.DEFAULT)needSoldierGun(n);
+      if(p.skins)warmSkins(p.guns||window.IronholdArsenal.DEFAULT,p.skins);
       if(p.kit){withAttachments(()=>{});p.kit.forEach((code,i)=>{if(window.IronholdArsenal.changes((p.guns||window.IronholdArsenal.DEFAULT)[i],code,GUNS[0].base).suppressed)SFX.useGun('q9');});}}}
     const mine=world.players[me].guns||window.IronholdArsenal.DEFAULT;
     const fits=world.players[me].kit||[0,0,0,0];
@@ -9205,7 +9353,7 @@ const localMP = (() => {
       if(!p){s.root.visible=false;return;}
       if(p.alive){
         if(s.dead||bodyShown!==p.lifeId)s.reset();
-        bodyShown=p.lifeId;armSoldier(parts,GUNS[p.pose?.gun]?p.pose.gun:0,p.pose?.kit||0);
+        bodyShown=p.lifeId;armSoldier(parts,GUNS[p.pose?.gun]?p.pose.gun:0,p.pose?.kit||0,p.pose?.skin||0);
       }else if(!s.dead){
         if(bodyShown===null){s.root.visible=false;return;} // never seen alive
         s.die({x:s.pos.x-camera.position.x,z:s.pos.z-camera.position.z});
@@ -9537,7 +9685,7 @@ const localMP = (() => {
     if(inMatch){showStatus('MATCH STOPPED — RESTART REQUIRED');hostFinished(false);}
     // Carry on in the drawing loop, as before the worker existed.
     inWorker=false;workerLink=null;prediction=null;attachChannel(openChannel());startPageHost();
-    if(G.started){match.reset({matchId,matchRevision});hostCore=match.core;if(localReady){const {guns,kit}=myGuns();match.setReady(guns,kit);}}
+    if(G.started){match.reset({matchId,matchRevision});hostCore=match.core;if(localReady){const {guns,kit,skins}=myGuns();match.setReady(guns,kit,skins);}}
   }
   /* The host player moves at once, like the joining player: predict here, then
      replay whatever the worker had not played yet on top of its answer. */
@@ -9621,7 +9769,7 @@ const localMP = (() => {
     const delta=stability.correction(replay.player,p);
     corrections.add(delta.distance);
     if(delta.teleport)correctionCount++;
-    Object.assign(p,replay.player);if(!a.guns)delete p.guns;if(!a.kit)delete p.kit;
+    Object.assign(p,replay.player);if(!a.guns)delete p.guns;if(!a.kit)delete p.kit;if(!a.skins)delete p.skins;
     // Avoid snapping mouse look backwards every time a late ACK arrives.
     p.yaw=player.yaw;p.pitch=player.pitch;
     localView.correct(p);
@@ -9737,10 +9885,10 @@ const localMP = (() => {
       matchRevision=stability.nextMatchRevision(matchRevision);
       try{sessionStorage.setItem(epochKey,String(matchRevision));}catch{}
       if(inWorker){workerTick=null;hostCore=buildCore();
-        prediction=buildCore(gunGameOn?null:myGuns());prediction.startImmediately();inputSeq=0;link={waiting:false,leftMs:0};
+        prediction=buildCore(myGuns());prediction.startImmediately();inputSeq=0;link={waiting:false,leftMs:0};
         workerLink.post('reset',{matchId,matchRevision});
       }else{match.reset({matchId,matchRevision});hostCore=match.core;}
-    }else{prediction=buildCore(gunGameOn?null:myGuns());prediction.startImmediately();inputSeq=0;
+    }else{prediction=buildCore(myGuns());prediction.startImmediately();inputSeq=0;
       connected=false;clientMatchReady=false;send('hello');}
     if(mode==='pvp')for(const e of enemies){e.obj.visible=false;e.tag.sprite.visible=false;}
     showStatus(waitText);
@@ -9790,14 +9938,14 @@ const localMP = (() => {
     if(localReady)return;
     localReady=true;readyRevision=1;readyAcked=false;
     if(inWorker)workerLink.post('ready',myGuns());
-    else if(isHost){const {guns,kit}=myGuns();match.setReady(guns,kit);}
+    else if(isHost){const {guns,kit,skins}=myGuns();match.setReady(guns,kit,skins);}
     else if(matchId)send('ready',{matchId,revision:readyRevision});
     updateLobby(isHost?hostCore.state:'lobby',isHost?hostCore.countdownTicks:0);
   });
   function showLobby(){
     updateLobby('lobby',0);
     if(solo){ // nobody to wait for, so the click that started the game is enough
-      localReady=true;if(inWorker)workerLink.post('ready',myGuns());else {const {guns,kit}=myGuns();match.setReady(guns,kit);}
+      localReady=true;if(inWorker)workerLink.post('ready',myGuns());else {const {guns,kit,skins}=myGuns();match.setReady(guns,kit,skins);}
       requestLock();
     }
   }
@@ -10136,13 +10284,13 @@ function keepStillShadows(still){
 
 /* =========================================================================
    HIGH SURFACES
-   Better ground, brick, cast concrete and container surfaces for the higher
-   graphics levels. Each is a small script beside its pictures in
+   Better ground, brick, cast concrete, containers, fence, far buildings, crates and
+   guns for the higher graphics levels. Each is a small script beside its pictures in
    assets/textures/high/, fetched the first time a level asks for it. Only looks
    change: nothing here moves a surface, so cover and bullets are the same as ever.
    ========================================================================= */
 const HIGH = (() => {
-  const NAMES = ['ground', 'brick', 'concrete', 'containers'], known = {}, plain = new Map();
+  const NAMES = ['ground', 'brick', 'concrete', 'containers', 'fence', 'far', 'crates', 'guns'], known = {}, plain = new Map();
   const fetched = {}; let wanted = [];
   /* world position and direction, and the shared helpers, for a surface's own GLSL */
   const HEAD = '\nvarying vec3 vHiPos;\nvarying vec3 vHiDir;\n', COMMON = `
@@ -10164,10 +10312,20 @@ const HIGH = (() => {
     for (const k in h.pictures){ const [t, done] = picture(k, h.pictures[k]); h.tex[k] = t; loads.push(done); }
     return Promise.all(loads);
   }).catch(() => { console.warn('High surface not used: '+name); delete known[name]; }));
+  /* pictures for one material alone, such as one gun's: the surface's own(m) says which */
+  const mine = new Map();
+  const fetchOwn = (name, m) => {
+    const {own} = known[name];
+    if (!own || mine.has(m)) return mine.get(m)?.done;
+    const got = {tex:{}}, asked = own(m); mine.set(m, got);
+    return got.done = Promise.all(Object.keys(asked).map(k => {
+      const [t, done] = picture(asked[k].file, asked[k]); got.tex[k] = t; return done;
+    })).catch(() => { console.warn('High surface not used: '+name+' '+m.name); got.failed = true; });
+  };
   const bumps = (m, map) => {
     const r = relief.find(r => r[0]===m);
     if (r) r[1] = map;
-    if (m.normalMap) m.normalMap = map;
+    if (m.normalMap || !r) m.normalMap = map;
   };
   /* three.js remembers a material's old shaders but not the pictures that went with them,
      so they are thrown away at every change. Pictures no longer shown leave the graphics card. */
@@ -10176,12 +10334,15 @@ const HIGH = (() => {
     for (const t of on) t.idle = false;
     for (const t of off){ t.idle = true; t.dispose(); }
   };
+  /* a gun's skin is painted on top of its high surface */
+  const beneathSkin = (m, change) => m.userData.paint ? window.IronholdSkins.under(m, THREE, change) : change();
   const dress = (name, m) => {
-    if (plain.has(m)) return;
-    const h = known[name], r = relief.find(r => r[0]===m), look = h.look(m, h.tex);
-    const was = {map:m.map, normal:r && r[1], scale:m.normalScale.clone(), roughness:m.roughness,
+    if (plain.has(m) || mine.get(m)?.failed) return;
+    const h = known[name], r = relief.find(r => r[0]===m), all = {...h.tex, ...mine.get(m)?.tex}, look = h.look(m, all);
+    const was = {map:m.map, normal:r ? r[1] : m.normalMap, scale:m.normalScale?.clone(), roughness:m.roughness, set:{},
                  patch:m.onBeforeCompile, key:m.customProgramCacheKey};
-    const patch = m.ungrained || was.patch, tex = Object.values(h.tex);
+    const patch = m.ungrained || was.patch, tex = Object.values(all);
+    for (const k in look.set||{}){ was.set[k] = m[k]; m[k] = look.set[k]; }
     was.off = [look.map && was.map, look.normalMap && was.normal, name==='ground' && TEX.yard].filter(Boolean); was.on = tex;
     plain.set(m, was);
     if (look.map) m.map = look.map;
@@ -10192,28 +10353,34 @@ const HIGH = (() => {
       if (!look.replacesPatch) patch.call(m, sh);
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>'+HEAD+(look.vertexHead||''))
         .replace('#include <project_vertex>', `#include <project_vertex>
-          { vec4 hiP = vec4(transformed, 1.0); vec3 hiN = objectNormal;
+          { vec4 hiP = vec4(transformed, 1.0); vec3 hiN = normal;
             #ifdef USE_INSTANCING
               hiP = instanceMatrix*hiP; hiN = mat3(instanceMatrix)*hiN;
             #endif
             vHiPos = (modelMatrix*hiP).xyz; vHiDir = normalize(mat3(modelMatrix)*hiN); }
           ${look.vertex||''}`);
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>'+HEAD+COMMON);
-      look.patch(sh, h.tex);
+      look.patch(sh, all);
     };
     m.customProgramCacheKey = () => 'high-'+name+(look.key||'');
+    /* drawn after everything that hides it, so hidden parts cost nothing */
+    if (look.last) m.userData.mesh.renderOrder = 5;
     swapped(m, was.off, tex);
   };
   const undress = m => {
     const was = plain.get(m); plain.delete(m);
-    m.map = was.map; if (was.normal) bumps(m, was.normal);
-    m.normalScale.copy(was.scale); m.roughness = was.roughness;
+    if ('map' in m) m.map = was.map;
+    if (was.normal) bumps(m, was.normal);
+    if (was.scale) m.normalScale.copy(was.scale);
+    m.roughness = was.roughness; Object.assign(m, was.set);
     m.onBeforeCompile = was.patch; m.customProgramCacheKey = was.key;
+    if (m.userData.mesh) m.userData.mesh.renderOrder = 0;
     swapped(m, was.on, was.off);
   };
   const materials = {
     ground:() => [MAT.floor], brick:() => [MAT.wall], concrete:() => [MAT.concrete],
-    containers:() => relief.map(r => r[0]).filter(m => /^container_/.test(m.name))
+    containers:() => relief.map(r => r[0]).filter(m => /^container_/.test(m.name)),
+    fence:() => [MAT.fence], far:() => farMats, crates:() => relief.map(r => r[0]).filter(m => m.name==='crate'), guns:() => [...gunMats]
   };
   return {
     NAMES,
@@ -10223,10 +10390,16 @@ const HIGH = (() => {
     async use(names, ready){
       wanted = names;
       await Promise.all([ready, ...names.map(fetchOne)]);
+      await Promise.all(names.filter(n => known[n]).flatMap(n => materials[n]().map(m => fetchOwn(n, m))));
       if (wanted !== names) return;                       // changed again meanwhile
       const keep = new Set(names.filter(n => known[n]).flatMap(n => materials[n]()));
-      for (const m of [...plain.keys()]) if (!keep.has(m)) undress(m);
-      for (const n of names) if (known[n]) materials[n]().forEach(m => dress(n, m));
+      for (const m of [...plain.keys()]) if (!keep.has(m)) beneathSkin(m, () => undress(m));
+      for (const n of names) if (known[n]) materials[n]().forEach(m => { if (!plain.has(m)) beneathSkin(m, () => dress(n, m)); });
+    },
+    /** A gun has been loaded, or this one's material thrown away. */
+    guns(gone){
+      if (gone){ for (const t of Object.values(mine.get(gone)?.tex || {})) t.dispose(); mine.delete(gone); plain.delete(gone); }
+      else if (wanted.includes('guns')) this.use([...wanted]);
     }
   };
 })();
@@ -10240,6 +10413,7 @@ const HIGH = (() => {
     return HIGH.use(on ? HIGH.NAMES.filter(n => !only || only.split(',').includes(n)) : [], ready);
   };
   modelLoads.push(chooseSurfaces(Promise.all(modelLoads.slice())));
+  dressGuns = m => HIGH.guns(m);
 }
 
 spawnEnemies();

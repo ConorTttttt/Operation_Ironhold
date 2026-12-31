@@ -77,8 +77,8 @@
       // prompt any already-started client to advertise readiness again
       if(announce)for(const id of this.clients)this.send('ack',this.ackFor(id),id);
     }
-    /** guns: the four the host player chose, by number; kit is what is fitted to them. See arsenal.js. */
-    setReady(guns,kit){if(guns)this.core.setGuns('p1',guns,kit);this.core.setReady('p1');}
+    /** guns: the four the host player chose, by number; kit is what is fitted to them. See arsenal.js, and gun-skins.js for skins. */
+    setReady(guns,kit,skins){if(guns)this.core.setGuns('p1',guns,kit);if(skins)this.core.setSkins('p1',skins);this.core.setReady('p1');}
     queuedBy(id){return this.shotQueue.reduce((n,s)=>n+(s.id===id),0);}
     /** view: the tick the host player's screen was showing, if it runs behind. */
     fire({seq,aim,weapon,view}){
@@ -95,7 +95,7 @@
       if(!peer)return;
       if(m.type==='hello'||m.type==='ready'){
         peer.connected=true;peer.lastReceived=now;
-        if(m.guns)core.setGuns(from,m.guns,m.kit);
+        if(m.guns)core.setGuns(from,m.guns,m.kit);if(m.skins)core.setSkins(from,m.skins);
         const ack=this.ackFor(from);
         if(m.type==='ready'&&m.matchId===this.matchId&&m.revision===1){
           core.setReady(from);ack.readyRevision=m.revision;

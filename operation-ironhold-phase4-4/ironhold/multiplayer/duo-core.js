@@ -3,10 +3,10 @@
  * Every player must use this same code path. No renderer-owned hit decisions.
  */
 (function (root, factory) {
-  const api=factory(typeof module==='object'&&module.exports?require('./arsenal.js'):root.IronholdArsenal);
+  const api=factory(...(typeof module==='object'&&module.exports?[require('./arsenal.js'),require('./gun-skins.js')]:[root.IronholdArsenal,root.IronholdSkins]));
   if(typeof module==='object' && module.exports)module.exports=api;
   if(typeof window!=='undefined')window.IronholdDuo=api;
-})(typeof globalThis!=='undefined'?globalThis:this,function(Arsenal){
+})(typeof globalThis!=='undefined'?globalThis:this,function(Arsenal,Skins){
   'use strict';
   const DT=1/60, RATE=60, MAX_PLAYERS=4;
   const finite=Number.isFinite, clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -286,6 +286,12 @@
       if(!p||this.rules.ladder||!['lobby','countdown'].includes(this.state)||!Arsenal.validPick(guns)||kit&&!Arsenal.validKit(kit,guns))return false;
       const {inventory,mag,reserve,guns:own,kit:fitted}=createPlayer(0,0,Arsenal.isDefault(guns)?null:guns,kit?.some(Boolean)?kit:null);
       delete p.guns;delete p.kit;Object.assign(p,{inventory,mag,reserve,weapon:0},own&&{guns:own},fitted&&{kit:fitted});return true;
+    }
+    /** The skin on each of a player's four guns, before the match only. Looks only, so every mode has them. */
+    setSkins(id,skins){
+      const p=this.players[id];
+      if(!p||!['lobby','countdown'].includes(this.state)||!Skins.validSkins(skins))return false;
+      if(skins.some(Boolean))p.skins=[...skins];else delete p.skins;return true;
     }
     startImmediately(){if(this.state!=='lobby'&&this.state!=='countdown')return false;
       this.beginPlay();for(const id of this.ids)this.ready[id]=true;this.countdownTicks=0;return true;}

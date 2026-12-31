@@ -11,7 +11,7 @@ const post=(type,data)=>self.postMessage({type,...data});
 function start({three,config,weapons,map,body}){
   importScripts(three);
   self.window=self; // the shared modules publish themselves on window
-  importScripts('arsenal.js','duo-core.js','hit-authority.js','weapon-accuracy.js','net-snapshot.js','shot-repeat.js','link-health.js','remote-shots.js',
+  importScripts('arsenal.js','gun-skins.js','duo-core.js','hit-authority.js','weapon-accuracy.js','net-snapshot.js','shot-repeat.js','link-health.js','remote-shots.js',
     'map-collision.js','spawn-points.js','host-match.js','ws-bridge.js','moq-bridge.js','group-tabs.js',
     ...(config.transport==='bot'?['bot-player.js']:[]));
   const {role,mode,rules,ids,teams,room,transport}=config;
@@ -59,7 +59,7 @@ self.onmessage=({data:m})=>{
   if(m.type==='start')start(m);
   else if(m.type==='input')match.hostInput(m.input);
   else if(m.type==='shot')match.fire(m);
-  else if(m.type==='ready')match.setReady(m.guns,m.kit);
+  else if(m.type==='ready')match.setReady(m.guns,m.kit,m.skins);
   else if(m.type==='pause'){ // only when playing alone
     clearTimeout(timer);paused=m.paused;
     if(!paused){channel.nudge();tickAt=servedAt=now();loop();}
