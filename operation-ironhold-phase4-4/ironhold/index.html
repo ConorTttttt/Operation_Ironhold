@@ -294,13 +294,27 @@
   #armoury .btn{position:sticky;bottom:0;z-index:2;margin-top:clamp(12px,2.2vh,24px);background:#2a2115;flex:none;}
   #armoury .btn:hover{background:#4a3818;}
   @media(max-width:899px){#racks{grid-template-columns:repeat(2,minmax(0,1fr));}}
+  /* choosing keys, over the start screen or the pause menu */
+  #keysScreen{z-index:26;background:rgb(8,12,16);justify-content:flex-start;overflow-y:auto;padding:clamp(18px,5vh,54px) 24px;}
+  #keysScreen .title{font-size:clamp(26px,min(4vw,6.4vh),50px);}
+  #keysScreen .rule{margin:clamp(9px,1.8vh,18px) 0;background:linear-gradient(90deg,transparent,rgba(255,179,64,.75),transparent);}
+  #keysList{display:grid;grid-auto-flow:column;grid-template-rows:repeat(9,auto);grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 44px;width:min(980px,94vw);}
+  .bind{display:grid;grid-template-columns:minmax(0,1fr) 124px 124px;align-items:center;gap:8px;font-size:12px;font-weight:600;letter-spacing:.1em;color:#cbd8e2;}
+  .bind button{font:inherit;font-size:12px;letter-spacing:.04em;min-height:32px;padding:4px 6px;color:#fff;cursor:pointer;
+    background:rgba(185,205,224,.08);border:1px solid rgba(185,205,224,.3);}
+  .bind button:hover{border-color:rgba(255,179,64,.75);} .bind button:focus-visible{outline:2px solid #ffcb77;outline-offset:2px;}
+  .bind button.empty{color:rgba(203,216,226,.6);} .bind.unset span{color:#ffcb77;}
+  .bind button.wait{color:#1b1206;background:#ffb340;border-color:#ffb340;}
+  #keysNote{min-height:3.2em;margin-top:18px;font-size:12px;line-height:1.6;letter-spacing:.06em;text-align:center;color:#cbd8e2;max-width:min(760px,94vw);}
+  .keys-end{display:flex;gap:16px;} .keys-end .btn{margin-top:10px;}
+  @media(max-width:899px){#keysList{grid-auto-flow:row;grid-template-rows:none;grid-template-columns:minmax(0,1fr);}}
   /* fixed key column so every label starts on the same x */
   .keys{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(3px,.9vh,7px) 30px;width:100%;}
   .key{display:grid;grid-template-columns:96px 1fr;align-items:center;gap:11px;
     font-size:10.5px;letter-spacing:.14em;color:rgba(223,230,236,.58);}
   .key kbd{font-family:inherit;font-size:9.5px;font-weight:700;letter-spacing:.06em;padding:4px 0;text-align:center;
     background:rgba(223,230,236,.06);border:1px solid rgba(223,230,236,.18);border-bottom-width:2px;color:#e8eef3;
-    white-space:nowrap;}
+    overflow-wrap:anywhere;}
   .cta{margin-top:clamp(14px,3.4vh,34px);font-size:14px;letter-spacing:.42em;font-weight:700;color:#fff;
     padding:clamp(10px,1.5vh,15px) 40px;border:1px solid rgba(255,179,64,.5);background:rgba(255,179,64,.08);
     animation:pulse 2.1s ease-in-out infinite;}
@@ -449,10 +463,10 @@
   </div>
 
   <div id="slots">
-    <div class="slot act" data-slot="0"><b>1</b><span>M4 CARBINE</span></div>
-    <div class="slot" data-slot="1"><b>2</b><span>KS-12 PUMP</span></div>
-    <div class="slot" data-slot="2"><b>3</b><span>P-9 SIDEARM</span></div>
-    <div class="slot" data-slot="3"><b>4</b><span>SR-7 LONGBOW</span></div>
+    <div class="slot act" data-slot="0"><b data-key-name="gun1">1</b><span>M4 CARBINE</span></div>
+    <div class="slot" data-slot="1"><b data-key-name="gun2">2</b><span>KS-12 PUMP</span></div>
+    <div class="slot" data-slot="2"><b data-key-name="gun3">3</b><span>P-9 SIDEARM</span></div>
+    <div class="slot" data-slot="3"><b data-key-name="gun4">4</b><span>SR-7 LONGBOW</span></div>
   </div>
 
   <div id="ammo">
@@ -480,6 +494,7 @@
     <label>MOUSE SENSITIVITY <input type="range" data-set="sens"><output></output></label>
     <label>FIELD OF VIEW <input type="range" data-set="fov"><output></output></label>
     <label>VOLUME <input type="range" data-set="volume"><output></output></label>
+    <div class="visual-buttons"><button type="button" data-keys-open>CHANGE KEYS</button></div>
   </div>
 </div>
 
@@ -492,16 +507,16 @@
     <div class="title">WAREHOUSE<br>DISTRICT<small>SECTOR 7 — HOSTILE</small></div>
     <div class="rule"></div>
     <div class="keys">
-      <div class="key"><kbd>W A S D</kbd> <span>MOVE</span></div>
+      <div class="key"><kbd data-key-name="move">W A S D</kbd> <span>MOVE</span></div>
       <div class="key"><kbd>MOUSE</kbd> <span>LOOK</span></div>
-      <div class="key"><kbd>LMB</kbd> <span>FIRE</span></div>
-      <div class="key"><kbd>RMB</kbd> <span>AIM DOWN SIGHTS</span></div>
-      <div class="key"><kbd>SHIFT</kbd> <span>SPRINT · HOLD BREATH</span></div>
-      <div class="key"><kbd>SPACE</kbd> <span>JUMP · DOUBLE · MANTLE</span></div>
-      <div class="key"><kbd>CTRL</kbd> <span>CROUCH</span></div>
-      <div class="key"><kbd>R</kbd> <span>RELOAD</span></div>
-      <div class="key"><kbd>1–4 / WHEEL</kbd> <span>WEAPONS</span></div>
-      <div class="key"><kbd>V</kbd> <span>FIRE MODE</span></div>
+      <div class="key"><kbd data-key-name="fire">LMB</kbd> <span>FIRE</span></div>
+      <div class="key"><kbd data-key-name="aim">RMB</kbd> <span>AIM DOWN SIGHTS</span></div>
+      <div class="key"><kbd data-key-name="sprint">SHIFT</kbd> <span>SPRINT · HOLD BREATH</span></div>
+      <div class="key"><kbd data-key-name="jump">SPACE</kbd> <span>JUMP · DOUBLE · MANTLE</span></div>
+      <div class="key"><kbd data-key-name="crouch">CTRL</kbd> <span>CROUCH</span></div>
+      <div class="key"><kbd data-key-name="reload">R</kbd> <span>RELOAD</span></div>
+      <div class="key"><kbd data-key-name="guns">1–4 / WHEEL</kbd> <span>WEAPONS</span></div>
+      <div class="key"><kbd data-key-name="mode">V</kbd> <span>FIRE MODE</span></div>
       <div class="key"><kbd>ESC</kbd> <span>PAUSE</span></div>
     </div>
     <div class="cta">PRESS TO START</div>
@@ -521,6 +536,7 @@
     <label>MOUSE SENSITIVITY <input type="range" data-set="sens"><output></output></label>
     <label>FIELD OF VIEW <input type="range" data-set="fov"><output></output></label>
     <label>VOLUME <input type="range" data-set="volume"><output></output></label>
+    <div class="visual-buttons"><button type="button" data-keys-open>CHANGE KEYS</button></div>
   </div>
 </div>
 
@@ -530,6 +546,14 @@
   <div class="rule"></div>
   <div id="racks"></div>
   <button type="button" class="btn" id="deployBtn">DEPLOY</button>
+</div>
+
+<div class="screen hide" id="keysScreen" role="dialog" aria-modal="true" aria-labelledby="keysTitle">
+  <div class="title" id="keysTitle">CONTROLS</div>
+  <div class="rule"></div>
+  <div id="keysList"></div>
+  <div id="keysNote" role="status" aria-live="polite"></div>
+  <div class="keys-end"><button type="button" class="btn" id="keysReset">RESET KEYS</button><button type="button" class="btn" id="keysDone">DONE</button></div>
 </div>
 
 <div class="screen hide" id="endScreen">
@@ -579,6 +603,7 @@
 <script src="multiplayer/moq-bridge.js"></script>
 <script src="multiplayer/group-tabs.js"></script>
 <script src="multiplayer/bot-player.js"></script>
+<script src="multiplayer/key-binds.js"></script>
 <script>
 "use strict";
 /* =========================================================================
@@ -5744,7 +5769,7 @@ function updateAmmoUI(){
   if (UI._icon !== w){ UI._icon = w; UI.wicon.innerHTML = WICONS[w.number] || `<i style="-webkit-mask-image:url(${gunPicture(w)});mask-image:url(${gunPicture(w)})"></i>`; }
   const need = w.mag===0 || (w.mag <= w.magSize*0.25 && w.res>0);
   UI.reloadHint.textContent = (w.mag===0 && w.res===0) ? 'NO AMMO'
-                            : (need && player.reloadT<=0 ? 'PRESS R TO RELOAD' : '');
+                            : (need && player.reloadT<=0 ? (binds.name('reload') ? `PRESS ${binds.name('reload')} TO RELOAD` : 'RELOAD') : '');
   UI.reloadHint.classList.toggle('blink', w.mag===0 && w.res>0);
   UI.slots.forEach((s,i)=>s.classList.toggle('act', i===player.weapon));
 }
@@ -6109,54 +6134,157 @@ let clickAim=null;                 // where the mouse was, and what was on scree
 let SENS = 0.0022;              // radians per mouse count; see GAME SETTINGS
 let sensScale = 1;              // shrinks with ADS zoom so aim stays 1:1 on screen
 
-addEventListener('keydown', e=>{
-  if (e.repeat) { if(['Space','KeyR','Digit1','Digit2','Digit3','Digit4','KeyV'].includes(e.code)) e.preventDefault(); return; }
-  keys[e.code]=true;
-  if (e.code==='Space') player.spaceEdge = true;      // consumed by the jump/mantle step
-  if (['Space','KeyR','Digit1','Digit2','Digit3','Digit4','KeyV','Tab','ControlLeft'].includes(e.code)) e.preventDefault();
-  if (!G.running || (localMP&&G.paused)) return;
-  // Multiplayer weapon selection is authoritative; keys 1–4 are now permitted.
-  if (e.code==='Space'&&localMP)localMP.requestJump();
-  if (e.code==='KeyR') startReload();
-  if (e.code==='Digit1') switchWeapon(0);
-  if (e.code==='Digit2') switchWeapon(1);
-  if (e.code==='Digit3') switchWeapon(2);
-  if (e.code==='Digit4') switchWeapon(3);
-  if (e.code==='KeyV'){
+/* The player's own keys; see multiplayer/key-binds.js. `keys` holds what is down. */
+const binds = window.IronholdKeys.create({getItem:k=>localStorage.getItem(k), setItem:(k,v)=>localStorage.setItem(k,v)});
+const held = id => binds.slots(id).some(code => keys[code]);
+const inPlay = () => (G.running && !G.paused) || document.pointerLockElement===document.body;
+
+function press(code){
+  keys[code]=true;
+  const action = binds.actionOf(code);
+  if (action==='jump') player.spaceEdge = true;       // consumed by the jump/mantle step
+  if (!action || !G.running || (localMP&&G.paused)) return;
+  if (action==='jump') localMP?.requestJump();
+  else if (action==='reload') startReload();
+  else if (action==='aim') toggleADS();
+  else if (action==='next' || action==='previous'){
+    const n = WEAPONS.length;
+    switchWeapon((player.weapon+(action==='next'?1:-1)+n)%n);
+  }
+  // Multiplayer weapon selection is authoritative, so choosing one is permitted there too.
+  else if (/^gun[1-4]$/.test(action)) switchWeapon(action.slice(3)-1);
+  else if (action==='mode'){
     const w = WEAPONS[player.weapon];
     if (w.semiToggle){ w.semi=!w.semi; SFX.select(); updateAmmoUI(); }
   }
+  else if (action==='fire'){
+    /* Latch the press. A click and release inside one frame — which is most
+       quick taps at 140fps — used to set triggerHeld and clear it again before
+       the update loop ever looked, and the shot simply never happened. The
+       buffer also lets a click land in the last moments of a reload or the
+       cooldown between rounds, so the gun answers the instant it is able. */
+    player.triggerHeld=true; player.clickBuf=0.12;
+    /* the browser delivers the mouse movement made before the click first */
+    clickAim ||= {dx:mouseDX, dy:mouseDY, shown:localMP?.shown()};
+  }
+}
+function release(code){
+  keys[code]=false;
+  if (binds.actionOf(code)==='fire' && !held('fire')){ player.triggerHeld=false; player.triggerReleased=true; }
+}
+/* While playing, a key in use must not also do what the browser does with it (Ctrl+R, Ctrl+S, Mouse 4). */
+const keepFromBrowser = (e,code) => { if (inPlay() && (code==='Tab' || binds.actionOf(code))) e.preventDefault(); };
+addEventListener('keydown', e=>{
+  const code = window.IronholdKeys.codeOf(e);
+  keepFromBrowser(e,code);
+  if (!e.repeat) press(code);
 });
-addEventListener('keyup', e=>{ keys[e.code]=false; });
+addEventListener('keyup', e=>{ const code = window.IronholdKeys.codeOf(e); keepFromBrowser(e,code); release(code); });
 addEventListener('blur', ()=>{for(const k of Object.keys(keys))keys[k]=false;player.triggerHeld=false;});
 addEventListener('mousemove', e=>{
   if (document.pointerLockElement !== document.body) return;
   mouseDX += e.movementX || 0;
   mouseDY += e.movementY || 0;
 });
-addEventListener('mousedown', e=>{
-  if (!G.running || (localMP&&G.paused))return;
-  /* Latch the press. A click and release inside one frame — which is most
-     quick taps at 140fps — used to set triggerHeld and clear it again before
-     the update loop ever looked, and the shot simply never happened. The
-     buffer also lets a click land in the last moments of a reload or the
-     cooldown between rounds, so the gun answers the instant it is able. */
-  if (e.button===0){
-    player.triggerHeld=true; player.clickBuf=0.12;
-    /* the browser delivers the mouse movement made before the click first */
-    clickAim ||= {dx:mouseDX, dy:mouseDY, shown:localMP?.shown()};
-  }
-  if (e.button===2){ e.preventDefault(); toggleADS(); }
-});
-addEventListener('mouseup', e=>{ if (e.button===0){ player.triggerHeld=false; player.triggerReleased=true; } });
+addEventListener('mousedown', e=>{ if (e.button) keepFromBrowser(e,'Mouse'+e.button); press('Mouse'+e.button); });
+addEventListener('mouseup', e=>{ if (e.button) keepFromBrowser(e,'Mouse'+e.button); release('Mouse'+e.button); });
 addEventListener('wheel', e=>{
-  if (!G.running) return;
+  if (!G.running || !e.deltaY) return;
   if (document.pointerLockElement!==document.body && localMP) return;
-  const n = WEAPONS.length;
-  const dir = e.deltaY>0?1:-1;
-  switchWeapon((player.weapon+dir+n)%n);
+  const code = e.deltaY>0?'WheelDown':'WheelUp';
+  press(code);
+  /* A turn of the wheel has no release, so it counts as down until a frame has seen it. */
+  requestAnimationFrame(()=>requestAnimationFrame(()=>release(code)));
 }, {passive:true});
 addEventListener('contextmenu', e=>e.preventDefault());
+
+/* ---- the CONTROLS screen ---- */
+/** Write the player's keys wherever the page names one. */
+function showKeys(){
+  const move = ['forward','left','back','right'].map(id => binds.name(id)||'–').join(' ');
+  const guns = [1,2,3,4].map(n => binds.name('gun'+n)||'–').join(' ').replace(/^1 2 3 4$/,'1–4');
+  const wheel = window.IronholdKeys.isWheel(binds.slots('next').find(Boolean)||'') ? ' / WHEEL' : '';
+  for (const el of document.querySelectorAll('[data-key-name]')){
+    const id = el.dataset.keyName;
+    el.textContent = id==='move' ? move : id==='guns' ? guns+wheel : binds.name(id)||'–';
+  }
+}
+const keysScreen = (() => {
+  const {ACTIONS, BY_ID, SLOTS, codeOf} = window.IronholdKeys, screen = $('keysScreen'), note = $('keysNote');
+  const HELP = 'Choose a box, then press the key, mouse button or wheel you want. Each action can have two.\nEsc pauses and the mouse looks around. Those stay as they are.';
+  let waiting = null, swallow = false, opener = null;
+  const rows = ACTIONS.map(a => {
+    const row = document.createElement('div'), name = document.createElement('span'); row.className = 'bind'; name.textContent = a.name;
+    row.append(name, ...Array.from({length:SLOTS}, (_,slot) => {
+      const b = document.createElement('button'); b.type = 'button';
+      b.addEventListener('click', () => { waiting = {id:a.id, slot}; say('Press a key for '+a.name+'. Esc cancels, Backspace leaves it empty.'); draw(); });
+      return b;
+    }));
+    $('keysList').appendChild(row);
+    return row;
+  });
+  const say = text => { note.style.whiteSpace = 'pre-line'; note.textContent = text; };
+  function draw(){
+    ACTIONS.forEach((a,i) => {
+      const codes = binds.slots(a.id);
+      rows[i].classList.toggle('unset', !codes.some(Boolean));
+      rows[i].querySelectorAll('button').forEach((b,slot) => {
+        const wait = waiting?.id===a.id && waiting.slot===slot, label = binds.label(codes[slot]);
+        b.textContent = wait ? 'PRESS A KEY' : label || (codes.some(Boolean) ? '—' : 'NOT SET');
+        b.classList.toggle('wait', wait); b.classList.toggle('empty', !label);
+        b.setAttribute('aria-label', `${a.name}, ${slot?'second':'first'} key: ${label||'not set'}`);
+      });
+    });
+  }
+  function choose(code){
+    const {id, slot} = waiting, {error, took} = binds.assign(id, slot, code);
+    if (error){ say(error[0]+error.slice(1).toLowerCase()+'. Press another one, or Esc to cancel.'); return; }
+    waiting = null;
+    say(!took ? `${BY_ID[id].name} is now on ${binds.label(code)}.` :
+      `${BY_ID[id].name} is now on ${binds.label(code)}, which was ${BY_ID[took].name}. ` +
+      (binds.name(took) ? `${BY_ID[took].name} is still on ${binds.name(took)}.` : `${BY_ID[took].name} has no key now.`));
+    draw(); showKeys();
+  }
+  const stopWaiting = () => { if (waiting){ waiting = null; say(HELP); draw(); } };
+  function close(){
+    if (screen.classList.contains('hide')) return;
+    waiting = null; screen.classList.add('hide'); updateAmmoUI(); opener?.focus();
+  }
+  function open(from){ opener = from; say(HELP); draw(); screen.classList.remove('hide'); rows[0].querySelector('button').focus(); }
+
+  /* These run before the game's own listeners, which don't see a key being chosen. */
+  addEventListener('keydown', e => {
+    if (screen.classList.contains('hide')) return;
+    if (!waiting){ if (e.code==='Escape') close(); return; }
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (e.repeat) return;
+    if (e.code==='Escape') return stopWaiting();
+    if (e.code==='Backspace'){
+      const {id, slot} = waiting; binds.clear(id, slot); waiting = null;
+      say(binds.name(id) ? `${BY_ID[id].name} is on ${binds.name(id)}.` : `${BY_ID[id].name} has no key now.`); draw(); showKeys(); return;
+    }
+    if (!e.shiftKey && !e.altKey && !e.ctrlKey) binds.learn(e.code, e.key);
+    choose(codeOf(e));
+  }, true);
+  addEventListener('mousedown', e => {
+    if (!waiting) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    swallow = true; choose('Mouse'+e.button);
+  }, true);
+  addEventListener('mouseup', e => { if (swallow){ if (e.button) e.preventDefault(); setTimeout(()=>{ swallow = false; }); } }, true);
+  for (const type of ['click','auxclick']) addEventListener(type, e => { if (swallow){ e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  addEventListener('wheel', e => {
+    if (!waiting || !e.deltaY) return;
+    e.preventDefault(); e.stopImmediatePropagation(); choose(e.deltaY>0?'WheelDown':'WheelUp');
+  }, {capture:true, passive:false});
+  addEventListener('blur', stopWaiting);
+  for (const b of document.querySelectorAll('[data-keys-open]')) b.addEventListener('click', () => open(b));
+  $('keysDone').addEventListener('click', close);
+  $('keysReset').addEventListener('click', () => { waiting = null; binds.reset(); say('All keys are back to the usual ones.'); draw(); showKeys(); });
+  /* Chrome and Edge can say what is printed on each key; elsewhere it is learned as keys are chosen. */
+  navigator.keyboard?.getLayoutMap?.().then(map => { for (const [code, text] of map) binds.learn(code, text); showKeys(); draw(); }).catch(()=>{});
+  return {close};
+})();
 
 document.addEventListener('pointerlockchange', ()=>{
   const locked = document.pointerLockElement === document.body;
@@ -7314,7 +7442,7 @@ function updatePlayer(dt){
 
   /* scope sway: two slow sines at different rates so the drift never repeats
      on an obvious beat. holding shift settles it for three seconds. */
-  const shiftDown = !!(keys['ShiftLeft']||keys['ShiftRight']);
+  const shiftDown = held('sprint');
   if (scoped && shiftDown && !player.breathLock && player.breath<=0){
     player.breath = BREATH_TIME; player.breathHeld = true;
   }
@@ -7338,10 +7466,10 @@ function updatePlayer(dt){
 
   if (!localMP) { // offline path; multiplayer uses shared fixed-tick motor
   /* ---- stance ---- */
-  const wantCrouch = !!(keys['ControlLeft']||keys['ControlRight']||keys['KeyC']);
+  const wantCrouch = held('crouch');
   const speedNow = Math.hypot(player.vel.x, player.vel.z);
   const wantSprint = shiftDown && !wantCrouch && !player.ads &&
-                     keys['KeyW'] && player.reloadT<=0;
+                     held('forward') && player.reloadT<=0;
   if (!wantCrouch && player.crouch){
     /* only stand if there's headroom */
     const ceil = ceilingAt(player.pos.x, player.pos.z, player.pos.y+CROUCH_H);
@@ -7352,8 +7480,8 @@ function updatePlayer(dt){
   player.height = damp(player.height, player.crouch?CROUCH_H:STAND_H, 13, dt);
 
   /* ---- wish direction ---- */
-  const f = (keys['KeyW']?1:0) - (keys['KeyS']?1:0);
-  const s = (keys['KeyD']?1:0) - (keys['KeyA']?1:0);
+  const f = (held('forward')?1:0) - (held('back')?1:0);
+  const s = (held('right')?1:0) - (held('left')?1:0);
   const sy = Math.sin(player.yaw), cy = Math.cos(player.yaw);
   let wx = (-sy*f) + (cy*s);
   let wz = (-cy*f) - (sy*s);
@@ -7388,7 +7516,7 @@ function updatePlayer(dt){
   const spacePressed = player.spaceEdge; player.spaceEdge = false;
   if (player.onGround) player.jumpsLeft = 1;               // the air hop
   let jumpedNow = false;
-  if (keys['Space'] && player.onGround && !player.crouch){
+  if (held('jump') && player.onGround && !player.crouch){
     player.vel.y = JUMP_V;
     player.onGround = false;
     player.jumpsLeft = 1;
@@ -7398,7 +7526,7 @@ function updatePlayer(dt){
   if (!jumpedNow && !player.onGround && player.mantleT<=0){
     /* holding space into a ledge climbs it; a fresh tap does too, so the
        double jump is only spent when there's nothing to grab */
-    if (keys['Space'] && player.vel.y < 2.6){
+    if (held('jump') && player.vel.y < 2.6){
       const led = findMantle();
       if (led) startMantle(led);
     }
@@ -7520,7 +7648,7 @@ function updatePlayer(dt){
     player.pitch + player.recoilPitch - player.landShake*0.10 - (player.mantleTilt||0)
       + sY*0.6*steady + scopeSwayY,
     player.yaw + player.recoilYaw + scopeSwayX,
-    (bobR + sR)*steady + ((keys['KeyA']?0.014:0) - (keys['KeyD']?0.014:0))*steady
+    (bobR + sR)*steady + ((held('left')?0.014:0) - (held('right')?0.014:0))*steady
   );
 
   /* ---- fov ---- */
@@ -7871,7 +7999,7 @@ function resetWorldState(){
 const racks = $('racks');
 ['RIFLE','SHOTGUN','PISTOL','SNIPER'].forEach((kind, slot) => {
   const rack = document.createElement('div'); rack.className = 'rack';
-  rack.innerHTML = `<h3><b>${slot+1}</b>${kind}</h3>`;
+  rack.innerHTML = `<h3><b data-key-name="gun${slot+1}"></b>${kind}</h3>`;
   const shots = w => Math.round(60/(w.pumpTime || w.boltTime || 60/w.rpm));
   const bar = (name, v, most) => `<span>${name}<i style="--v:${Math.round(clamp(v/most, .03, 1)*100)}%"></i><em>${v}</em></span>`;
   for (const w of GUNS) if (window.IronholdArsenal.slotOf(w.number)===slot){
@@ -7888,6 +8016,7 @@ const racks = $('racks');
   }
   racks.appendChild(rack);
 });
+showKeys();
 function showPick(){
   for (const card of racks.querySelectorAll('.gun')) card.setAttribute('aria-pressed', String(WEAPONS.some(w => w.number===+card.dataset.gun)));
 }
@@ -7924,6 +8053,7 @@ function showStandings(list){
 function endGame(win){
   if (G.over) return;
   G.over=true; G.running=false; G.started=false;
+  keysScreen.close();
   // Match results take priority over the persistent multiplayer life notice.
   if(localMP)document.getElementById('mpLife').classList.remove('on');
   document.getElementById('mpShield').classList.remove('on');
@@ -8323,11 +8453,11 @@ const localMP = (() => {
   function makeInput(seq){
     const active=G.running&&!G.paused&&!player.dead;
     const wantedWeapon=player.switchTo>=0?player.switchTo:player.weapon;
-    const input={seq,forward:active?+(!!keys.KeyW)-+(!!keys.KeyS):0,
-      strafe:active?+(!!keys.KeyD)-+(!!keys.KeyA):0,yaw:player.yaw,pitch:player.pitch,
-      sprint:active&&!!(keys.ShiftLeft||keys.ShiftRight),
-      crouch:active&&!!(keys.ControlLeft||keys.ControlRight||keys.KeyC),
-      jump:active&&!!keys.Space,reload:active&&(reloadRequest||!!keys.KeyR),
+    const input={seq,forward:active?+held('forward')-+held('back'):0,
+      strafe:active?+held('right')-+held('left'):0,yaw:player.yaw,pitch:player.pitch,
+      sprint:active&&held('sprint'),
+      crouch:active&&held('crouch'),
+      jump:active&&held('jump'),reload:active&&(reloadRequest||held('reload')),
       jumpPress:jumpPressCounter,reloadPress:reloadPressCounter,weapon:wantedWeapon,
       ads:active&&!!player.ads&&player.switching<=0};
     if(active)reloadRequest=false;
