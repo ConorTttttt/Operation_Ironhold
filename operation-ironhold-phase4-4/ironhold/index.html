@@ -3924,6 +3924,7 @@ const contactShadows = (()=>{
    exists so the play space reads as a cut-out of somewhere larger instead of a
    60m island. It parallaxes properly, which a painted backdrop cannot.
    ------------------------------------------------------------------------- */
+const farMats = [];
 {
   /* the play area's textured slab stops at 38m; this carries the ground out to
      the horizon so distant structures have something to stand on */
@@ -3938,6 +3939,9 @@ const contactShadows = (()=>{
      surface that out-radiates the fog colour turns into a white cut-out */
   const dm = (c)=> new THREE.MeshLambertMaterial({ color:sRGB(c) });
   const MD = { hull:dm(0x3c3b37), dark:dm(0x2e2e2c), rust:dm(0x3f3128), pale:dm(0x46453f), steel:dm(0x35383c) };
+  for (const k in MD) MD[k].name = 'far_'+k;
+  far.material.name = 'far_ground';
+  farMats.push(far.material, ...Object.values(MD));
   const put = (geo, mat, x,y,z, ry, sx,sy,sz)=>{
     const m = new THREE.Mesh(geo, mat);
     m.position.set(x,y,z);
@@ -5659,6 +5663,7 @@ function fitGun(w, code){
   w.vm?.showFit?.();
 }
 
+const gunMats = new Set(); let dressGuns = () => {};       // see HIGH
 /* Skins: a gun's own material is repainted, so nothing more is loaded. See multiplayer/gun-skins.js. */
 const patternScale = n => window.IronholdArsenal.slotOf(n)===2 ? .6 : 1;      // pistols are small
 function paintGun(w){
@@ -5676,6 +5681,8 @@ function loadGun(w){
     if (w.vm !== vm){ freeModel(gltf.scene); return; }       // put back while it was loading
     window.IronholdSkins.markParts(gltf.scene, THREE, w.id);     // before it is first drawn
     (g.use || (() => useGunModel(w, g, gltf)))(w, gltf);
+    gltf.scene.traverse(o => { if (o.isMesh && /_Atlas$/.test(o.material.name)){ o.material.userData.gun = g.file; gunMats.add(o.material); } });
+    dressGuns();
     fittable(w, gltf); paintGun(w); drawSkinScreen();
     if (warmed) sendTextures([gltf.scene]);
   });
@@ -5686,6 +5693,7 @@ function freeModel(root){
     o.geometry.dispose();
     for (const k in o.material) if (o.material[k] && o.material[k].isTexture) o.material[k].dispose();
     o.material.dispose();
+    if (gunMats.delete(o.material)) dressGuns(o.material);
   });
 }
 function putBack(w){
@@ -10206,13 +10214,13 @@ function keepStillShadows(still){
 
 /* =========================================================================
    HIGH SURFACES
-   Better ground, brick, cast concrete and container surfaces for the higher
-   graphics levels. Each is a small script beside its pictures in
+   Better ground, brick, cast concrete, containers, fence, far buildings, crates and
+   guns for the higher graphics levels. Each is a small script beside its pictures in
    assets/textures/high/, fetched the first time a level asks for it. Only looks
    change: nothing here moves a surface, so cover and bullets are the same as ever.
    ========================================================================= */
 const HIGH = (() => {
-  const NAMES = ['ground', 'brick', 'concrete', 'containers'], known = {}, plain = new Map();
+  const NAMES = ['ground', 'brick', 'concrete', 'containers', 'fence', 'far', 'crates', 'guns'], known = {}, plain = new Map();
   const fetched = {}; let wanted = [];
   /* world position and direction, and the shared helpers, for a surface's own GLSL */
   const HEAD = '\nvarying vec3 vHiPos;\nvarying vec3 vHiDir;\n', COMMON = `
@@ -10234,10 +10242,20 @@ const HIGH = (() => {
     for (const k in h.pictures){ const [t, done] = picture(k, h.pictures[k]); h.tex[k] = t; loads.push(done); }
     return Promise.all(loads);
   }).catch(() => { console.warn('High surface not used: '+name); delete known[name]; }));
+  /* pictures for one material alone, such as one gun's: the surface's own(m) says which */
+  const mine = new Map();
+  const fetchOwn = (name, m) => {
+    const {own} = known[name];
+    if (!own || mine.has(m)) return mine.get(m)?.done;
+    const got = {tex:{}}, asked = own(m); mine.set(m, got);
+    return got.done = Promise.all(Object.keys(asked).map(k => {
+      const [t, done] = picture(asked[k].file, asked[k]); got.tex[k] = t; return done;
+    })).catch(() => { console.warn('High surface not used: '+name+' '+m.name); got.failed = true; });
+  };
   const bumps = (m, map) => {
     const r = relief.find(r => r[0]===m);
     if (r) r[1] = map;
-    if (m.normalMap) m.normalMap = map;
+    if (m.normalMap || !r) m.normalMap = map;
   };
   /* three.js remembers a material's old shaders but not the pictures that went with them,
      so they are thrown away at every change. Pictures no longer shown leave the graphics card. */
@@ -10246,12 +10264,15 @@ const HIGH = (() => {
     for (const t of on) t.idle = false;
     for (const t of off){ t.idle = true; t.dispose(); }
   };
+  /* a gun's skin is painted on top of its high surface */
+  const beneathSkin = (m, change) => m.userData.paint ? window.IronholdSkins.under(m, THREE, change) : change();
   const dress = (name, m) => {
-    if (plain.has(m)) return;
-    const h = known[name], r = relief.find(r => r[0]===m), look = h.look(m, h.tex);
-    const was = {map:m.map, normal:r && r[1], scale:m.normalScale.clone(), roughness:m.roughness,
+    if (plain.has(m) || mine.get(m)?.failed) return;
+    const h = known[name], r = relief.find(r => r[0]===m), all = {...h.tex, ...mine.get(m)?.tex}, look = h.look(m, all);
+    const was = {map:m.map, normal:r ? r[1] : m.normalMap, scale:m.normalScale?.clone(), roughness:m.roughness, set:{},
                  patch:m.onBeforeCompile, key:m.customProgramCacheKey};
-    const patch = m.ungrained || was.patch, tex = Object.values(h.tex);
+    const patch = m.ungrained || was.patch, tex = Object.values(all);
+    for (const k in look.set||{}){ was.set[k] = m[k]; m[k] = look.set[k]; }
     was.off = [look.map && was.map, look.normalMap && was.normal, name==='ground' && TEX.yard].filter(Boolean); was.on = tex;
     plain.set(m, was);
     if (look.map) m.map = look.map;
@@ -10262,14 +10283,14 @@ const HIGH = (() => {
       if (!look.replacesPatch) patch.call(m, sh);
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>'+HEAD+(look.vertexHead||''))
         .replace('#include <project_vertex>', `#include <project_vertex>
-          { vec4 hiP = vec4(transformed, 1.0); vec3 hiN = objectNormal;
+          { vec4 hiP = vec4(transformed, 1.0); vec3 hiN = normal;
             #ifdef USE_INSTANCING
               hiP = instanceMatrix*hiP; hiN = mat3(instanceMatrix)*hiN;
             #endif
             vHiPos = (modelMatrix*hiP).xyz; vHiDir = normalize(mat3(modelMatrix)*hiN); }
           ${look.vertex||''}`);
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>'+HEAD+COMMON);
-      look.patch(sh, h.tex);
+      look.patch(sh, all);
     };
     m.customProgramCacheKey = () => 'high-'+name+(look.key||'');
     /* drawn after everything that hides it, so hidden parts cost nothing */
@@ -10278,15 +10299,18 @@ const HIGH = (() => {
   };
   const undress = m => {
     const was = plain.get(m); plain.delete(m);
-    m.map = was.map; if (was.normal) bumps(m, was.normal);
-    m.normalScale.copy(was.scale); m.roughness = was.roughness;
+    if ('map' in m) m.map = was.map;
+    if (was.normal) bumps(m, was.normal);
+    if (was.scale) m.normalScale.copy(was.scale);
+    m.roughness = was.roughness; Object.assign(m, was.set);
     m.onBeforeCompile = was.patch; m.customProgramCacheKey = was.key;
     if (m.userData.mesh) m.userData.mesh.renderOrder = 0;
     swapped(m, was.on, was.off);
   };
   const materials = {
     ground:() => [MAT.floor], brick:() => [MAT.wall], concrete:() => [MAT.concrete],
-    containers:() => relief.map(r => r[0]).filter(m => /^container_/.test(m.name))
+    containers:() => relief.map(r => r[0]).filter(m => /^container_/.test(m.name)),
+    fence:() => [MAT.fence], far:() => farMats, crates:() => relief.map(r => r[0]).filter(m => m.name==='crate'), guns:() => [...gunMats]
   };
   return {
     NAMES,
@@ -10296,10 +10320,16 @@ const HIGH = (() => {
     async use(names, ready){
       wanted = names;
       await Promise.all([ready, ...names.map(fetchOne)]);
+      await Promise.all(names.filter(n => known[n]).flatMap(n => materials[n]().map(m => fetchOwn(n, m))));
       if (wanted !== names) return;                       // changed again meanwhile
       const keep = new Set(names.filter(n => known[n]).flatMap(n => materials[n]()));
-      for (const m of [...plain.keys()]) if (!keep.has(m)) undress(m);
-      for (const n of names) if (known[n]) materials[n]().forEach(m => dress(n, m));
+      for (const m of [...plain.keys()]) if (!keep.has(m)) beneathSkin(m, () => undress(m));
+      for (const n of names) if (known[n]) materials[n]().forEach(m => { if (!plain.has(m)) beneathSkin(m, () => dress(n, m)); });
+    },
+    /** A gun has been loaded, or this one's material thrown away. */
+    guns(gone){
+      if (gone){ for (const t of Object.values(mine.get(gone)?.tex || {})) t.dispose(); mine.delete(gone); plain.delete(gone); }
+      else if (wanted.includes('guns')) this.use([...wanted]);
     }
   };
 })();
@@ -10313,6 +10343,7 @@ const HIGH = (() => {
     return HIGH.use(on ? HIGH.NAMES.filter(n => !only || only.split(',').includes(n)) : [], ready);
   };
   modelLoads.push(chooseSurfaces(Promise.all(modelLoads.slice())));
+  dressGuns = m => HIGH.guns(m);
 }
 
 spawnEnemies();
