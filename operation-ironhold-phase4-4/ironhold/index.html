@@ -9761,11 +9761,10 @@ const localMP = (() => {
   /** Score this player's own shots, once the host has confirmed them. Pellets of one
       shot are one hit, and as in single player only a killing headshot counts. */
   function countHit({part,seq,killed}){
-    if(Items.isBlast(seq))return;
     if(!countedHits.has(seq)){countedHits.add(seq);G.hits++;}
     if(killed&&part==='head')G.headshots++;
   }
-  const hostHit=m=>{markHit(m.part,m.seq);countHit(m);if(m.killed)killed(m);};
+  const hostHit=m=>{markHit(m.part,m.seq);if(!Items.isBlast(m.seq))countHit(m);if(m.killed)killed(m);};
   function hostFinished(win){if(!ended){ended=true;endGame(win);}}
   /** Bring the host's screen up to the latest tick. */
   function showHost(me){
@@ -9968,7 +9967,7 @@ const localMP = (() => {
       const blast=m.type==='hit-confirmed'&&Items.isBlast(m.seq)&&snap?.items?.find(i=>Items.blastSeq(i.id)===m.seq);
       if(m.type==='hit-confirmed'&&m.shooter===me&&m.target===me&&G.started)hurt({seq:m.seq,part:m.part,killed:m.killed,from:blast,by:me});
       else if(m.type==='hit-confirmed'&&m.shooter===me&&m.seq>0){
-        markHit(m.part,m.seq);countHit(m);if(m.killed)killed(m);
+        markHit(m.part,m.seq);if(!Items.isBlast(m.seq))countHit(m);if(m.killed)killed(m);
       }
       if(m.type==='hit-confirmed'&&m.shooter!==me&&G.started&&other(m.shooter)){
         if(m.target===me)hurt({seq:m.seq,part:m.part,killed:m.killed,from:blast||snap?.players[m.shooter],by:m.shooter});
