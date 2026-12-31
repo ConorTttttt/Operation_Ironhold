@@ -12,7 +12,7 @@
  * the page starts with that player's id, as in `p3{"type":...}`. The id says
  * which link a message came over, so a player can't pass for another.
  */
-const fs=require('node:fs'),crypto=require('node:crypto'),http=require('node:http'),cp=require('node:child_process'),path=require('node:path');
+const fs=require('node:fs'),crypto=require('node:crypto'),http=require('node:http'),cp=require('node:child_process'),path=require('node:path'),os=require('node:os');
 const {parse,MAX_MESSAGE}=require('../game-wire.cjs');
 const {seal,unseal,makeSeen,isFresh,authorizeMatch,group}=require('./contract.cjs');
 const {ReliableEvents,validateReceipt}=require('./delivery.cjs');
@@ -31,7 +31,7 @@ function verifyDriver(executable,hash){if(typeof executable!=='string'||typeof h
  const buf=fs.readFileSync(executable),sum=crypto.createHash('sha256').update(buf).digest('hex');
  if(!sameString(sum.toLowerCase(),hash.toLowerCase()))throw Error('native MoQ driver hash mismatch');return executable;}
 function createSidecar({host='127.0.0.1',port=9564,role,room,mode,token,driver,driverSha256,
- driverArgs=[],links=null,env=process.env,allowTestFixture=false,
+ driverArgs=[],links=null,priority=0,env=process.env,allowTestFixture=false,
  moqDialect='moq-ietf-draft14',admissionType='holochain'}={}){
  if(!localAddress(host)||!Number.isInteger(port)||(!(allowTestFixture&&port===0)&&(port<1024||port>65535))||!['host','client'].includes(role)||!ID.test(room||'')||
  !['coop','pvp'].includes(mode)||typeof token!=='string'||token.length<24||token.length>128)
@@ -152,6 +152,7 @@ function createSidecar({host='127.0.0.1',port=9564,role,room,mode,token,driver,d
   if(lines.length>MAX_MESSAGE*4){fail('oversized native IPC');child?.kill();}}
  function start(){
   child=cp.spawn(driver,driverArgs,{stdio:['pipe','pipe','inherit'],env:{...env,...linkEnv,IRONHOLD_ROLE:role,IRONHOLD_ROOM:room,IRONHOLD_MODE:mode},shell:false});
+  if(priority&&child.pid)try{os.setPriority(child.pid,priority);}catch{}
   child.stdout.on('data',onDriverBytes);child.stdin.on('error',()=>{});
   child.on('error',e=>{fail('native MoQ process failed');});
   child.on('exit',()=>{child=null;fail('native MoQ process exited');});

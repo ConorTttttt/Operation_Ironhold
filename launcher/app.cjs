@@ -14,9 +14,13 @@ const TYPES={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=
 /* ---- the connection, in its own process ---------------------------------- */
 function runSidecar(){
   const {createSidecar}=require(process.env.IRONHOLD_SIDECAR),v=process.env;
+  // Drawing can use every processor, and Windows then left the connection waiting
+  // for seconds. It needs very little time, so it goes first. Linux doesn't allow this.
+  const priority=os.constants.priority.PRIORITY_HIGH;
+  try{os.setPriority(priority);}catch{}
   const app=createSidecar({role:v.IRONHOLD_ROLE,room:v.IRONHOLD_ROOM,mode:v.IRONHOLD_MODE,port:+v.IRONHOLD_LOCAL_PORT,
     token:v.IRONHOLD_LOCAL_TOKEN,driver:v.IRONHOLD_MOQ_DRIVER,driverSha256:v.IRONHOLD_MOQ_DRIVER_SHA256,
-    moqDialect:'moq-ietf-draft16',admissionType:'manual-pinned-lan',links:v.IRONHOLD_LINKS?JSON.parse(v.IRONHOLD_LINKS):null});
+    moqDialect:'moq-ietf-draft16',admissionType:'manual-pinned-lan',priority,links:v.IRONHOLD_LINKS?JSON.parse(v.IRONHOLD_LINKS):null});
   const stop=()=>app.close().finally(()=>process.exit(0));
   // The app holds the other end of stdin, so this also fires if the app dies.
   process.stdin.on('end',stop).on('error',stop).resume();
