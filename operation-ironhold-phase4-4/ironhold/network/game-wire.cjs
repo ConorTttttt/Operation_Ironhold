@@ -4,7 +4,7 @@
  * supplied by the client is never sufficient authorization.
  */
 const {pack,unpack}=require('./compact-wire.cjs');
-const {IDS:GUN_IDS,validPick,validKit}=require('../multiplayer/arsenal.js');
+const {IDS:GUN_IDS,validPick,validKit}=require('../multiplayer/arsenal.js'),{validSkins}=require('../multiplayer/gun-skins.js');
 const PROTOCOL=1, MAX_MESSAGE=16384;
 const INPUT_FIELDS=new Set(['seq','forward','strafe','yaw','pitch','sprint','crouch','jump','reload','weapon','jumpPress','reloadPress','ads']);
 const FROM_CLIENT=new Set(['hello','ready','input','shot','ping','pong']);
@@ -24,8 +24,8 @@ const goodShot=(s,before)=>isObj(s)&&Object.keys(s).length===(s.view===undefined
 // Players are p1 (the host), p2, p3 and p4, with none left out.
 const PLAYER=/^p[1-4]$/;
 const playerIds=o=>{const ids=isObj(o)?Object.keys(o).sort():[];return ids.length>=2&&ids.length<=4&&ids.every((id,i)=>id==='p'+(i+1))?ids:null;};
-// The guns a player chose and what is fitted to them, each left out when standard.
-const goodGuns=p=>(p.guns===undefined||validPick(p.guns))&&(p.kit===undefined||validKit(p.kit,p.guns));
+// The guns a player chose, what is fitted to them and their skins, each left out when standard.
+const goodGuns=p=>(p.guns===undefined||validPick(p.guns))&&(p.kit===undefined||validKit(p.kit,p.guns))&&(p.skins===undefined||validSkins(p.skins));
 // Several players' snapshot: every shot names its shooter, and teams cover everyone.
 function goodGroup(s){
  const ids=playerIds(s.players);
