@@ -80,9 +80,9 @@ function closeHand(rest,sd,amount,index,thumb){
    weapon sits when it is up: relative to the middle of the shoulders. */
 const HOLDS={
   long:{right:[0,-.095,.088],left:[0,-.026,-.30],up:[.085,.075,-.315]},
-  shotgun:{right:[0,-.11,.095],left:[0,-.05,-.34],up:[.085,.075,-.315]},
-  sniper:{right:[0,-.135,.12],left:[0,-.05,-.36],up:[.085,.075,-.36]},
-  pistol:{right:[0,-.045,.03],left:[-.012,-.055,.025],up:[.03,.10,-.50]}
+  shotgun:{right:[0,-.082,.104],left:[0,-.044,-.34],up:[.085,.075,-.315]},
+  sniper:{right:[0,-.088,.095],left:[0,-.036,-.30],up:[.085,.075,-.36]},
+  pistol:{right:[0,-.050,.033],left:[-.012,-.058,.030],up:[.03,.10,-.50]}
 };
 
 /* ---- one soldier ------------------------------------------------------- */

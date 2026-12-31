@@ -915,7 +915,9 @@ const SFX = (function(){
     tone({type:'square',f0:240,f1:120,dur:.07,gain:.10,lp:1800}); }
   /** The last click of a reload: the bolt, slide or pump going home. */
   function boltClick(kind=held()){
-    if (play(kind==='shotgun'||kind==='sniper' ? kind+'_forward' : kind+'_bolt', {gain:.30})) return;
+    /* the pump and the bolt are pulled back first; the clips are timed to these */
+    if (kind==='shotgun'||kind==='sniper' ? play(kind+'_back', {gain:.30}) && play(kind+'_forward', {gain:.30, delay:kind==='sniper'?.42:.18})
+                                          : play(kind+'_bolt', {gain:.30})) return;
     noise({type:'highpass',freq:3200,gain:.24,dur:.05,atk:.001});
     tone({type:'square',f0:1100,f1:600,dur:.04,gain:.08,lp:5000}); }
   function draw(kind){
@@ -4726,23 +4728,59 @@ WEAPONS.forEach(w=>{
   w.spread = w.spreadBase;
 });
 
-/* The rifle is a real model, which takes the place of the built one when it has
-   loaded. Its clips are posed from the game's own timers rather than played, so
+/* The guns are real models, which take the place of the built ones when they have
+   loaded. Their clips are posed from the game's own timers rather than played, so
    ammo, reload and fire timing stay exactly where they were. */
-loadModel('assets/weapons/m4_carbine_fp.glb', gltf => {
-  const vm = WEAPONS[0].vm, root = gltf.scene.getObjectByName('Weapon_M4_Root');
-  const at = name => root.getObjectByName(name);
-  const mag = at('Magazine_Animated');
-
+function gunRig(gltf){
   gltf.scene.traverse(o => {
     if (!o.isMesh) return;
     const m = o.material;
     for (const k of ['map','normalMap','roughnessMap','metalnessMap','aoMap'])
       if (m[k]) m[k].anisotropy = Math.min(8, MAXANISO);
-    if (m.name === 'M_M4_Atlas'){ m.roughness = 1.35; m.metalness = 0.6; }   // the flat light here burns out the worn edges
+    /* the flat light here burns out worn edges, and the wide flat tops of the newer guns even more */
+    if (m.name === 'M_M4_Atlas'){ m.roughness = 1.35; m.metalness = 0.6; }
+    if (m.name === 'M_Gun_Atlas'){ m.roughness = 1.9; m.metalness = 0.6; }
     if (m.name === 'M_OpticGlass'){ m.depthWrite = false; o.renderOrder = 1; }
     if (m.name === 'M_Reticle'){ m.depthWrite = false; o.renderOrder = 2; }
   });
+  const mixer = new THREE.AnimationMixer(gltf.scene), act = {};
+  for (const clip of gltf.animations) act[clip.name] = mixer.clipAction(clip);
+  const stop = (...names) => { for (const n of names) if (act[n]) act[n].stop(); };
+  /** Shows a clip as it is t seconds in. */
+  const pose = (name, t, weight=1) => {
+    const a = act[name];
+    if (!a.isScheduled()){ a.reset(); a.play(); }
+    a.paused = true; a.time = clamp(t, 0, a.getClip().duration); a.setEffectiveWeight(weight);
+  };
+  return {
+    at:name => gltf.scene.getObjectByName(name), mixer, act, pose, stop,
+    /** Reloading, being drawn, or just held. reload and draw run 0..1, or are -1. */
+    hold(reload, draw, ads){
+      const now = reload >= 0 ? 'Reload' : draw >= 0 ? 'Draw' : 'Idle', T = act[now].getClip().duration;
+      stop(...['Reload','Draw','Idle'].filter(n => n !== now));
+      if (now === 'Idle') pose('Idle', (perfNow/1000) % T, 1-ads);
+      else pose(now, (now==='Reload' ? reload : draw)*T);
+    },
+    /** Puts the model in the viewmodel, with its Socket_ADS on the line of sight, `far` from the eye. */
+    install(vm, far, hip, hipRot){
+      for (const o of vm.group.children.slice()) vm.group.remove(o);
+      vm.group.add(gltf.scene);
+      const sight = this.at('Socket_ADS').position;
+      vm.muzzle = this.at('Socket_Muzzle');
+      vm.basePos.set(...hip); vm.baseRot.set(...hipRot);
+      vm.adsPos.set(0, -sight.y*VM_SCALE, -far);
+      vm.adsRef = far - sight.z*VM_SCALE;
+    }
+  };
+}
+
+loadModel('assets/weapons/m4_carbine_fp.glb', gltf => {
+  /* the game has its own recoil, so firing only takes the bolt's movement */
+  const shot = gltf.animations.find(c => c.name === 'Fire');
+  shot.tracks = shot.tracks.filter(t => !/^Weapon_M4_Root/.test(t.name));
+  const vm = WEAPONS[0].vm, rig = gunRig(gltf), at = rig.at;
+  const root = at('Weapon_M4_Root'), mag = at('Magazine_Animated');
+
   const glow = vm.dotGlow;
   glow.scale.set(0.006, 0.006, 1); glow.position.set(0, 0, -0.0285); glow.renderOrder = 3;
   at('Socket_ADS').add(glow);
@@ -4753,46 +4791,53 @@ loadModel('assets/weapons/m4_carbine_fp.glb', gltf => {
   root.add(vm.hands);
   const HOLD = new THREE.Vector3(-0.006, -0.058, -0.235);
 
-  const mixer = new THREE.AnimationMixer(gltf.scene), act = {};
-  for (const clip of gltf.animations){
-    /* the game has its own recoil, so firing only takes the bolt's movement */
-    if (clip.name === 'Fire') clip.tracks = clip.tracks.filter(t => !/^Weapon_M4_Root/.test(t.name));
-    act[clip.name] = mixer.clipAction(clip);
-  }
-  const pose = (name, t, weight) => {
-    const a = act[name];
-    if (!a.isScheduled()){ a.reset(); a.play(); }
-    a.paused = true; a.time = clamp(t, 0, a.getClip().duration); a.setEffectiveWeight(weight);
-  };
   const span = (t, a, b) => { const k = clamp((t-a)/(b-a), 0, 1); return k*k*(3-2*k); };
   const toMag = new THREE.Vector3(), CATCH = new THREE.Vector3(-0.062, -0.050, -0.050);
 
-  /* reload and draw run 0..1, or are -1 when they aren't happening */
-  vm.animate = (reload, draw, sinceShot, ads) => {
-    const now = reload >= 0 ? 'Reload' : draw >= 0 ? 'Draw' : 'Idle';
-    for (const n of ['Reload','Draw','Idle']) if (n !== now) act[n].stop();
-    if (now === 'Reload') pose('Reload', reload*act.Reload.getClip().duration, 1);
-    else if (now === 'Draw') pose('Draw', draw*act.Draw.getClip().duration, 1);
-    else pose('Idle', (perfNow/1000) % act.Idle.getClip().duration, 1-ads);
-    pose('Fire', sinceShot, 1);
-    mixer.update(0);
+  vm.animate = ({reload, draw, sinceShot, ads}) => {
+    rig.hold(reload, draw, ads);
+    rig.pose('Fire', sinceShot);
+    rig.mixer.update(0);
 
     lh.position.copy(HOLD);
     if (reload >= 0){
-      const t = reload*act.Reload.getClip().duration;
+      const t = reload*rig.act.Reload.getClip().duration;
       toMag.set(-0.012, -0.155, 0.01).add(mag.position);
       lh.position.lerp(toMag, span(t,0.08,0.26) * (1-span(t,1.56,1.74)))
                  .lerp(CATCH, span(t,1.60,1.76) * (1-span(t,1.86,2.10)));
     }
   };
 
-  for (const o of vm.group.children.slice()) vm.group.remove(o);
-  vm.group.add(gltf.scene);
-  vm.muzzle = at('Socket_Muzzle');
+  rig.install(vm, 0.50, [0.150, -0.170, -0.560], [-0.030, 0.150, 0.060]);
   vm.reloadCues = [.12, .61, .85];
-  vm.basePos.set(0.150, -0.170, -0.560); vm.baseRot.set(-0.030, 0.150, 0.060);
-  vm.adsPos.set(0, -at('Socket_ADS').position.y*VM_SCALE, -0.50);
-  vm.adsRef = 0.50 - at('Socket_ADS').position.z*VM_SCALE;
+});
+
+/* The other three carry their hands in their clips. `cycle` is the clip that follows
+   a shot: Fire runs on its own, Pump and Bolt on the game's timer. The reload cues
+   are when each sound starts, so that it lands on what the hands are doing. */
+const GUN_MODELS = [
+  { slot:1, file:'ks12_shotgun', cycle:'Pump', far:.50, hip:[0.150,-0.165,-0.560], rot:[-0.030,0.150,0.060], cues:[.04,.38,.83] },
+  { slot:2, file:'p9_pistol',    cycle:'Fire', far:.46, hip:[0.100,-0.088,-0.440], rot:[-0.020,0.110,0.050], cues:[.10,.52,.80] },
+  { slot:3, file:'sr7_sniper',   cycle:'Bolt', far:.42, hip:[0.155,-0.185,-0.580], rot:[-0.028,0.150,0.060], cues:[.10,.42,.66] }
+];
+for (const g of GUN_MODELS) loadModel('assets/weapons/'+g.file+'_fp.glb', gltf => {
+  const w = WEAPONS[g.slot], vm = w.vm, rig = gunRig(gltf);
+  const [rh, lh] = w.id==='shotgun' ? [vm.hands.children[0], vm.forend.children.find(c => c.isGroup)] : vm.hands.children;
+  for (const [hand, name] of [[rh,'Hand_Right'], [lh,'Hand_Left']]){
+    hand.position.set(0,0,0); hand.rotation.set(0,0,0); rig.at(name).add(hand);
+  }
+  const slide = rig.at('Slide_Animated');
+  vm.animate = ({reload, draw, sinceShot, ads, cycle}) => {
+    rig.hold(reload, draw, ads);
+    const t = g.cycle==='Fire' ? sinceShot : cycle*rig.act[g.cycle].getClip().duration;
+    if (reload < 0 && t >= 0) rig.pose(g.cycle, t); else rig.stop(g.cycle);
+    rig.mixer.update(0);
+    /* an empty pistol stays open until the slide is let go */
+    if (slide && w.mag===0 && (reload < 0 ? t > .03 : reload < .82)) slide.position.z = Math.max(slide.position.z, .036);
+  };
+  rig.install(vm, g.far, g.hip, g.rot);
+  vm.reloadCues = g.cues;
+  vm.forend = vm.slide = vm.bolt = null;
 });
 
 /* weapon HUD icons (tiny inline SVG silhouettes) */
@@ -5057,6 +5102,10 @@ const undressed = [];                    // built before the files arrived
 for (let i=0; i<SOLDIER_FILES; i++)
   loadModel('assets/characters/soldier-'+(i+1)+'.glb', g => { soldierBodies[i] = window.IronholdSoldiers.prepare(g); dressSoldiers(); });
 loadModel('assets/weapons/m4_carbine_world.glb', g => { soldierGuns[0] = flattenGun(g.scene, 'long'); dressSoldiers(); });
+for (const g of GUN_MODELS) loadModel('assets/weapons/'+g.file+'_world.glb', ({scene:model}) => {
+  soldierGuns[g.slot] = flattenGun(model, WEAPONS[g.slot].id);
+  soldierGuns[g.slot].muzzle = model.getObjectByName('Socket_Muzzle').position.clone();
+});
 
 /** One mesh per material, so a gun in a man's hands is one or two draws. */
 function flattenGun(root, hold){
@@ -5076,7 +5125,7 @@ function flattenGun(root, hold){
   }
   return {model:out, hold};
 }
-/** The gun a soldier holds for weapon slot i. Slots 1 to 3 borrow the shapes of the player's own. */
+/** The gun a soldier holds for weapon slot i. If its file couldn't be loaded, it borrows the built shapes. */
 function soldierGun(i){
   if (!soldierGuns[i]){
     const vm = [null, buildShotgun, buildPistol, buildSniper][i]();
@@ -6023,6 +6072,7 @@ function fireWeapon(shown){
   if (w.id==='shotgun'){
     player.pumpT = w.pumpTime;
     player.pumpEjected = false;
+    player.pumpCue = 0;
   } else if (w.id==='sniper'){
     /* the case only leaves the gun when the bolt is worked */
     player.boltT = w.boltTime;
@@ -7126,16 +7176,18 @@ function updatePlayer(dt){
     player.pumpT -= dt;
     const w2 = WEAPONS[1];
     const k = 1 - player.pumpT/w2.pumpTime;
+    /* each sound takes about 0.15 s to reach its clack, which is when the pump arrives */
+    if (player.pumpCue===0 && k>0.18){ player.pumpCue = 1; SFX.pumpSound(true); }
+    if (player.pumpCue===1 && k>0.55){ player.pumpCue = 2; SFX.pumpSound(false); }
     if (!player.pumpEjected && k>0.42){
       player.pumpEjected = true;
-      SFX.pumpSound(true);
       camera.getWorldDirection(_fwd);
       _rgt.crossVectors(_fwd,_up).normalize();
       const ejPos = camera.position.clone().addScaledVector(_fwd,0.30).addScaledVector(_rgt,0.22);
       ejPos.y -= 0.06;
       ejectShell(ejPos, _rgt.clone().addScaledVector(_fwd,0.1), true);
     }
-    if (player.pumpT<=0){ player.pumpT=0; SFX.pumpSound(false); }
+    if (player.pumpT<=0) player.pumpT=0;
   }
   /* ---- bolt cycle (sniper) ---- */
   if (player.boltT>0){
@@ -7256,16 +7308,18 @@ function updateViewmodel(dt, mdx, mdy){
     const up = easeInOutCubic(clamp(t/0.14,0,1)) * (1-easeInOutCubic(clamp((t-0.80)/0.20,0,1)));
     px -= up*0.030; py += up*0.105; pz -= up*0.060; rz += up*0.10; ry += up*0.12;
   }
-  if (vm.animate) vm.animate(player.reloadT>0 ? 1-player.reloadT/w.reloadTime : -1, drawn,
-                             60/w.rpm - player.fireCooldown, player.adsEase);
+  if (vm.animate) vm.animate({
+    reload: player.reloadT>0 ? 1-player.reloadT/w.reloadTime : -1, draw: drawn,
+    sinceShot: 60/w.rpm - player.fireCooldown, ads: player.adsEase,
+    cycle: player.pumpT>0 && w.pumpTime ? 1-player.pumpT/w.pumpTime : player.boltT>0 && w.boltTime ? 1-player.boltT/w.boltTime : -1});
   /* pump action */
-  if (vm.forend){
+  if (w.pumpTime){
     let slide = 0;
     if (player.pumpT>0){
       const t = 1 - player.pumpT/w.pumpTime;
       slide = t<0.45 ? easeOutCubic(t/0.45) : 1-easeOutCubic((t-0.45)/0.55);
     }
-    vm.forend.position.z = -0.34 + slide*0.105;
+    if (vm.forend) vm.forend.position.z = -0.34 + slide*0.105;
     pz += slide*0.028;
     rx -= slide*0.05;
   }
@@ -7275,7 +7329,7 @@ function updateViewmodel(dt, mdx, mdy){
     vm.slide.position.z = t*0.045;
   }
   /* bolt: lift, pull, hold, push, lock */
-  if (vm.bolt){
+  if (w.boltTime){
     let back = 0, lift = 0;
     if (player.boltT>0){
       const t = 1 - player.boltT/w.boltTime;
@@ -7285,10 +7339,9 @@ function updateViewmodel(dt, mdx, mdy){
            : t<0.56 ? 1
            : t<0.74 ? 1-easeInOutCubic((t-0.56)/0.18) : 0;
     }
-    vm.bolt.position.z = 0.10 + back*0.125;
     /* positive Z swings the handle up over the receiver, where it's visible
        from the left-side view the player actually has */
-    vm.bolt.rotation.z = lift*1.20;
+    if (vm.bolt){ vm.bolt.position.z = 0.10 + back*0.125; vm.bolt.rotation.z = lift*1.20; }
     px -= back*0.012;
     pz += back*0.022;
     ry -= lift*0.055;
