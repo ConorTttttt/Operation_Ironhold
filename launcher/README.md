@@ -19,7 +19,11 @@ The first page also opens two kinds of practice, with no code, connection or sec
 - Both PCs must have the same build. The app compares versions and says so if they differ.
 - A connection lasts up to 4 hours. Only for a home network: there is no relay and no Holochain admission.
 
-Network use: TCP 47445 on the host while it waits for a player, and UDP from 47443 up on both PCs for the match.
+Network use: TCP 47445 on the host while it waits for a player, and UDP from 47443 up on both PCs for the match. A host of three or four players uses one UDP port per joining player: 47443, 47453 and 47463.
+
+## Three or four players (not playable yet)
+
+Start the app with `IRONHOLD_GROUPS=1` to see the buttons. Everyone joins a lobby with one code, and the host starts the match. The host runs one network driver per joining player, so each link is pinned to one player and the driver is the same as for two. The game page then opens with `players`, `you` and, for 2v2, `teams` in its address, and every message between the host's page and the sidecar starts with the player's id, as in `p3{...}`. The page doesn't use any of this yet, which is why the buttons are hidden.
 
 ## Build
 
@@ -34,4 +38,4 @@ The files land in `dist/`. Neither is signed. From the repository, with a driver
 
 ## Test
 
-`node --test launcher/tests/*.test.cjs` checks pairing. `launcher/tests/two-player.cjs` plays a short match between two running copies. The `Playtest app` workflow builds both files and does this on a real Windows machine.
+`node --test launcher/tests/*.test.cjs` checks pairing. `launcher/tests/group-link.cjs` runs four copies through a lobby and a match with real network drivers and no browser. `launcher/tests/two-player.cjs` plays a short match between two running copies. The `Playtest app` workflow builds both files and does this on a real Windows machine.
