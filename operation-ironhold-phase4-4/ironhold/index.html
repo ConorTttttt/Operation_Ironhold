@@ -4780,7 +4780,7 @@ function gunRig(gltf){
    Until it has loaded, or if it can't be, the built hands stay. */
 let ARMS = null;
 loadModel('assets/weapons/hands_fp.glb', gltf => {
-  const {bones, forearm, trigger, poses} = gltf.scene.userData;
+  const {bones, forearm, across, up, trigger, poses} = gltf.scene.userData;
   const quats = a => bones.map((_, i) => new THREE.Quaternion().fromArray(a, i*4));
   for (const p of Object.values(poses)){
     p.at = new THREE.Vector3().fromArray(p.at); p.turn = new THREE.Quaternion().fromArray(p.turn); p.bones = quats(p.bones);
@@ -4792,34 +4792,40 @@ loadModel('assets/weapons/hands_fp.glb', gltf => {
     o.material.metalnessMap = null;                // no metal on them, so save the look-up
     for (const k of ['map','normalMap']) o.material[k].anisotropy = Math.min(4, MAXANISO);
   });
-  const side = (s, x, elbow) => ({
+  const side = (s, x) => ({
     arm:gltf.scene.getObjectByName('Arm_'+s), hand:gltf.scene.getObjectByName('hand_'+s), fore:gltf.scene.getObjectByName('lowerarm_'+s),
-    fingers:bones.map(b => gltf.scene.getObjectByName(b+'_'+s)), back:new THREE.Vector3(forearm[0]*x, forearm[1], forearm[2]), elbow
+    fingers:bones.map(b => gltf.scene.getObjectByName(b+'_'+s)), back:new THREE.Vector3(forearm[0]*x, forearm[1], forearm[2]),
+    across:new THREE.Vector3(across[0]*x, across[1], across[2]), up:new THREE.Vector3(up[0]*x, up[1], up[2])
   });
   /* the elbows stay beside the body, so the forearms swing as the hands move */
-  const R = side('R', 1, new THREE.Vector3(0.18,-0.70,-0.16)), L = side('L', -1, new THREE.Vector3(-0.10,-0.66,-0.26));
+  const R = side('R', 1), L = side('L', -1);
+  const ELBOWS = [new THREE.Vector3(0.22,-0.48,0.06), new THREE.Vector3(-0.16,-0.52,-0.08)];
   const pull = new THREE.Quaternion().fromArray(trigger), OPEN = new THREE.Quaternion();
-  const elbow = new THREE.Vector3(), way = new THREE.Vector3(), bend = new THREE.Quaternion();
-  const MAX_WRIST = 1.05;
+  const elbow = new THREE.Vector3(), bend = new THREE.Quaternion();
+  /* how far a wrist goes, in radians: a lot up and down, little to the thumb's side or the little finger's */
+  const WRIST_UP = 0.96, WRIST_THUMB = 0.35, WRIST_LITTLE = 0.61;
   /** One hand, k of the way from grip a to grip b, carried by the point `at`. The fingers open on the way. */
-  const place = (h, root, at, a, b, k) => {
+  const place = (h, root, from, at, a, b, k) => {
     a = poses[a]; b = poses[b] || a;
     h.arm.position.copy(a.at).lerp(b.at, k).add(at);
     h.hand.quaternion.copy(a.turn).slerp(b.turn, k);
     const open = Math.sin(k*PI)*0.55;
     h.fingers.forEach((f, i) => { f.quaternion.copy(a.bones[i]).slerp(b.bones[i], k); if (open > 0.001) f.quaternion.slerp(OPEN, open); });
-    root.worldToLocal(vmSway.localToWorld(elbow.copy(h.elbow))).sub(h.arm.position).normalize();
-    way.copy(h.back).applyQuaternion(h.hand.quaternion);
-    const angle = way.angleTo(elbow);
-    bend.setFromUnitVectors(way, elbow);
-    if (angle > MAX_WRIST) bend.slerp(OPEN, 1-MAX_WRIST/angle);
-    h.fore.quaternion.copy(bend).multiply(h.hand.quaternion);
+    root.worldToLocal(vmSway.localToWorld(elbow.copy(from))).sub(h.arm.position).normalize();
+    elbow.applyQuaternion(bend.copy(h.hand.quaternion).invert());        // as the hand sees it
+    const x = elbow.dot(h.across), y = elbow.dot(h.up), off = Math.hypot(x, y) || 1;
+    const most = 1/Math.hypot(x/off/(x > 0 ? WRIST_THUMB : WRIST_LITTLE), y/off/WRIST_UP);
+    const angle = Math.min(Math.atan2(off, elbow.dot(h.back)), most), out = Math.sin(angle)/off;
+    elbow.copy(h.back).multiplyScalar(Math.cos(angle)).addScaledVector(h.across, x*out).addScaledVector(h.up, y*out).normalize();
+    bend.setFromUnitVectors(h.back, elbow);
+    h.fore.quaternion.copy(h.hand.quaternion).multiply(bend);
   };
   ARMS = {
     /** right and left are [at, grip, other grip, how far towards it]. */
     pose(vm, root, right, left, sinceShot){
       if (gltf.scene.parent !== root){ root.add(gltf.scene); for (const o of vm.boxHands) o.visible = false; }
-      place(R, root, ...right); place(L, root, ...left);
+      const [r, l] = vm.elbows || ELBOWS;
+      place(R, root, r, ...right); place(L, root, l, ...left);
       const squeeze = 1 - clamp(sinceShot/0.11, 0, 1);
       if (squeeze > 0) R.fingers[1].quaternion.multiply(bend.copy(OPEN).slerp(pull, squeeze));
     }
@@ -4881,13 +4887,14 @@ loadModel('assets/weapons/m4_carbine_fp.glb', gltf => {
 const GUN_MODELS = [
   { slot:1, file:'ks12_shotgun', cycle:'Pump', far:.50, hip:[0.150,-0.165,-0.560], rot:[-0.030,0.150,0.060], cues:[.04,.38,.83],
     left:{Reload:['shell',.02,.30,2.08,2.27]} },
-  { slot:2, file:'p9_pistol',    cycle:'Fire', far:.46, hip:[0.100,-0.088,-0.440], rot:[-0.020,0.110,0.050], cues:[.10,.52,.80],
+  { slot:2, file:'p9_pistol',    cycle:'Fire', far:.46, hip:[0.100,-0.088,-0.440], rot:[-0.020,0.110,0.050], cues:[.10,.52,.80], elbows:[[0.72,-0.86,-0.14], [-0.10,-0.94,-0.24]],   // no stock, so the arms come up from below
     left:{Reload:['mag',.06,.46,.96,1.18]} },
   { slot:3, file:'sr7_sniper',   cycle:'Bolt', far:.42, hip:[0.155,-0.185,-0.580], rot:[-0.028,0.150,0.060], cues:[.10,.42,.66],
     left:{Reload:['mag',.06,.32,1.60,1.92]}, right:{Reload:['bolt',1.80,2.06,2.83,3.03], Bolt:['bolt',0,.19,1.27,1.47]} }
 ];
 for (const g of GUN_MODELS) loadModel('assets/weapons/'+g.file+'_fp.glb', gltf => {
   const w = WEAPONS[g.slot], vm = w.vm, rig = gunRig(gltf);
+  if (g.elbows) vm.elbows = g.elbows.map(e => new THREE.Vector3(...e));
   const [rh, lh] = w.id==='shotgun' ? [vm.hands.children[0], vm.forend.children.find(c => c.isGroup)] : vm.hands.children;
   for (const [hand, name] of [[rh,'Hand_Right'], [lh,'Hand_Left']]){
     hand.position.set(0,0,0); hand.rotation.set(0,0,0); rig.at(name).add(hand);
