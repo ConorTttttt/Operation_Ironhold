@@ -50,5 +50,17 @@ test('the game reads actions, never fixed keys',()=>{
   assert.match(html,/<script src="multiplayer\/key-binds\.js">/);
   assert.doesNotMatch(html,/keys\.[A-Z]|keys\['|e\.code===?'(Key|Digit|Space)/);
   for(const [,id] of html.matchAll(/held\('(\w+)'\)/g))assert.ok(K.BY_ID[id],id);
-  for(const [,id] of html.matchAll(/data-key-name="(\w+)"/g))assert.ok(K.BY_ID[id]||['move','guns'].includes(id),id);
+  for(const [,id] of html.matchAll(/data-key-name="(\w+)"/g))assert.ok(K.BY_ID[id]||['move','guns','look','pause'].includes(id),id);
+});
+test('controller buttons are chosen and saved apart from the keys',()=>{
+  const all={},s={getItem:k=>all[k]??null,setItem(k,v){all[k]=v;}},b=K.createPad(s),keys=K.create(s);
+  assert.deepEqual({...b.byCode},{Pad0:'jump',Pad10:'sprint',Pad1:'crouch',Pad7:'fire',Pad6:'aim',Pad2:'reload',Pad5:'mode',
+    Pad12:'gun1',Pad15:'gun2',Pad13:'gun3',Pad14:'gun4',Pad3:'next',Pad4:'previous'});
+  assert.deepEqual(b.assign('reload',0,'Pad1'),{took:'crouch'});
+  for(const [id,code] of [['forward','Pad0'],['jump','Pad9'],['jump','Pad8'],['jump','KeyJ'],['jump',undefined]])assert.ok(b.assign(id,0,code).error,id+code);
+  assert.ok(keys.assign('jump',0,'Pad3').error);
+  const again=K.createPad(s);
+  assert.equal(again.actionOf('Pad1'),'reload');assert.deepEqual(again.slots('crouch'),[null]);
+  assert.deepEqual(K.create(s).binds,K.create(store()).binds);
+  again.reset();assert.equal(K.createPad(s).actionOf('Pad1'),'crouch');
 });

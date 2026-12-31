@@ -331,16 +331,20 @@
   #keysScreen{z-index:26;background:rgb(8,12,16);justify-content:flex-start;overflow-y:auto;padding:clamp(18px,5vh,54px) 24px;}
   #keysScreen .title{font-size:clamp(26px,min(4vw,6.4vh),50px);}
   #keysScreen .rule{margin:clamp(9px,1.8vh,18px) 0;background:linear-gradient(90deg,transparent,rgba(255,179,64,.75),transparent);}
-  #keysList{display:grid;grid-auto-flow:column;grid-template-rows:repeat(9,auto);grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 44px;width:min(980px,94vw);}
-  .bind{display:grid;grid-template-columns:minmax(0,1fr) 124px 124px;align-items:center;gap:8px;font-size:12px;font-weight:600;letter-spacing:.1em;color:#cbd8e2;}
+  #keysList{display:grid;grid-auto-flow:column;grid-template-rows:repeat(9,auto);grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 40px;width:min(1120px,94vw);}
+  .bind{display:grid;grid-template-columns:minmax(0,1fr) 112px 112px 112px;align-items:center;gap:8px;font-size:12px;font-weight:600;letter-spacing:.1em;color:#cbd8e2;}
   .bind button{font:inherit;font-size:12px;letter-spacing:.04em;min-height:32px;padding:4px 6px;color:#fff;cursor:pointer;
     background:rgba(185,205,224,.08);border:1px solid rgba(185,205,224,.3);}
   .bind button:hover{border-color:rgba(255,179,64,.75);} .bind button:focus-visible{outline:2px solid #ffcb77;outline-offset:2px;}
   .bind button.empty{color:rgba(203,216,226,.6);} .bind.unset span{color:#ffcb77;}
   .bind button.wait{color:#1b1206;background:#ffb340;border-color:#ffb340;}
+  .bind button.pad{border-radius:16px;} .bind button.pad:disabled{border-style:dashed;color:rgba(203,216,226,.75);cursor:default;}
   #keysNote{min-height:3.2em;margin-top:18px;font-size:12px;line-height:1.6;letter-spacing:.06em;text-align:center;color:#cbd8e2;max-width:min(760px,94vw);}
   .keys-end{display:flex;gap:16px;} .keys-end .btn{margin-top:10px;}
-  @media(max-width:899px){#keysList{grid-auto-flow:row;grid-template-rows:none;grid-template-columns:minmax(0,1fr);}}
+  @media(max-width:1099px){#keysList{grid-auto-flow:row;grid-template-rows:none;grid-template-columns:minmax(0,1fr);}}
+  /* whatever a controller is on in a menu */
+  .using-pad :focus{outline:3px solid #ffcb77;outline-offset:3px;}
+  .pad-play{cursor:none;}
   /* fixed key column so every label starts on the same x */
   .keys{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(3px,.9vh,7px) 30px;width:100%;}
   .key{display:grid;grid-template-columns:96px 1fr;align-items:center;gap:11px;
@@ -511,7 +515,7 @@
   </div>
 </div>
 
-<div id="pause"><div class="t">PAUSED</div><div class="s">CLICK OUTSIDE SETTINGS TO RESUME</div>
+<div id="pause"><div class="t">PAUSED</div><div class="s" id="resumeHint" tabindex="-1">CLICK OUTSIDE SETTINGS TO RESUME</div>
   <a class="btn" href="/" data-menu hidden>MAIN MENU</a>
   <div class="visual-panel" data-visual-panel>
     <div class="visual-heading">GRAPHICS / HYBRID V1 <span data-visual-current>HYBRID</span></div>
@@ -525,6 +529,8 @@
   <div class="visual-panel set-panel" data-visual-panel>
     <div class="visual-heading">SETTINGS <button type="button" data-set-reset>RESET</button></div>
     <label>MOUSE SENSITIVITY <input type="range" data-set="sens"><output></output></label>
+    <label>STICK SENSITIVITY <input type="range" data-set="stick"><output></output></label>
+    <label>STICK UP LOOKS <input type="range" data-set="invert"><output></output></label>
     <label>FIELD OF VIEW <input type="range" data-set="fov"><output></output></label>
     <label>VOLUME <input type="range" data-set="volume"><output></output></label>
     <div class="visual-buttons"><button type="button" data-keys-open>CHANGE KEYS</button></div>
@@ -541,7 +547,7 @@
     <div class="rule"></div>
     <div class="keys">
       <div class="key"><kbd data-key-name="move">W A S D</kbd> <span>MOVE</span></div>
-      <div class="key"><kbd>MOUSE</kbd> <span>LOOK</span></div>
+      <div class="key"><kbd data-key-name="look">MOUSE</kbd> <span>LOOK</span></div>
       <div class="key"><kbd data-key-name="fire">LMB</kbd> <span>FIRE</span></div>
       <div class="key"><kbd data-key-name="aim">RMB</kbd> <span>AIM DOWN SIGHTS</span></div>
       <div class="key"><kbd data-key-name="sprint">SHIFT</kbd> <span>SPRINT · HOLD BREATH</span></div>
@@ -550,9 +556,9 @@
       <div class="key"><kbd data-key-name="reload">R</kbd> <span>RELOAD</span></div>
       <div class="key"><kbd data-key-name="guns">1–4 / WHEEL</kbd> <span>WEAPONS</span></div>
       <div class="key"><kbd data-key-name="mode">V</kbd> <span>FIRE MODE</span></div>
-      <div class="key"><kbd>ESC</kbd> <span>PAUSE</span></div>
+      <div class="key"><kbd data-key-name="pause">ESC</kbd> <span>PAUSE</span></div>
     </div>
-    <div class="cta">PRESS TO START</div>
+    <div class="cta" tabindex="-1">PRESS TO START</div>
     <div class="hint">ELIMINATE ALL 10 HOSTILES BEFORE THE CLOCK RUNS OUT</div>
     <div class="visual-panel" data-visual-panel>
       <div class="visual-heading">GRAPHICS / HYBRID V1 <span data-visual-current>HYBRID</span></div>
@@ -567,6 +573,8 @@
   <div class="visual-panel set-panel" data-visual-panel>
     <div class="visual-heading">SETTINGS <button type="button" data-set-reset>RESET</button></div>
     <label>MOUSE SENSITIVITY <input type="range" data-set="sens"><output></output></label>
+    <label>STICK SENSITIVITY <input type="range" data-set="stick"><output></output></label>
+    <label>STICK UP LOOKS <input type="range" data-set="invert"><output></output></label>
     <label>FIELD OF VIEW <input type="range" data-set="fov"><output></output></label>
     <label>VOLUME <input type="range" data-set="volume"><output></output></label>
     <div class="visual-buttons"><button type="button" data-keys-open>CHANGE KEYS</button></div>
@@ -649,6 +657,7 @@
 <script src="multiplayer/group-tabs.js"></script>
 <script src="multiplayer/bot-player.js"></script>
 <script src="multiplayer/key-binds.js"></script>
+<script src="multiplayer/gamepad.js"></script>
 <script>
 "use strict";
 /* =========================================================================
@@ -3960,12 +3969,14 @@ try{savedVisual=localStorage.getItem('ironhold.visual.v1')||'hybrid';}catch(_){}
 setVisualProfile(savedVisual,false);
 
 /* =========================================================================
-   GAME SETTINGS — mouse sensitivity, field of view and volume.
+   GAME SETTINGS — mouse and stick sensitivity, field of view and volume.
    Personal to this player: never sent to the other one, and hits don't use them.
    ========================================================================= */
 const SETTINGS_KEY='ironhold.settings.v1';
 const SETTINGS=Object.freeze({
   sens:{base:1, min:.1, max:3, step:.05, show:v=>v.toFixed(2)+'×', apply:v=>{SENS=.0022*v;}},
+  stick:{base:1, min:.2, max:3, step:.05, show:v=>v.toFixed(2)+'×', apply:()=>{}},
+  invert:{base:0, min:0, max:1, step:1, show:v=>v?'DOWN':'UP', apply:()=>{}},
   /* kept as three.js's vertical angle; shown as players know it, across a 16:9 screen */
   fov:{base:75, min:60, max:90, step:1, show:v=>Math.round(Math.atan(Math.tan(v*PI/360)*16/9)*360/PI)+'°',
     apply:v=>{BASE_FOV=v;if(G.paused){fovCur=v;camera.fov=v;camera.updateProjectionMatrix();}}},
@@ -5988,7 +5999,7 @@ function updateAmmoUI(){
   if (UI._icon !== w){ UI._icon = w; UI.wicon.innerHTML = WICONS[w.number] || `<i style="-webkit-mask-image:url(${gunPicture(w)});mask-image:url(${gunPicture(w)})"></i>`; }
   const need = w.mag===0 || (w.mag <= w.magSize*0.25 && w.res>0);
   UI.reloadHint.textContent = (w.mag===0 && w.res===0) ? 'NO AMMO'
-                            : (need && player.reloadT<=0 ? (binds.name('reload') ? `PRESS ${binds.name('reload')} TO RELOAD` : 'RELOAD') : '');
+                            : (need && player.reloadT<=0 ? (keyNameOf('reload') ? `PRESS ${keyNameOf('reload')} TO RELOAD` : 'RELOAD') : '');
   UI.reloadHint.classList.toggle('blink', w.mag===0 && w.res>0);
   UI.slots.forEach((s,i)=>s.classList.toggle('act', i===player.weapon));
 }
@@ -6355,12 +6366,39 @@ let sensScale = 1;              // shrinks with ADS zoom so aim stays 1:1 on scr
 
 /* The player's own keys; see multiplayer/key-binds.js. `keys` holds what is down. */
 const binds = window.IronholdKeys.create({getItem:k=>localStorage.getItem(k), setItem:(k,v)=>localStorage.setItem(k,v)});
-const held = id => binds.slots(id).some(code => keys[code]);
-const inPlay = () => (G.running && !G.paused) || document.pointerLockElement===document.body;
+/* Controller buttons are chosen separately, and are in `keys` too while they are down. */
+const padBinds = window.IronholdKeys.createPad({getItem:k=>localStorage.getItem(k), setItem:(k,v)=>localStorage.setItem(k,v)});
+const actionOf = code => binds.actionOf(code) || padBinds.actionOf(code);
+const held = id => binds.slots(id).some(code => keys[code]) || padBinds.slots(id).some(code => keys[code]);
+const mouseLocked = () => document.pointerLockElement===document.body;
+/* Browsers only hand over the mouse after a click or a key, so a round started on a
+   controller may have to do without it. `padPlay` is that round being played. */
+let padPlay = false;
+const captured = () => padPlay || mouseLocked();
+const inPlay = () => (G.running && !G.paused) || captured();
+/* What the controller adds to the keys; see CONTROLLER. */
+const padState = {forward:0, strafe:0, sprint:false, crouch:false, aim:false};
+const wish = () => ({forward:clamp(+held('forward')-+held('back')+padState.forward,-1,1),
+                     strafe:clamp(+held('right')-+held('left')+padState.strafe,-1,1)});
+const wantsSprint = () => held('sprint') || padState.sprint;
+const wantsCrouch = () => held('crouch') || padState.crouch;
+
+/* Both always work. `device` is the one used last, for the names in prompts. */
+let device = 'keys', padId = '';
+const padLabel = code => code ? window.IronholdPad.label(+code.slice(3), padId) : '';
+const keyNameOf = id => device==='pad' ? padLabel(padBinds.slots(id)[0]) : binds.name(id);
+function useDevice(next){
+  if (next==='keys' && padPlay) SFX.resume();          // sound may have been waiting for a key or a click
+  if (device===next) return;
+  device = next;
+  document.body.classList.toggle('using-pad', next==='pad');
+  $('resumeHint').textContent = next==='pad' ? 'PRESS START TO RESUME' : 'CLICK OUTSIDE SETTINGS TO RESUME';
+  showKeys(); updateAmmoUI();
+}
 
 function press(code){
   keys[code]=true;
-  const action = binds.actionOf(code);
+  const action = actionOf(code);
   if (action==='jump') player.spaceEdge = true;       // consumed by the jump/mantle step
   if (!action || !G.running || (localMP&&G.paused)) return;
   if (action==='jump') localMP?.requestJump();
@@ -6389,27 +6427,35 @@ function press(code){
 }
 function release(code){
   keys[code]=false;
-  if (binds.actionOf(code)==='fire' && !held('fire')){ player.triggerHeld=false; player.triggerReleased=true; }
+  if (actionOf(code)==='fire' && !held('fire')){ player.triggerHeld=false; player.triggerReleased=true; }
 }
 /* While playing, a key in use must not also do what the browser does with it (Ctrl+R, Ctrl+S, Mouse 4). */
 const keepFromBrowser = (e,code) => { if (inPlay() && (code==='Tab' || binds.actionOf(code))) e.preventDefault(); };
 addEventListener('keydown', e=>{
   const code = window.IronholdKeys.codeOf(e);
+  useDevice('keys');
   keepFromBrowser(e,code);
+  if (e.code==='Escape' && padPlay && !mouseLocked()) leavePlay();   // with the mouse taken, the browser does this
   if (!e.repeat) press(code);
 });
 addEventListener('keyup', e=>{ const code = window.IronholdKeys.codeOf(e); keepFromBrowser(e,code); release(code); });
-addEventListener('blur', ()=>{for(const k of Object.keys(keys))keys[k]=false;player.triggerHeld=false;});
+addEventListener('blur', ()=>{for(const k of Object.keys(keys))keys[k]=false;player.triggerHeld=false;if(padPlay)leavePlay();});
 addEventListener('mousemove', e=>{
-  if (document.pointerLockElement !== document.body) return;
+  if (Math.abs(e.movementX)+Math.abs(e.movementY) > 4) useDevice('keys');   // not a knock on the desk
+  if (!mouseLocked()) return;
   mouseDX += e.movementX || 0;
   mouseDY += e.movementY || 0;
 });
-addEventListener('mousedown', e=>{ if (e.button) keepFromBrowser(e,'Mouse'+e.button); press('Mouse'+e.button); });
+addEventListener('mousedown', e=>{
+  useDevice('keys');
+  if (e.button) keepFromBrowser(e,'Mouse'+e.button);
+  if (padPlay && !mouseLocked() && !G.paused){ requestLock(); return; }      // the first click only takes the mouse
+  press('Mouse'+e.button);
+});
 addEventListener('mouseup', e=>{ if (e.button) keepFromBrowser(e,'Mouse'+e.button); release('Mouse'+e.button); });
 addEventListener('wheel', e=>{
   if (!G.running || !e.deltaY) return;
-  if (document.pointerLockElement!==document.body && localMP) return;
+  if (!captured() && localMP) return;
   const code = e.deltaY>0?'WheelDown':'WheelUp';
   press(code);
   /* A turn of the wheel has no release, so it counts as down until a frame has seen it. */
@@ -6420,23 +6466,35 @@ addEventListener('contextmenu', e=>e.preventDefault());
 /* ---- the CONTROLS screen ---- */
 /** Write the player's keys wherever the page names one. */
 function showKeys(){
-  const move = ['forward','left','back','right'].map(id => binds.name(id)||'–').join(' ');
-  const guns = [1,2,3,4].map(n => binds.name('gun'+n)||'–').join(' ').replace(/^1 2 3 4$/,'1–4');
-  const wheel = window.IronholdKeys.isWheel(binds.slots('next').find(Boolean)||'') ? ' / WHEEL' : '';
+  const pad = device==='pad', names = (ids,sep) => ids.map(id => keyNameOf(id)||'–').join(sep);
+  const guns = ['gun1','gun2','gun3','gun4'];
+  const wheel = !pad && window.IronholdKeys.isWheel(binds.slots('next').find(Boolean)||'') ? ' / WHEEL' : '';
+  const text = {
+    move: pad ? 'LEFT STICK' : names(['forward','left','back','right'],' '),
+    look: pad ? 'RIGHT STICK' : 'MOUSE', pause: pad ? padLabel('Pad'+window.IronholdPad.START) : 'ESC',
+    guns: pad && guns.every(id => /^Pad1[2-5]$/.test(padBinds.slots(id)[0])) ? 'D-PAD' : names(guns,' ').replace(/^1 2 3 4$/,'1–4')+wheel
+  };
   for (const el of document.querySelectorAll('[data-key-name]')){
     const id = el.dataset.keyName;
-    el.textContent = id==='move' ? move : id==='guns' ? guns+wheel : binds.name(id)||'–';
+    /* the small labels beside each gun have room for an arrow, not for "D-PAD" */
+    el.textContent = text[id] ?? (keyNameOf(id).replace(/^D-PAD /, /^gun/.test(id) ? '' : '$&')||'–');
   }
 }
 const keysScreen = (() => {
   const {ACTIONS, BY_ID, SLOTS, codeOf} = window.IronholdKeys, screen = $('keysScreen'), note = $('keysNote');
-  const HELP = 'Choose a box, then press the key, mouse button or wheel you want. Each action can have two.\nEsc pauses and the mouse looks around. Those stay as they are.';
+  /* Each row has a box for every key, then one for the controller. */
+  const setOf = slot => slot===PAD ? padBinds : binds, codesOf = id => [...binds.slots(id), padBinds.slots(id)[0]];
+  const labelOf = (slot,code) => slot===PAD ? padLabel(code) : binds.label(code);
+  const HELP = 'Choose a box, then press the key, mouse button or wheel you want. Each action can have two.\nThe rounded box is for a controller button. Esc or Start pauses, and the mouse or right stick looks around.', PAD = SLOTS;
+  const refusal = error => error[0]+error.slice(1).toLowerCase()+'. ';
   let waiting = null, swallow = false, opener = null;
   const rows = ACTIONS.map(a => {
     const row = document.createElement('div'), name = document.createElement('span'); row.className = 'bind'; name.textContent = a.name;
-    row.append(name, ...Array.from({length:SLOTS}, (_,slot) => {
+    row.append(name, ...Array.from({length:SLOTS+1}, (_,slot) => {
       const b = document.createElement('button'); b.type = 'button';
-      b.addEventListener('click', () => { waiting = {id:a.id, slot}; say('Press a key for '+a.name+'. Esc cancels, Backspace leaves it empty.'); draw(); });
+      if (slot===PAD){ b.className = 'pad'; b.disabled = !a.pad; }
+      b.addEventListener('click', () => { waiting = {id:a.id, slot}; say(slot===PAD ? 'Press a controller button for '+a.name+'. Start cancels, Back leaves it empty.' :
+        'Press a key for '+a.name+'. Esc cancels, Backspace leaves it empty.'); draw(); });
       return b;
     }));
     $('keysList').appendChild(row);
@@ -6445,24 +6503,30 @@ const keysScreen = (() => {
   const say = text => { note.style.whiteSpace = 'pre-line'; note.textContent = text; };
   function draw(){
     ACTIONS.forEach((a,i) => {
-      const codes = binds.slots(a.id);
-      rows[i].classList.toggle('unset', !codes.some(Boolean));
+      const codes = codesOf(a.id);
+      rows[i].classList.toggle('unset', !codes.slice(0,PAD).some(Boolean));
       rows[i].querySelectorAll('button').forEach((b,slot) => {
-        const wait = waiting?.id===a.id && waiting.slot===slot, label = binds.label(codes[slot]);
-        b.textContent = wait ? 'PRESS A KEY' : label || (codes.some(Boolean) ? '—' : 'NOT SET');
+        const wait = waiting?.id===a.id && waiting.slot===slot, pad = slot===PAD, label = pad && !a.pad ? 'LEFT STICK' : labelOf(slot, codes[slot]);
+        b.textContent = wait ? (pad?'PRESS ONE':'PRESS A KEY') : label || (codes.slice(0,PAD).some(Boolean) || pad ? '—' : 'NOT SET');
         b.classList.toggle('wait', wait); b.classList.toggle('empty', !label);
-        b.setAttribute('aria-label', `${a.name}, ${slot?'second':'first'} key: ${label||'not set'}`);
+        b.setAttribute('aria-label', `${a.name}, ${pad?'controller button':slot?'second key':'first key'}: ${label||'not set'}`);
       });
     });
   }
   function choose(code){
-    const {id, slot} = waiting, {error, took} = binds.assign(id, slot, code);
-    if (error){ say(error[0]+error.slice(1).toLowerCase()+'. Press another one, or Esc to cancel.'); return; }
+    const {id, slot} = waiting, set = setOf(slot), {error, took} = set.assign(id, slot===PAD ? 0 : slot, code);
+    if (error){ say(refusal(error)+(slot===PAD ? 'Press another one, or Start to cancel.' : 'Press another one, or Esc to cancel.')); return; }
     waiting = null;
-    say(!took ? `${BY_ID[id].name} is now on ${binds.label(code)}.` :
-      `${BY_ID[id].name} is now on ${binds.label(code)}, which was ${BY_ID[took].name}. ` +
-      (binds.name(took) ? `${BY_ID[took].name} is still on ${binds.name(took)}.` : `${BY_ID[took].name} has no key now.`));
+    const name = i => labelOf(slot, set.slots(i).find(Boolean));
+    say(!took ? `${BY_ID[id].name} is now on ${labelOf(slot,code)}.` :
+      `${BY_ID[id].name} is now on ${labelOf(slot,code)}, which was ${BY_ID[took].name}. ` +
+      (name(took) ? `${BY_ID[took].name} is still on ${name(took)}.` : `${BY_ID[took].name} has no ${slot===PAD?'controller button':'key'} now.`));
     draw(); showKeys();
+  }
+  function empty(){
+    const {id, slot} = waiting, set = setOf(slot); set.clear(id, slot===PAD ? 0 : slot); waiting = null;
+    const left = labelOf(slot, set.slots(id).find(Boolean));
+    say(left ? `${BY_ID[id].name} is on ${left}.` : `${BY_ID[id].name} has no ${slot===PAD?'controller button':'key'} now.`); draw(); showKeys();
   }
   const stopWaiting = () => { if (waiting){ waiting = null; say(HELP); draw(); } };
   function close(){
@@ -6478,50 +6542,63 @@ const keysScreen = (() => {
     e.preventDefault(); e.stopImmediatePropagation();
     if (e.repeat) return;
     if (e.code==='Escape') return stopWaiting();
-    if (e.code==='Backspace'){
-      const {id, slot} = waiting; binds.clear(id, slot); waiting = null;
-      say(binds.name(id) ? `${BY_ID[id].name} is on ${binds.name(id)}.` : `${BY_ID[id].name} has no key now.`); draw(); showKeys(); return;
-    }
+    if (e.code==='Backspace') return empty();
+    if (waiting.slot===PAD){ say('That box takes a controller button. Press one, or Esc to cancel.'); return; }
     if (!e.shiftKey && !e.altKey && !e.ctrlKey) binds.learn(e.code, e.key);
     choose(codeOf(e));
   }, true);
   addEventListener('mousedown', e => {
     if (!waiting) return;
+    if (waiting.slot===PAD) return stopWaiting();
     e.preventDefault(); e.stopImmediatePropagation();
     swallow = true; choose('Mouse'+e.button);
   }, true);
   addEventListener('mouseup', e => { if (swallow){ if (e.button) e.preventDefault(); setTimeout(()=>{ swallow = false; }); } }, true);
   for (const type of ['click','auxclick']) addEventListener(type, e => { if (swallow){ e.preventDefault(); e.stopImmediatePropagation(); } }, true);
   addEventListener('wheel', e => {
-    if (!waiting || !e.deltaY) return;
+    if (!waiting || waiting.slot===PAD || !e.deltaY) return;
     e.preventDefault(); e.stopImmediatePropagation(); choose(e.deltaY>0?'WheelDown':'WheelUp');
   }, {capture:true, passive:false});
   addEventListener('blur', stopWaiting);
   for (const b of document.querySelectorAll('[data-keys-open]')) b.addEventListener('click', () => open(b));
   $('keysDone').addEventListener('click', close);
-  $('keysReset').addEventListener('click', () => { waiting = null; binds.reset(); say('All keys are back to the usual ones.'); draw(); showKeys(); });
+  $('keysReset').addEventListener('click', () => { waiting = null; binds.reset(); padBinds.reset(); say('All keys and controller buttons are back to the usual ones.'); draw(); showKeys(); });
   /* Chrome and Edge can say what is printed on each key; elsewhere it is learned as keys are chosen. */
   navigator.keyboard?.getLayoutMap?.().then(map => { for (const [code, text] of map) binds.learn(code, text); showKeys(); draw(); }).catch(()=>{});
-  return {close};
+  /** A controller button was pressed here. True if a box was waiting, whatever came of it. */
+  function padButton(button){
+    if (!waiting) return false;
+    if (waiting.slot!==PAD || button===window.IronholdPad.START) stopWaiting();
+    else if (button===8) empty();
+    else choose('Pad'+button);
+    return true;
+  }
+  return {close, padButton, draw};
 })();
 
-document.addEventListener('pointerlockchange', ()=>{
-  const locked = document.pointerLockElement === document.body;
-  if (!locked && G.started && !G.over && !(localMP && !localMP.isPlaying())){
-    G.paused = true; if(!localMP) G.running=false;
-    player.triggerHeld=false;player.clickBuf=0;
-    player.ads=false; player.adsK=0; player.adsEase=0;
-    UI._scopeK=-1; UI.scope.style.opacity=0; compMat.uniforms.scope.value=0;
-    UI.cross.classList.remove('hidden'); vmRoot.visible=true;
-    UI.pause.classList.add('on');
-    SFX.suspend();
-  } else if (locked){
-    G.paused = false;
-    UI.pause.classList.remove('on');
-    if (G.started && !G.over && (!localMP||localMP.isPlaying())){ G.running = true; SFX.resume(); }
-  }
-});
+function setPadPlay(on){ padPlay = on; document.body.classList.toggle('pad-play', on); }
+function pausePlay(){
+  setPadPlay(false);
+  if (!G.started || G.over || (localMP && !localMP.isPlaying())) return;
+  G.paused = true; if(!localMP) G.running=false;
+  player.triggerHeld=false;player.clickBuf=0;
+  player.ads=false; player.adsK=0; player.adsEase=0;
+  UI._scopeK=-1; UI.scope.style.opacity=0; compMat.uniforms.scope.value=0;
+  UI.cross.classList.remove('hidden'); vmRoot.visible=true;
+  UI.pause.classList.add('on');
+  SFX.suspend();
+}
+function resumePlay(){
+  G.paused = false;
+  UI.pause.classList.remove('on');
+  if (G.started && !G.over && (!localMP||localMP.isPlaying())){ G.running = true; SFX.resume(); }
+}
+/** Pause from the game rather than the browser. Letting go of the mouse does the rest. */
+function leavePlay(){ if (mouseLocked()) document.exitPointerLock(); else pausePlay(); }
+document.addEventListener('pointerlockchange', ()=>{ if (mouseLocked()) resumePlay(); else pausePlay(); });
 function requestLock(){
+  /* A controller plays with or without the mouse. Still ask, so the mouse works too. */
+  if (device==='pad'){ setPadPlay(true); document.activeElement?.blur(); resumePlay(); }
   /* Ask for the mouse without the system's acceleration, so the same hand movement
      always turns the same amount. Not every system has it (Linux doesn't yet). */
   const p = document.body.requestPointerLock({unadjustedMovement:true});
@@ -6535,7 +6612,7 @@ function requestLock(){
      click can try again. */
   clearTimeout(requestLock._t);
   requestLock._t = setTimeout(()=>{
-    if (document.pointerLockElement === document.body) return;
+    if (captured()) return;
     if (!G.started || G.over) return;
     G.paused = true; if(!localMP) G.running=false;
     UI.pause.classList.add('on');
@@ -6547,6 +6624,157 @@ $('restartBtn').addEventListener('click', e=>{ e.stopPropagation(); restart(); }
 /* Practice opened from the app's first page has a way back to it. */
 if (new URLSearchParams(location.search).get('menu')==='1')
   for (const a of document.querySelectorAll('[data-menu]')){ a.hidden = false; a.addEventListener('click', e=>e.stopPropagation()); }
+
+/* ---- CONTROLLER ----
+   Buttons go through press() and release() like keys, and the right stick adds to
+   the mouse movement, so everything after this point is the same for both.
+   Differences from the keys: aiming lasts while the trigger is held, crouching is
+   a switch, and one press of sprint lasts until the stick is let go. */
+const controller = (() => {
+  const P = window.IronholdPad, TURN = 3.6;           // radians per second with the stick right over
+  const seen = new Map();                             // index -> {was: buttons down, or null to start afresh, woke}
+  let active = null, lastLook = 0, menu = null, dir = null, again = 0;
+
+  /** Every new press, and the state of the controller in use: the last one with a button pressed. */
+  function read(){
+    let list = []; try { list = navigator.getGamepads?.() || []; } catch(_){}      // a frame may not be allowed them
+    let now = null, presses = [], releases = [];
+    for (const pad of list){
+      if (!pad?.connected) continue;
+      if (!seen.has(pad.index)) seen.set(pad.index, {was:[], woke:{}});
+      const s = seen.get(pad.index), state = P.read(pad, s.woke), was = s.was;
+      const down = s.was = state.buttons.map((v,i) => P.isDown(v, was?.[i]));
+      const fresh = was ? down.flatMap((d,i) => d && !was[i] ? [i] : []) : [];
+      if (fresh.length && active!==pad.index){
+        letGo(); active = pad.index;
+        if (padId!==pad.id){ padId = pad.id; keysScreen.draw(); showKeys(); }
+      }
+      if (active!==pad.index) continue;
+      now = state; presses = fresh; releases = was ? was.flatMap((w,i) => w && !down[i] ? [i] : []) : [];
+    }
+    return now && {...now, presses, releases};
+  }
+  function letGo(){
+    for (let i=0;i<P.BUTTONS;i++) { const code = 'Pad'+i; if (keys[code]) release(code); }
+    if (padState.aim) setADS(false);
+    Object.assign(padState, {forward:0, strafe:0, sprint:false, crouch:false, aim:false});
+  }
+
+  /* The stick turns slower across an enemy, so it is easier to stop on them. It never
+     moves the view by itself, it is never used for the mouse, and an enemy behind
+     cover changes nothing, or the stick would give them away. */
+  const inSight = new Map(), eyeRay = new THREE.Raycaster(), chest = new THREE.Vector3();
+  function visible(who, b){
+    const last = inSight.get(who);
+    if (last && perfNow-last.at < 100) return last.clear;
+    chest.set(b.x, b.y+b.height*.75, b.z).sub(camera.position);
+    eyeRay.far = chest.length(); eyeRay.set(camera.position, chest.normalize());
+    const clear = !eyeRay.intersectObjects(worldSolid, false).length;
+    inSight.set(who, {at:perfNow, clear});
+    return clear;
+  }
+  function nearEnemy(){
+    const bodies = [], drawn = localMP?.shown();
+    if (localMP?.mode==='pvp'){
+      for (const o of localMP.others){ const b = drawn?.players[o.id]; if (b?.alive && !o.friend && o.avatar.visible) bodies.push([o.id, b]); }
+    } else for (const e of enemies) if (!e.dead && e.obj.visible)
+      bodies.push([e, {x:e.obj.position.x, y:e.obj.position.y, z:e.obj.position.z, height:STAND_H}]);
+    let slow = 1;
+    for (const [who,b] of bodies){
+      const k = P.slowdown(camera.position, camera.rotation.y, camera.rotation.x, b);
+      if (k < slow && visible(who, b)) slow = k;
+    }
+    return slow;
+  }
+
+  function play(now, dt){
+    for (const b of now.releases){
+      if (padBinds.actionOf('Pad'+b)==='aim'){ padState.aim = false; setADS(false); }
+      release('Pad'+b);
+    }
+    const [x,y] = P.push(now.left, .28), [lx,ly] = P.push(now.right, .12, 1.8);
+    if (x || y || lx || ly) useDevice('pad');
+    /* thousandths, as sent to the other player, so both work out the same step */
+    padState.forward = Math.round(-y*1000)/1000 || 0; padState.strafe = Math.round(x*1000)/1000 || 0;
+    for (const b of now.presses){
+      if (b===P.START) return leavePlay();
+      const code = 'Pad'+b, action = padBinds.actionOf(code);
+      if (action==='aim'){ padState.aim = true; padState.sprint = false; }
+      else if (action==='crouch'){ padState.crouch = !padState.crouch; padState.sprint = false; }
+      else if (action==='jump' && padState.crouch) padState.crouch = false;       // stand up first
+      else {
+        if (action==='sprint'){ padState.sprint = !player.ads; padState.crouch = false; }
+        press(code);
+      }
+    }
+    if (player.dead) padState.crouch = padState.sprint = false;
+    if (padState.forward < .5) padState.sprint = false;
+    /* reloading and changing guns lower the sights; they come back while the trigger is held */
+    if (padState.aim && !player.ads && player.reloadT<=0) setADS(true);
+    const turn = TURN*settings.stick*(lx || ly ? nearEnemy() : 1)*dt/SENS;
+    mouseDX += lx*turn; mouseDY += ly*turn*.7*(settings.invert ? -1 : 1);
+  }
+
+  /* The menu in front, what to start on, and what B does. */
+  const shown = el => !el.classList.contains('hide');
+  function menuInFront(){
+    if (shown($('keysScreen'))) return {el:$('keysScreen'), back:keysScreen.close};
+    if (UI.pause.classList.contains('on')) return {el:UI.pause, first:$('resumeHint'), back:()=>$('resumeHint').click(), start:$('resumeHint')};
+    if (shown($('armoury'))) return {el:$('armoury'), first:$('deployBtn'), start:$('deployBtn')};
+    if (shown(UI.endScreen)) return {el:UI.endScreen, first:$('restartBtn')};
+    if ($('mpLobby').matches('.on:not(.solo)')) return {el:$('mpLobby'), first:$('mpReady'), start:$('mpReady')};
+    const cta = UI.startScreen.querySelector('.cta');
+    if (shown(UI.startScreen)) return {el:UI.startScreen, first:cta, start:cta};
+    return null;
+  }
+  function go(el, dir){
+    const from = document.activeElement;
+    if (from.type==='range' && (dir===P.LEFT || dir===P.RIGHT)){
+      if (dir===P.LEFT) from.stepDown(); else from.stepUp();
+      from.dispatchEvent(new Event('input', {bubbles:true})); return;
+    }
+    const all = [...el.querySelectorAll('button,a[href],input,[tabindex]')].filter(e => e!==from && !e.disabled && e.getClientRects().length);
+    /* DEPLOY sticks to the bottom of the window, but belongs after the last gun */
+    const box = e => { const r = e.getBoundingClientRect(), d = getComputedStyle(e).position==='sticky' ? el.scrollHeight : 0;
+      return {left:r.left, right:r.right, top:r.top+d, bottom:r.bottom+d}; };
+    const next = all[P.nearest(box(from), all.map(box), dir)];
+    if (next){ next.focus({preventScroll:true}); next.scrollIntoView({block:'center'}); }
+  }
+  function browse(now, dt){
+    const front = menuInFront(), pointing = P.direction(now);
+    if (front?.el!==menu){ menu = front?.el; dir = pointing; again = .4; }        // a stick still held over from the last screen
+    if (now.presses.length || (pointing!==null && pointing!==dir)) useDevice('pad');
+    if (!front || device!=='pad') { dir = pointing; return; }
+    if (shown($('keysScreen')) && now.presses.length && keysScreen.padButton(now.presses[0])){ dir = pointing; return; }
+    const here = document.activeElement;
+    if (here===front.el || !front.el.contains(here) || here.disabled)
+      (front.first || front.el.querySelector('button:not(:disabled)'))?.focus({preventScroll:true});
+    if (pointing!==dir){ dir = pointing; again = .4; if (dir!==null) go(front.el, dir); }
+    else if (dir!==null && (again -= dt) <= 0){ again = .1; go(front.el, dir); }
+    if (now.presses.includes(P.ACCEPT)){ if (document.activeElement.type!=='range') document.activeElement.click(); }
+    else if (now.presses.includes(P.BACK)) front.back?.();
+    else if (now.presses.includes(P.START)) (front.start ? front.start.click() : front.back?.());
+  }
+
+  /** Once a frame, before the game moves. */
+  function poll(dt){
+    if (!seen.size && (lastLook += dt) < .5) return;                            // nothing plugged in: look now and then
+    lastLook = 0;
+    if (!document.hasFocus()){ letGo(); for (const s of seen.values()) s.was = null; return; }
+    const now = read();
+    if (!now) return;
+    if (captured() && !G.paused && G.started && !G.over){ menu = null; play(now, dt); }
+    else { letGo(); browse(now, dt); }
+  }
+  addEventListener('gamepadconnected', ()=>{ lastLook = 1; });
+  addEventListener('gamepaddisconnected', e=>{
+    seen.delete(e.gamepad.index);
+    if (e.gamepad.index!==active) return;
+    active = null; letGo();
+    if (device==='pad' && captured()) leavePlay();                               // a flat battery shouldn't leave you standing there
+  });
+  return {poll};
+})();
 
 /* =========================================================================
    14. SHOOTING
@@ -7661,7 +7889,7 @@ function updatePlayer(dt){
 
   /* scope sway: two slow sines at different rates so the drift never repeats
      on an obvious beat. holding shift settles it for three seconds. */
-  const shiftDown = held('sprint');
+  const shiftDown = wantsSprint(), push = wish();
   if (scoped && shiftDown && !player.breathLock && player.breath<=0){
     player.breath = BREATH_TIME; player.breathHeld = true;
   }
@@ -7685,10 +7913,10 @@ function updatePlayer(dt){
 
   if (!localMP) { // offline path; multiplayer uses shared fixed-tick motor
   /* ---- stance ---- */
-  const wantCrouch = held('crouch');
+  const wantCrouch = wantsCrouch();
   const speedNow = Math.hypot(player.vel.x, player.vel.z);
   const wantSprint = shiftDown && !wantCrouch && !player.ads &&
-                     held('forward') && player.reloadT<=0;
+                     push.forward>0 && player.reloadT<=0;
   if (!wantCrouch && player.crouch){
     /* only stand if there's headroom */
     const ceil = ceilingAt(player.pos.x, player.pos.z, player.pos.y+CROUCH_H);
@@ -7699,8 +7927,7 @@ function updatePlayer(dt){
   player.height = damp(player.height, player.crouch?CROUCH_H:STAND_H, 13, dt);
 
   /* ---- wish direction ---- */
-  const f = (held('forward')?1:0) - (held('back')?1:0);
-  const s = (held('right')?1:0) - (held('left')?1:0);
+  const f = push.forward, s = push.strafe;
   const sy = Math.sin(player.yaw), cy = Math.cos(player.yaw);
   let wx = (-sy*f) + (cy*s);
   let wz = (-cy*f) - (sy*s);
@@ -7867,7 +8094,7 @@ function updatePlayer(dt){
     player.pitch + player.recoilPitch - player.landShake*0.10 - (player.mantleTilt||0)
       + sY*0.6*steady + scopeSwayY,
     player.yaw + player.recoilYaw + scopeSwayX,
-    (bobR + sR)*steady + ((held('left')?0.014:0) - (held('right')?0.014:0))*steady
+    (bobR + sR)*steady + push.strafe*-0.014*steady
   );
 
   /* ---- fov ---- */
@@ -8400,6 +8627,7 @@ function endGame(win){
   // Match results take priority over the persistent multiplayer life notice.
   if(localMP)document.getElementById('mpLife').classList.remove('on');
   document.getElementById('mpShield').classList.remove('on');
+  setPadPlay(false);
   if (document.pointerLockElement) document.exitPointerLock();
   player.ads=false; player.adsK=0; player.adsEase=0;
   UI._scopeK=-1; UI.scope.style.opacity=0; compMat.uniforms.scope.value=0;
@@ -8811,10 +9039,10 @@ const localMP = (() => {
   function makeInput(seq){
     const active=G.running&&!G.paused&&!player.dead;
     const wantedWeapon=player.switchTo>=0?player.switchTo:player.weapon;
-    const input={seq,forward:active?+held('forward')-+held('back'):0,
-      strafe:active?+held('right')-+held('left'):0,yaw:player.yaw,pitch:player.pitch,
-      sprint:active&&held('sprint'),
-      crouch:active&&held('crouch'),
+    const push=active?wish():{forward:0,strafe:0};
+    const input={seq,forward:push.forward,strafe:push.strafe,yaw:player.yaw,pitch:player.pitch,
+      sprint:active&&wantsSprint(),
+      crouch:active&&wantsCrouch(),
       jump:active&&held('jump'),reload:active&&(reloadRequest||held('reload')),
       jumpPress:jumpPressCounter,reloadPress:reloadPressCounter,weapon:wantedWeapon,
       ads:active&&!!player.ads&&player.switching<=0};
@@ -9164,7 +9392,7 @@ const localMP = (() => {
       if(!enteredMatch){
         enteredMatch=true;SFX.resume();
         // The mouse was let go during the countdown.
-        if(document.pointerLockElement!==document.body){G.paused=true;UI.pause.classList.add('on');}
+        if(!captured()){G.paused=true;UI.pause.classList.add('on');}
       }
       return;
     }
@@ -9536,6 +9764,7 @@ function frame(now){
   adaptive(rawFrameMs/1000, drawTime.ms);
   if(localMP)localMP.recordFrame(rawFrameMs);
 
+  controller.poll(dt);
   const mdx = mouseDX, mdy = mouseDY;
 
   if(localMP && G.started && !G.over){localMP.step(dt);localMP.presentation(now);}
