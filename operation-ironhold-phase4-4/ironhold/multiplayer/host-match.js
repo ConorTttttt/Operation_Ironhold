@@ -15,13 +15,7 @@
   const IDS=['p1','p2'],LAG=Hits?.LAG_COMPENSATION;
   function playerActor(id,p,team){const height=p.crouch?1.08:1.72;
     return {id,kind:'player',team,alive:p.alive,lifeId:p.lifeId,
-      eye:{x:p.x,y:p.y+height*.92,z:p.z},hitboxes:p.alive?[
-        {part:'head',center:{x:p.x,y:p.y+height-.13,z:p.z},half:{x:.19,y:.17,z:.20}},
-        // Crouched, the body and legs fold up below the head, as the soldier does.
-        ...(p.crouch?[{part:'body',center:{x:p.x,y:p.y+.57,z:p.z},half:{x:.30,y:.21,z:.23}},
-          {part:'legs',center:{x:p.x,y:p.y+.175,z:p.z},half:{x:.24,y:.185,z:.22}}]:
-        [{part:'body',center:{x:p.x,y:p.y+height*.63,z:p.z},half:{x:.30,y:.33,z:.23}},
-          {part:'legs',center:{x:p.x,y:p.y+.42,z:p.z},half:{x:.24,y:.43,z:.22}}])]:[]};
+      eye:{x:p.x,y:p.y+height*.92,z:p.z},hitboxes:p.alive?Hits.bodyBoxes(p):[]};
   }
   /* hooks, all optional:
    *   stepWorld()               advance the enemies, once per tick
@@ -48,7 +42,7 @@
       this.history=new Hits.HitHistory({maxHistoryTicks:LAG.maxHistoryTicks});
       this.shots=new Hits.ShotAuthority({history:this.history,mode:this.mode,tickRate:60,maxRewindTicks:LAG.maxRewindTicks,
         weapons:this.weapons.map(w=>({id:w.id,rpm:w.rpm,range:w.range,damage:w.damage,
-          headMult:w.headMult,pellets:w.pellets,magSize:w.magSize,spreadRadians:w.spreadBase,
+          headMult:w.headMult,lowerMult:w.lowerMult,pellets:w.pellets,magSize:w.magSize,spreadRadians:w.spreadBase,
           falloffStart:w.falloffStart,falloffRange:w.falloffRange,falloffMin:w.falloffMin})),
         worldRayDistance:this.worldRayDistance});
       this.accuracy={};
