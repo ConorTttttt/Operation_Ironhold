@@ -7,10 +7,10 @@
   const api=factory(dep('IronholdDuo','./duo-core.js'),dep('IronholdHits','./hit-authority.js'),
     dep('IronholdAccuracy','./weapon-accuracy.js'),dep('IronholdNetSnapshot','./net-snapshot.js'),
     dep('IronholdRepeat','./shot-repeat.js'),dep('IronholdLink','./link-health.js'),
-    dep('IronholdRemoteShots','./remote-shots.js'),dep('IronholdArsenal','./arsenal.js'));
+    dep('IronholdRemoteShots','./remote-shots.js'),dep('IronholdArsenal','./arsenal.js'),dep('IronholdItems','./items.js'));
   if(typeof module==='object'&&module.exports)module.exports=api;
   if(typeof window!=='undefined')window.IronholdHostMatch=api;
-})(typeof globalThis!=='undefined'?globalThis:this,function(Duo,Hits,Accuracy,NetSnapshot,Repeat,Link,RemoteShots,Arsenal){
+})(typeof globalThis!=='undefined'?globalThis:this,function(Duo,Hits,Accuracy,NetSnapshot,Repeat,Link,RemoteShots,Arsenal,Items){
   'use strict';
   const LAG=Hits?.LAG_COMPENSATION;
   function playerActor(id,p,team){const height=p.crouch?1.08:1.72;
@@ -25,6 +25,8 @@
    *   hurt({part,seq,killed,from,by}) the host player was hit, from that spot
    *   news({shooter,target,part}) one joining player killed another
    *   shot(shot)                a joining player fired; see remote-shots.js
+   *   blast(item)               a frag went off: hurt the enemies near it, and return
+   *                             [{target,killed}] for the ones it hurt
    *   world(core)               extra snapshot fields
    *   ticked(core)              after each tick, before its snapshot is sent
    *   state(core)               the match changed state
@@ -41,8 +43,8 @@
    * bullet, then is off the field until their messages come back.                 */
   const AWAY_MS=3000,MAX_SHOTS=8; // the newest shots in one snapshot, so it fits a packet
   class HostMatch{
-    constructor({mode,rules='duel',env,weapons,worldRayDistance,send,hooks={},bufferHost=false,ids=['p1','p2'],teams=null}){
-      Object.assign(this,{bufferHost,mode,rules,env,weapons,worldRayDistance,send,hooks,ids,teams});
+    constructor({mode,rules='duel',env,weapons,worldRayDistance,surfaceAt=()=>null,send,hooks={},bufferHost=false,ids=['p1','p2'],teams=null}){
+      Object.assign(this,{bufferHost,mode,rules,env,weapons,worldRayDistance,surfaceAt,send,hooks,ids,teams});
       this.clients=ids.slice(1);this.peers=Object.fromEntries(this.clients.map(id=>[id,newPeer()]));
       this.many=this.clients.length>1;this.playOn=this.many&&mode==='pvp';
       this.reset({matchId:null,matchRevision:0,announce:false});this.ready=false;
@@ -63,7 +65,9 @@
       for(const id of this.clients)this.peers[id].link.clear();
       this.ready=true;this.connected=false;this.ended=false;this.lastState='lobby';this.localSeq=0;
       this.shotQueue=[];this.shotInbox={};this.recentShots={};this.localShotSeq=0;this.matchId=matchId;this.matchRevision=matchRevision;
-      this.core=new Duo.DuoHost({mode:this.mode,bufferInputs:true,rules:this.rules,bufferHost:this.bufferHost,ids:this.ids,teams:this.teams,...this.env});
+      this.core=new Duo.DuoHost({mode:this.mode,bufferInputs:true,rules:this.rules,bufferHost:this.bufferHost,ids:this.ids,teams:this.teams,...this.env,
+        onThrow:(id,p)=>this.items.throwFrom(p,p.gear,id,this.core.tick)});
+      this.items=new Items.Field({ray:this.surfaceAt,onBlast:item=>this.blast(item)});
       this.history=new Hits.HitHistory({maxHistoryTicks:LAG.maxHistoryTicks});
       this.shots=new Hits.ShotAuthority({history:this.history,mode:this.mode,tickRate:60,maxRewindTicks:LAG.maxRewindTicks,
         weapons:this.weapons.map(w=>({id:w.id,rpm:w.rpm,range:w.range,damage:w.damage,
@@ -77,8 +81,8 @@
       // prompt any already-started client to advertise readiness again
       if(announce)for(const id of this.clients)this.send('ack',this.ackFor(id),id);
     }
-    /** guns: the four the host player chose, by number; kit is what is fitted to them. See arsenal.js, and gun-skins.js for skins. */
-    setReady(guns,kit,skins){if(guns)this.core.setGuns('p1',guns,kit);if(skins)this.core.setSkins('p1',skins);this.core.setReady('p1');}
+    /** guns: the four the host player chose, by number; kit is what is fitted to them. See arsenal.js, items.js for gear, and gun-skins.js for skins. */
+    setReady(guns,kit,gear=0,skins){if(guns)this.core.setGuns('p1',guns,kit);this.core.setGear('p1',gear);if(skins)this.core.setSkins('p1',skins);this.core.setReady('p1');}
     queuedBy(id){return this.shotQueue.reduce((n,s)=>n+(s.id===id),0);}
     /** view: the tick the host player's screen was showing, if it runs behind. */
     fire({seq,aim,weapon,view}){
@@ -96,6 +100,7 @@
       if(m.type==='hello'||m.type==='ready'){
         peer.connected=true;peer.lastReceived=now;
         if(m.guns)core.setGuns(from,m.guns,m.kit);if(m.skins)core.setSkins(from,m.skins);
+        core.setGear(from,m.gear||0);
         const ack=this.ackFor(from);
         if(m.type==='ready'&&m.matchId===this.matchId&&m.revision===1){
           core.setReady(from);ack.readyRevision=m.revision;
@@ -155,6 +160,7 @@
       if(this.ready&&input)core.accept({...input,seq:++this.localSeq},'p1');
       core.step();
       if(core.state==='playing'){
+        this.items.step(core.tick);
         hooks.stepWorld?.();
         this.history.record(core.tick,[...this.ids.map(id=>playerActor(id,core.players[id],
           mode==='coop'?'allies':'side-'+(core.teams?core.teams[id]:id))),...(hooks.actors?.()||[])]);
@@ -198,7 +204,7 @@
         if(id==='p1')this.localShotSeq=req.seq;
         if(!p?.alive||core.state!=='playing')continue;
         // Never carry a queued shot over a respawn or an excessive authority delay.
-        if(req.lifeId!==p.lifeId||waited>9||p.reloadUntil||core.tick<p.switchUntil||req.weapon!==Duo.gunOf(p).id)continue;
+        if(req.lifeId!==p.lifeId||waited>9||p.reloadUntil||p.healT||core.tick<p.switchUntil||req.weapon!==Duo.gunOf(p).id)continue;
         // Aim as fired, including recoil and scope sway. Older senders fall back to look angles.
         const aim=req.aim||{x:-Math.sin(p.yaw)*Math.cos(p.pitch),
           y:Math.sin(p.pitch),z:-Math.cos(p.yaw)*Math.cos(p.pitch)};
@@ -235,6 +241,26 @@
         }
       }
     }
+    /** A frag went off. It hurts the thrower and their enemies, never their own side. */
+    blast(item){
+      const {core,hooks}=this,{by}=item,seq=Items.blastSeq(item.id),from={x:item.x,y:item.y,z:item.z};
+      const clear=(a,b)=>{const d=Math.hypot(b.x-a.x,b.y-a.y,b.z-a.z)||1e-6;
+        return this.worldRayDistance(a,{x:(b.x-a.x)/d,y:(b.y-a.y)/d,z:(b.z-a.z)/d},d)>=d;};
+      const hits=[];
+      for(const target of this.ids){
+        const p=core.players[target];if(!p.alive||target!==by&&!core.areEnemies(by,target))continue;
+        const damage=Math.round(Items.blastDamage(item,p,p.height,clear));
+        if(damage>0&&core.damage(target,damage,by))hits.push({target,killed:!p.alive});
+      }
+      hits.push(...(hooks.blast?.(item,clear)||[]));
+      for(const {target,killed} of hits){
+        for(const to of this.clients)if(!this.many||killed||to===by||to===target)
+          this.send('hit-confirmed',{seq,shooter:by,part:'blast',target,killed},to);
+        if(target==='p1')hooks.hurt?.({part:'blast',seq,killed,from,by});
+        else if(by==='p1')hooks.hit?.({part:'blast',seq,killed,target});
+        else if(killed)hooks.news?.({shooter:by,target,part:'blast'});
+      }
+    }
     sendSnapshots(){for(const id of this.clients)this.send('snapshot',{snapshot:this.snapshot(id)},id);}
     /** The match as sent to one joining player: their own motion exact, and others' shots. */
     snapshot(to='p2'){
@@ -242,10 +268,10 @@
       // full precision. MoQ Latest has a strict 1024-byte compressed object cap.
       // `remote` duplicates players.p2; dropping it pays for the exact motion.
       const {core}=this,{remote,...world}=core.snapshot(),shots=(this.many?this.ids.filter(id=>id!==to):['p1']).flatMap(id=>this.recentShots[id].at(core.tick))
-        .sort((a,b)=>a.tick-b.tick).slice(-MAX_SHOTS);
+        .sort((a,b)=>a.tick-b.tick).slice(-MAX_SHOTS),items=this.items.list();
       return NetSnapshot.compact({...world,ackSeq:core.lastConsumedSeq[to],matchRevision:this.matchRevision,
         time:core.matchTicks/60,kills:0,ai:[],matchId:this.matchId,over:core.state==='finished',
-        win:this.mode==='pvp'&&core.leaders().includes('p1'),...(shots.length?{shots}:{}),...this.hooks.world?.(core)},{exactPlayer:to});
+        win:this.mode==='pvp'&&core.leaders().includes('p1'),...(shots.length?{shots}:{}),...(items.length?{items}:{}),...this.hooks.world?.(core)},{exactPlayer:to});
     }
   }
   return Object.freeze({HostMatch,playerActor});

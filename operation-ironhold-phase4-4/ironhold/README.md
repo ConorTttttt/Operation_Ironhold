@@ -65,6 +65,8 @@ is saved in the browser on this PC. Other players never receive it.
 | `Ctrl` or `C` | Crouch |
 | `Space` | Jump; tap again in the air to double jump; hold near a ledge to mantle |
 | `1` `2` `3` `4` | M4 carbine / KS-12 pump / P-9 sidearm / SR-7 Longbow |
+| `G` | Throw your grenade |
+| `Q` | Use your medical kit; press again to stop |
 | `V` | Toggle the rifle between full auto and semi |
 | Mouse wheel | Cycle weapons |
 | `Esc` | Pause |
@@ -77,15 +79,29 @@ the prompts name whichever was used last. Its buttons are changed in the rounded
 | Input | Action |
 | --- | --- |
 | Left stick | Move; press it in to sprint until you let go, or hold it in to hold your breath while scoped |
-| Right stick | Look |
+| Right stick | Look; press it in for fire mode |
 | `RT` / `LT` | Fire / aim while held |
 | `A` `B` `X` `Y` | Jump / crouch on and off / reload / next weapon |
-| `LB` `RB` | Previous weapon / fire mode |
+| `LB` `RB` | Medical kit / grenade |
 | D-pad | Rifle up, shotgun right, pistol down, sniper left |
 | Start | Pause |
 
 The right stick turns slower across an enemy in plain sight. It never moves the view by itself, does
 nothing for an enemy behind cover, and does not affect the mouse.
+
+## Grenades and medical kits
+
+Pick a frag or a smoke grenade above the weapon racks. In a match against players you carry one
+grenade and one medical kit, and both come back when you respawn. The mission and co-op give three
+grenades and one kit for the whole round. Gun game has neither.
+
+- **Frag** goes off 2.5 seconds after the throw. It kills within 1.5 m and fades to nothing at 7 m; cover protects
+  whatever it hides. It hurts you, never your teammates.
+- **Smoke** burns for 12 seconds. Every PC draws the same cloud in the same place at every graphics level, and
+  neither hostiles, practice opponents nor the controller's aim slowdown see through it.
+- **Medical kit** gives 60 health after three seconds. You cannot shoot or sprint meanwhile.
+
+The rules are in `multiplayer/items.js`; the smoke is drawn by `multiplayer/smoke-shader.js`.
 
 ## The round
 
