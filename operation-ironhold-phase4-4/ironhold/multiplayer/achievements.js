@@ -16,6 +16,9 @@
   if(typeof window!=='undefined')window.IronholdAchievements=api;
 })(typeof globalThis!=='undefined'?globalThis:this,function(){
   'use strict';
+  /* What each skin needs is not decided yet: the list below is a draft. While this is false every skin is
+   * open, even with match records, and the skins screen says nothing about unlocking. */
+  const DECIDED=false;
   const MODES=['duel','gun_game','teams','free_for_all','coop'];
   const EMPTY=Object.freeze({won:0,drew:0,lost:0,kills:0});
   /** One mode's numbers. The record leaves out modes that were never played. */
@@ -77,5 +80,5 @@
       next(0);
     }
   }
-  return Object.freeze({ACHIEVEMENTS,MODES,forSkin,progress,validRecord,Progress});
+  return Object.freeze({DECIDED,ACHIEVEMENTS,MODES,forSkin,progress,validRecord,Progress});
 });

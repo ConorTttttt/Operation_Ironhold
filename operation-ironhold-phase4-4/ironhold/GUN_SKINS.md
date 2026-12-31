@@ -5,7 +5,8 @@ Ten skins that go on any of the nine guns. Looks only: how a gun plays never cha
 - **The skins** are in `multiplayer/gun-skins.js`: a few colours, a pattern and how worn the paint is. One shared
   piece of shader draws them over the gun's own pictures, at every graphics level, so they add no pictures.
   Barrels, scopes and attachments stay bare. Keep new ones away from plain red and blue, which mark the sides.
-- **What unlocks each** is in `multiplayer/achievements.js`.
+- **What unlocks each** is not decided yet, so every skin is open. A draft is in `multiplayer/achievements.js`. Once it is
+  settled, set `DECIDED` there to `true`.
 - **Between players**, each player's four skins are sent as `skins`, next to `guns` and `kit`, before the match.
 - **On this PC**, the choice for each gun is kept under `ironhold.skins.v1`.
 
@@ -16,7 +17,7 @@ A skin is put on and taken off through `onBeforeCompile`. Make other changes ins
 
 ## Connecting the match records
 
-All skins are open until the page has records to read. Game Hub, or whatever opens the game, sets this before
+All skins are open until `DECIDED` is `true` and the page has records to read. Game Hub, or whatever opens the game, sets this before
 the page's scripts run:
 
 ```js
