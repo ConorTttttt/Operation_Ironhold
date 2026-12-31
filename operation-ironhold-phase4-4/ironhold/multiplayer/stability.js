@@ -64,6 +64,8 @@
       return this.ms;
     }
   }
+  /** What a player is doing, for drawing the body. Nothing here decides a hit. */
+  function poseOf(p,tick){return {pitch:p.pitch||0,grounded:p.grounded!==false,weapon:p.weapon||0,reloading:p.reloadUntil>tick};}
   class RemoteTimeline{
     /** adapt: options for a delay that fits the connection. shared: another timeline fed
      *  by the same snapshots, whose delay this one follows. */
@@ -86,7 +88,7 @@
       if(this.lifeId!==null&&(this.lifeId!==life||this.frames.at(-1).alive!==(p.alive!==false)))this.frames=[];
       if(this.adaptive&&this.placed!==null)this.adaptive.saw(arrival-this.placed);
       this.lifeId=life;this.lastTick=tick;this.placed=this.clock.at(tick,arrival);
-      this.frames.push({tick,t:this.placed,x:p.x,y:p.y,z:p.z,yaw:p.yaw,alive:p.alive!==false,crouch:p.crouch===true,lifeId:life});
+      this.frames.push({tick,t:this.placed,x:p.x,y:p.y,z:p.z,yaw:p.yaw,alive:p.alive!==false,crouch:p.crouch===true,lifeId:life,pose:poseOf(p,tick)});
       if(this.frames.length>this.maxFrames)this.frames.shift();
       return true;
     }
@@ -101,6 +103,7 @@
           const t=clamp((target-a.t)/Math.max(1,b.t-a.t),0,1);
           return {x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:a.z+(b.z-a.z)*t,
             yaw:nearestAngle(a.yaw,b.yaw,t),alive:b.alive,crouch:(t<.5?a:b).crouch,lifeId:b.lifeId,tick:b.tick,
+            pose:{...(t<.5?a:b).pose,pitch:a.pose.pitch+(b.pose.pitch-a.pose.pitch)*t},
             view:a.tick+(b.tick-a.tick)*t}; // the host tick on screen, for judging shots
         }
       }
@@ -181,5 +184,5 @@
     for(const c of remaining)move(p,c,env);
     return {player:p,remaining,applied:remaining.length};
   }
-  return Object.freeze({HostClock,AdaptiveDelay,RemoteTimeline,LocalView,SampleWindow,nextMatchRevision,notice,correction,replayUnacknowledged});
+  return Object.freeze({poseOf,HostClock,AdaptiveDelay,RemoteTimeline,LocalView,SampleWindow,nextMatchRevision,notice,correction,replayUnacknowledged});
 });
