@@ -5088,15 +5088,20 @@ function soldierGun(i){
   const g = soldierGuns[i], object = g.model.clone();
   return {object, hold:g.hold, muzzle:g.muzzle || new THREE.Vector3(0,.01,-.495)};
 }
+/* Whose side someone is on. Blue is a friend and red is an enemy, everywhere: on the
+   uniform, over the head, on the minimap and in tracers. Every marker also has its own
+   shape, an arrowhead for a friend and a diamond for an enemy, for anyone who can't
+   tell the colours apart. */
+const TEAM = {friend:{hex:0x2f9bff, css:'#4bb4ff', tracer:0x6cc4ff}, enemy:{hex:0xff2a1c, css:'#ff4a3d', tracer:0xff9a5a}};
 /** Puts a modelled soldier on a box model, now or when the files arrive. */
-function dressSoldier(parts, look){
-  parts.look = look; undressed.push(parts); dressSoldiers();
+function dressSoldier(parts, look, side = TEAM.enemy){
+  parts.look = look; parts.side = side; undressed.push(parts); dressSoldiers();
 }
 function dressSoldiers(){
   if (!soldierGuns[0] || soldierBodies.filter(Boolean).length < SOLDIER_FILES) return;
   for (const p of undressed.splice(0)){
     p.soldier = new window.IronholdSoldiers.Soldier(soldierBodies[p.look % SOLDIER_FILES], {scene,
-      ground:(x,z,y) => groundAt(x,z,y), blocked});
+      ground:(x,z,y) => groundAt(x,z,y), blocked, team:p.side.hex});
     p.guns = []; armSoldier(p, 0);
     p.skin.visible = false;
     p.gun.traverse(o => { if (o.isMesh) o.visible = false; });
@@ -5139,37 +5144,71 @@ function updateSoldiers(dt){
   }
 }
 
-/* name tag + health bar sprite */
-function makeTag(name){
-  const c = document.createElement('canvas'); c.width=256; c.height=76;
+/* side marker + name + health bar sprite */
+const TAG_W = 1.55, TAG_H = 0.70;
+function makeTag(name, side = TEAM.enemy, showHealth = true){
+  const c = document.createElement('canvas'); c.width=256; c.height=116;
   const t = new THREE.CanvasTexture(c);
   t.encoding = THREE.sRGBEncoding;
   const mat = new THREE.SpriteMaterial({map:t, transparent:true, depthTest:true, depthWrite:false, fog:false});
   const spr = new THREE.Sprite(mat);
-  spr.scale.set(1.55,0.46,1);
-  spr.position.y = 2.16;
+  spr.center.set(.5, 0);                // stands on the head, however large it is drawn
+  spr.scale.set(TAG_W,TAG_H,1);
   const ctx = c.getContext('2d');
+  let shownHp = -1, shownAlert = null;
   function draw(hp, alerted){
-    ctx.clearRect(0,0,256,76);
+    hp = Math.ceil(hp); alerted = !!alerted;
+    if (hp===shownHp && alerted===shownAlert) return;
+    shownHp = hp; shownAlert = alerted;
+    const drop = showHealth ? 0 : 26;   // without a bar, the rest sits lower
+    ctx.clearRect(0,0,256,116);
+    /* friend: arrowhead pointing at him. enemy: diamond, filled once he is on to you */
+    ctx.beginPath();
+    if (side===TEAM.friend){ ctx.moveTo(104,8+drop); ctx.lineTo(128,18+drop); ctx.lineTo(152,8+drop); ctx.lineTo(128,40+drop); }
+    else { ctx.moveTo(128,5+drop); ctx.lineTo(146,23+drop); ctx.lineTo(128,41+drop); ctx.lineTo(110,23+drop); }
+    ctx.closePath(); ctx.lineJoin='round';
+    ctx.lineWidth = 9; ctx.strokeStyle='rgba(0,0,0,.85)'; ctx.stroke();
+    ctx.lineWidth = 4; ctx.strokeStyle=side.css; ctx.stroke();
+    ctx.fillStyle = side===TEAM.friend || alerted ? side.css : 'rgba(0,0,0,.6)'; ctx.fill();
     ctx.font = 'bold 27px "Segoe UI", Arial, sans-serif';
     ctx.textAlign='center'; ctx.textBaseline='middle';
-    ctx.lineWidth = 5; ctx.strokeStyle='rgba(0,0,0,.85)';
-    ctx.strokeText(name,128,22);
-    ctx.fillStyle = alerted ? '#ff6a58' : '#e9eef3';
-    ctx.fillText(name,128,22);
-    const bx=40,bw=176,by=44,bh=13;
-    ctx.fillStyle='rgba(0,0,0,.72)'; ctx.fillRect(bx-2,by-2,bw+4,bh+4);
-    ctx.fillStyle='rgba(255,255,255,.16)'; ctx.fillRect(bx,by,bw,bh);
-    const f = clamp(hp/100,0,1);
-    ctx.fillStyle = f>0.6?'#5fd06a':(f>0.28?'#ffb340':'#ff3b30');
-    ctx.fillRect(bx,by,bw*f,bh);
-    ctx.fillStyle='rgba(255,255,255,.28)'; ctx.fillRect(bx,by,bw*f,3);
-    ctx.strokeStyle='rgba(255,255,255,.42)'; ctx.lineWidth=1.5; ctx.strokeRect(bx,by,bw,bh);
-    for (let i=1;i<4;i++){ ctx.fillStyle='rgba(0,0,0,.55)'; ctx.fillRect(bx+bw*i/4,by,2,bh); }
+    ctx.lineWidth = 6; ctx.strokeStyle='rgba(0,0,0,.85)';
+    ctx.strokeText(name,128,62+drop);
+    ctx.fillStyle = side.css;
+    ctx.fillText(name,128,62+drop);
+    if (showHealth){
+      /* the bar's colour is his side too: green on an enemy would read as a friend */
+      const bx=40,bw=176,by=84,bh=13;
+      ctx.fillStyle='rgba(0,0,0,.72)'; ctx.fillRect(bx-2,by-2,bw+4,bh+4);
+      ctx.fillStyle='rgba(255,255,255,.16)'; ctx.fillRect(bx,by,bw,bh);
+      const f = clamp(hp/100,0,1);
+      ctx.fillStyle = side.css;
+      ctx.fillRect(bx,by,bw*f,bh);
+      ctx.fillStyle='rgba(255,255,255,.28)'; ctx.fillRect(bx,by,bw*f,3);
+      ctx.strokeStyle='rgba(255,255,255,.42)'; ctx.lineWidth=1.5; ctx.strokeRect(bx,by,bw,bh);
+      for (let i=1;i<4;i++){ ctx.fillStyle='rgba(0,0,0,.55)'; ctx.fillRect(bx+bw*i/4,by,2,bh); }
+    }
     t.needsUpdate = true;
   }
+  /* the sprite lives in world space, so a narrowed FOV magnifies it along
+     with everything else — at 15x a nameplate covers the man wearing it.
+     Cancelling the zoom keeps it the same size on screen at any aim state. */
+  function size(dist, big = false){
+    const s = (big ? clamp(dist*0.17, 0.85, 4) : clamp(dist*0.055, 0.85, 2.4)) * (camera.fov / BASE_FOV);
+    spr.scale.set(TAG_W*s, TAG_H*s, 1);
+  }
+  spr.position.y = 1.93;
   draw(100,false);
-  return { sprite:spr, draw, tex:t };
+  return { sprite:spr, draw, size, tex:t };
+}
+/** Every enemy's tag, once a frame. Also right for a joining player, whose page never thinks for them. */
+function updateEnemyTags(){
+  const on = G.started && localMP?.mode!=='pvp';
+  for (const e of enemies){
+    const d = on && !e.dead && e.obj.visible ? e.obj.position.distanceTo(camera.position) : Infinity;
+    if (!(e.tag.sprite.visible = d < 46)) continue;
+    e.tag.draw(e.hp, e.alerted); e.tag.size(d);
+  }
 }
 
 /* patrol routes (loops of waypoints) */
@@ -5583,7 +5622,8 @@ function drawMinimap(){
     ctx.fillStyle = r.c;
     ctx.fillRect(r.x-r.w/2, r.z-r.d/2, r.w, r.d);
   }
-  /* enemies; a duel has none, only their hidden models */
+  /* enemies are diamonds; a duel has none, only their hidden models */
+  const diamond = (x,z,r) => { ctx.beginPath(); ctx.moveTo(x,z-r); ctx.lineTo(x+r,z); ctx.lineTo(x,z+r); ctx.lineTo(x-r,z); ctx.closePath(); };
   for (const e of localMP?.mode==='pvp' ? [] : enemies){
     const p = e.obj.position;
     if (e.dead){
@@ -5593,12 +5633,21 @@ function drawMinimap(){
       continue;
     }
     const spotted = e.canSee || e.alerted;
-    ctx.fillStyle = spotted ? '#ff3b30' : 'rgba(255,120,90,.42)';
-    ctx.beginPath(); ctx.arc(p.x,p.z, spotted?1.5:1.1, 0, 7); ctx.fill();
+    ctx.fillStyle = spotted ? TEAM.enemy.css : 'rgba(255,74,61,.62)';
+    diamond(p.x,p.z, spotted?1.9:1.5); ctx.fill();
     if (spotted){
-      ctx.strokeStyle='rgba(255,59,48,.5)'; ctx.lineWidth=0.4;
-      ctx.beginPath(); ctx.arc(p.x,p.z,2.6,0,7); ctx.stroke();
+      ctx.strokeStyle='rgba(255,74,61,.6)'; ctx.lineWidth=0.4;
+      diamond(p.x,p.z,3.1); ctx.stroke();
     }
+  }
+  /* the teammate is a blue arrowhead the way he faces, held at the rim when he is off the map */
+  if (localMP?.mode==='coop' && localMP.avatar.visible){
+    const a = localMP.avatar, dx = a.position.x-player.pos.x, dz = a.position.z-player.pos.z;
+    const k = Math.min(1, 33/Math.max(.01,Math.hypot(dx,dz)));
+    ctx.save(); ctx.translate(player.pos.x+dx*k, player.pos.z+dz*k); ctx.rotate(-a.rotation.y);
+    ctx.beginPath(); ctx.moveTo(0,-2.7); ctx.lineTo(2.1,2.2); ctx.lineTo(0,1.1); ctx.lineTo(-2.1,2.2); ctx.closePath();
+    ctx.strokeStyle='rgba(0,0,0,.8)'; ctx.lineWidth=.9; ctx.stroke();
+    ctx.fillStyle=TEAM.friend.css; ctx.fill(); ctx.restore();
   }
   ctx.restore();
 
@@ -6233,7 +6282,7 @@ function enemyShoot(e, atPoint){
     }
   }
   const end = muzzle.clone().addScaledVector(dir, Math.min(wallDist, tHit===Infinity?90:tHit));
-  spawnTracer(muzzle, end, 0xff9a5a, 1.25);
+  spawnTracer(muzzle, end, TEAM.enemy.tracer, 1.25);
 
   /* Confirm the path from the player's end before it costs health — same
      back-face problem as hasLOS, and this is the one that actually hurts. */
@@ -6732,18 +6781,6 @@ function updateEnemy(e, dt){
      both of these have to be positive or a hit visibly walks him into it. */
   p.model.position.z = e.flinch*0.14;
   p.model.rotation.x = e.flinch*0.20;
-
-  /* nameplate — suppressed on the menus, where it would read as debug overlay */
-  const dCam = obj.position.distanceTo(camera.position);
-  e.tag.sprite.visible = G.started && dCam < 46;
-  if (e.tag.sprite.visible){
-    /* the sprite lives in world space, so a narrowed FOV magnifies it along
-       with everything else — at 15x a nameplate covers the man wearing it.
-       Cancelling the zoom keeps it the same size on screen at any aim state. */
-    const s = clamp(dCam*0.055, 0.85, 2.4) * (camera.fov / BASE_FOV);
-    e.tag.sprite.scale.set(1.55*s, 0.46*s, 1);
-    e.tag.sprite.position.y = 2.16;
-  }
 }
 
 /* =========================================================================
@@ -7470,7 +7507,8 @@ const localMP = (() => {
   if(isClient||inWorker)prediction=buildCore();
   const fixedClock=new coreAPI.FixedClock({rate:60,maxSteps:5});
   const parts=buildEnemyModel(),avatar=new THREE.Group();avatar.add(parts.model);scene.add(avatar);
-  dressSoldier(parts,isHost?1:0);
+  const side=mode==='pvp'?TEAM.enemy:TEAM.friend;
+  dressSoldier(parts,isHost?1:0,side);
   const LAG=window.IronholdHits.LAG_COMPENSATION;
   const localView=new stability.LocalView();
   const remoteTimeline=new stability.RemoteTimeline({delayMs:LAG.interpolationMs,
@@ -7484,12 +7522,24 @@ const localMP = (() => {
   document.addEventListener('keydown',ev=>{if(ev.code==='F8'){
     ev.preventDefault();perfEnabled=!perfEnabled;perfUI.classList.toggle('on',perfEnabled);
   }});
-  const marker=new THREE.Mesh(new THREE.TorusGeometry(.28,.045,6,20),
-    new THREE.MeshBasicMaterial({color:mode==='pvp'?0xff524f:0x4bd7ff,depthTest:true}));
-  marker.rotation.x=-PI/2;marker.position.y=1.96;avatar.add(marker);
-  const base=new THREE.Mesh(new THREE.CylinderGeometry(.33,.33,.035,16),
-    new THREE.MeshBasicMaterial({color:mode==='pvp'?0xff524f:0x4bd7ff,transparent:true,opacity:.65}));
-  base.position.y=.05;avatar.add(base);avatar.visible=false;
+  avatar.visible=false;
+  /* Over the other player's head. A teammate's shows through walls, fainter, so you can
+     always find each other. A duel opponent's shows only while his head is in plain view,
+     so it can never give away someone in cover, and doesn't tell you his health. */
+  const tag=makeTag(mode==='pvp'?'ENEMY':'TEAMMATE',side,mode!=='pvp');
+  tag.draw(100,true);tag.sprite.material.depthTest=mode==='pvp';tag.sprite.renderOrder=5;avatar.add(tag.sprite);
+  const tagRay=new THREE.Raycaster(),tagTo=new THREE.Vector3();let tagCheckedAt=-1e9,inView=false;
+  function showTag(now){
+    if(!avatar.visible||!G.started){tag.sprite.visible=false;tagCheckedAt=-1e9;return;}
+    if(now-tagCheckedAt>70){
+      tagCheckedAt=now;tagTo.copy(avatar.position);tagTo.y+=1.70-CROUCH_DROP*crouchPose;tagTo.sub(camera.position);
+      const d=tagTo.length();tagRay.set(camera.position,tagTo.divideScalar(d||1));tagRay.far=Math.max(0,d-.2);
+      inView=!tagRay.intersectObjects(worldSolid,false).length;
+    }
+    tag.sprite.visible=mode!=='pvp'||inView;tag.sprite.material.opacity=inView?1:.55;
+    if(mode!=='pvp')tag.draw((isHost?hostCore:snap)?.players?.[isHost?'p2':'p1']?.hp??100,true);
+    tag.size(avatar.position.distanceTo(camera.position),true); // the one other person matters most
+  }
   const center=new THREE.Vector3(),quat=new THREE.Quaternion(),scale=new THREE.Vector3();
   const vec=p=>({x:p.x,y:p.y,z:p.z});
   function box(mesh,part){mesh.updateWorldMatrix(true,false);
@@ -7534,7 +7584,7 @@ const localMP = (() => {
       }
       bullets.push({end,kind});
       // Wider than your own: these are seen from the side and from far away.
-      if(i%3===0)spawnTracer(shotMuzzle,end,0xff9a5a,s.weapon==='sniper'?2.8:1.7);
+      if(i%3===0)spawnTracer(shotMuzzle,end,side.tracer,s.weapon==='sniper'?2.8:1.7);
     });
     enemyMuzzleFlash(shotMuzzle);parts.soldier?.fire();
     emitCombat('remote-shot',{weapon:s.weapon,muzzle:shotMuzzle.clone(),bullets,hitMe});
@@ -7594,9 +7644,9 @@ const localMP = (() => {
     if(text!==lastLifeNotice){ui.textContent=text;lastLifeNotice=text;}
     ui.dataset.state=ns.code;ui.classList.add('on');
   }
-  /* ---- spawn protection ---- */
+  /* ---- spawn protection: white, as blue and red are sides ---- */
   const bubble=new THREE.Mesh(new THREE.SphereGeometry(1,20,14),
-    new THREE.MeshBasicMaterial({color:0x6fd6ff,transparent:true,opacity:.24,depthWrite:false}));
+    new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.20,depthWrite:false}));
   bubble.scale.set(.62,1.08,.62);bubble.position.y=.98;bubble.visible=false;avatar.add(bubble);
   const shieldTag=document.getElementById('mpShield');
   /** Seconds of protection a player has left, going by the host. */
@@ -7652,7 +7702,7 @@ const localMP = (() => {
       hostView=tickView.sample(now);
       if(hostView){showAvatar(hostView.player);shown=hostView;drawShots(hostView.view);}
     }else if(isHost)drawShots(hostCore.tick);
-    showProtection();refreshLifeNotice(now);updatePerf(now);
+    showTag(now);showProtection();refreshLifeNotice(now);updatePerf(now);
   }
   const status=document.createElement('div');
   status.style.cssText='position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:50;padding:9px 15px;color:#e5f6ff;background:rgba(0,14,21,.88);border:1px solid #3d7888;border-radius:5px;font:12px/1.4 monospace;pointer-events:none;text-align:center';
@@ -7690,7 +7740,7 @@ const localMP = (() => {
   function poseCrouch(crouching){
     const now=performance.now(),dt=Math.min(.1,(now-crouchPosedAt)/1000);crouchPosedAt=now;
     crouchPose=damp(crouchPose,crouching?1:0,40,dt);
-    parts.body.position.y=-CROUCH_DROP*crouchPose;marker.position.y=1.96-CROUCH_DROP*crouchPose;
+    parts.body.position.y=-CROUCH_DROP*crouchPose;tag.sprite.position.y=1.93-CROUCH_DROP*crouchPose;
     for(const leg of parts.legs){leg.hip.rotation.x=CROUCH_BEND*crouchPose;leg.knee.rotation.x=-CROUCH_BEND*crouchPose;}
   }
   let bodyShown=null,bodyAt=0;
@@ -8294,6 +8344,7 @@ function frame(now){
   skyUniforms.uTime.value = now*0.001;
   updateSunShafts();
   if (!G.paused || localMP) updateSoldiers(dt);
+  updateEnemyTags();
   updateViewmodel(dt, mdx, mdy);
   updateShells(dt);
   updateTracers(dt);

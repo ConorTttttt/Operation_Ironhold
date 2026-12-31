@@ -89,10 +89,10 @@ const HOLDS={
 const tmp=Array.from({length:12},()=>new V()),tq=Array.from({length:8},()=>new Q()),tm=new M(),tm2=new M();
 class Soldier{
   /** model: from Soldiers.add. weapon: {object, hold, muzzle} */
-  constructor(model,{scene,ground=null,blocked=null}={}){
+  constructor(model,{scene,ground=null,blocked=null,team=null}={}){
     this.model=model;this.rest=model.rest;this.scene=scene;this.ground=ground;this.blocked=blocked;
     this.root=new THREE.Group();this.root.name='soldier';this.bones={};this.lods=[];
-    this.body=cloneBody(model.scene,this);this.root.add(this.body);scene.add(this.root);
+    this.body=cloneBody(model.scene,this);if(team!==null)wearTeam(this,team);this.root.add(this.body);scene.add(this.root);
     this.wq={};this.wp={};for(const n in this.rest.bones){this.wq[n]=new Q();this.wp[n]=new V();}
     this.weapon=null;this.gunAt=new V();this.gunQ=new Q();
     this.feet={l:foot('l'),r:foot('r')};
@@ -463,13 +463,45 @@ function cloneBody(scene,out){
   if(!out.shade.length)out.lods[0].forEach(o=>{o.castShadow=true;});
   return copy;
 }
+/** Team colours: a band round the helmet and one round each upper arm, painted by
+    the uniform's own shader. No extra draws, and they fit every pose and level of detail.
+    colour: a hex number. Soldiers of one model and team share a material. */
+function wearTeam(soldier,colour){
+  const {rest,teams}=soldier.model;
+  for(const l of soldier.lods)for(const o of l){
+    const key=o.material.uuid+colour;
+    o.material=teams[key]||(teams[key]=teamMaterial(o.material,colour,rest));
+  }
+}
+const teamShader=sh=>{
+  sh.vertexShader='varying vec3 vRest;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n  vRest=position;');
+  sh.fragmentShader='varying vec3 vRest;\nuniform vec3 teamColour,armTop[2],armBottom[2];\nuniform vec2 helmetBand;\n'+sh.fragmentShader
+    .replace('#include <map_fragment>',`#include <map_fragment>
+  float team=step(helmetBand.x,vRest.y)*step(vRest.y,helmetBand.y);
+  for(int i=0;i<2;i++){
+    vec3 arm=armBottom[i]-armTop[i],off=vRest-armTop[i];
+    float along=dot(off,arm)/dot(arm,arm);
+    team=max(team,step(.40,along)*step(along,.78)*step(length(off-arm*along),.13));
+  }
+  /* the cloth's own light and dark stays, so it looks worn and not pasted on */
+  diffuseColor.rgb=mix(diffuseColor.rgb,teamColour*(.65+.8*dot(diffuseColor.rgb,vec3(.3333))),team);`)
+    .replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n  totalEmissiveRadiance+=teamColour*(.30*team);'); // still seen in shadow
+};
+function teamMaterial(from,colour,rest){
+  const m=from.clone(),at=n=>({value:['l','r'].map(s=>rest.at(n+'_'+s))}),head=rest.at('head').y;
+  const uniforms={teamColour:{value:new THREE.Color(colour).convertSRGBToLinear()},armTop:at('upperarm'),armBottom:at('lowerarm'),
+    helmetBand:{value:new THREE.Vector2(head+.115,head+.150)}};
+  m.onBeforeCompile=sh=>{Object.assign(sh.uniforms,uniforms);teamShader(sh);};
+  m.customProgramCacheKey=()=>'soldier-team';
+  return m;
+}
 /** Prepares a loaded GLB for any number of soldiers. */
 function prepare(gltf){
   const scene=gltf.scene,rest=measure(scene),driven=[];
   for(const n of CHAIN)driven.push(n);for(const n of LIMBS)for(const s of 'lr')driven.push(n+'_'+s);
   scene.traverse(o=>{if(!o.isSkinnedMesh)return;o.geometry.boundingSphere=new THREE.Sphere(new V(0,.8,0),2);});
   const sh=rest.at('upperarm_l').clone().add(rest.at('upperarm_r')).multiplyScalar(.5).sub(rest.at('spine_03'));
-  return {scene,rest,driven,headCentre:new V(0,.075,-.012),shoulders:sh};
+  return {scene,rest,driven,teams:{},headCentre:new V(0,.075,-.012),shoulders:sh};
 }
 window.IronholdSoldiers=Object.freeze({Soldier,prepare,HOLDS});
 })();
