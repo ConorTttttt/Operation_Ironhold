@@ -4774,6 +4774,63 @@ function gunRig(gltf){
   };
 }
 
+/* The player's own arms: one gloved pair that every gun shares, as only one gun is out
+   at a time. The file also holds the grips, which were fitted to each gun: where the
+   wrist goes, measured from the point that carries the hand, and how each finger bends.
+   Until it has loaded, or if it can't be, the built hands stay. */
+let ARMS = null;
+loadModel('assets/weapons/hands_fp.glb', gltf => {
+  const {bones, forearm, trigger, poses} = gltf.scene.userData;
+  const quats = a => bones.map((_, i) => new THREE.Quaternion().fromArray(a, i*4));
+  for (const p of Object.values(poses)){
+    p.at = new THREE.Vector3().fromArray(p.at); p.turn = new THREE.Quaternion().fromArray(p.turn); p.bones = quats(p.bones);
+  }
+  gltf.scene.traverse(o => {
+    if (!o.isMesh) return;
+    o.material.color.setScalar(0.52);              // the flat light here bleaches cloth
+    o.frustumCulled = false;                       // always in front of the eye, and only its rest pose is measured
+    o.material.metalnessMap = null;                // no metal on them, so save the look-up
+    for (const k of ['map','normalMap']) o.material[k].anisotropy = Math.min(4, MAXANISO);
+  });
+  const side = (s, x, elbow) => ({
+    arm:gltf.scene.getObjectByName('Arm_'+s), hand:gltf.scene.getObjectByName('hand_'+s), fore:gltf.scene.getObjectByName('lowerarm_'+s),
+    fingers:bones.map(b => gltf.scene.getObjectByName(b+'_'+s)), back:new THREE.Vector3(forearm[0]*x, forearm[1], forearm[2]), elbow
+  });
+  /* the elbows stay beside the body, so the forearms swing as the hands move */
+  const R = side('R', 1, new THREE.Vector3(0.18,-0.70,-0.16)), L = side('L', -1, new THREE.Vector3(-0.10,-0.66,-0.26));
+  const pull = new THREE.Quaternion().fromArray(trigger), OPEN = new THREE.Quaternion();
+  const elbow = new THREE.Vector3(), way = new THREE.Vector3(), bend = new THREE.Quaternion();
+  const MAX_WRIST = 1.05;
+  /** One hand, k of the way from grip a to grip b, carried by the point `at`. The fingers open on the way. */
+  const place = (h, root, at, a, b, k) => {
+    a = poses[a]; b = poses[b] || a;
+    h.arm.position.copy(a.at).lerp(b.at, k).add(at);
+    h.hand.quaternion.copy(a.turn).slerp(b.turn, k);
+    const open = Math.sin(k*PI)*0.55;
+    h.fingers.forEach((f, i) => { f.quaternion.copy(a.bones[i]).slerp(b.bones[i], k); if (open > 0.001) f.quaternion.slerp(OPEN, open); });
+    root.worldToLocal(vmSway.localToWorld(elbow.copy(h.elbow))).sub(h.arm.position).normalize();
+    way.copy(h.back).applyQuaternion(h.hand.quaternion);
+    const angle = way.angleTo(elbow);
+    bend.setFromUnitVectors(way, elbow);
+    if (angle > MAX_WRIST) bend.slerp(OPEN, 1-MAX_WRIST/angle);
+    h.fore.quaternion.copy(bend).multiply(h.hand.quaternion);
+  };
+  ARMS = {
+    /** right and left are [at, grip, other grip, how far towards it]. */
+    pose(vm, root, right, left, sinceShot){
+      if (gltf.scene.parent !== root){ root.add(gltf.scene); for (const o of vm.boxHands) o.visible = false; }
+      place(R, root, ...right); place(L, root, ...left);
+      const squeeze = 1 - clamp(sinceShot/0.11, 0, 1);
+      if (squeeze > 0) R.fingers[1].quaternion.multiply(bend.copy(OPEN).slerp(pull, squeeze));
+    }
+  };
+});
+/** 0 to 1 and back again, easing, through [start, there, leave, back] in seconds. */
+const visit = (t, a, b, c, d) => {
+  const s = (x, y) => { const k = clamp((t-x)/(y-x), 0, 1); return k*k*(3-2*k); };
+  return s(a,b) * (1-s(c,d));
+};
+
 loadModel('assets/weapons/m4_carbine_fp.glb', gltf => {
   /* the game has its own recoil, so firing only takes the bolt's movement */
   const shot = gltf.animations.find(c => c.name === 'Fire');
@@ -4788,24 +4845,29 @@ loadModel('assets/weapons/m4_carbine_fp.glb', gltf => {
   /* hands ride on the gun, and the left one works the magazine and the bolt catch */
   const [rh, lh] = vm.hands.children;
   rh.position.set(0.004, -0.112, 0.082);
-  root.add(vm.hands);
+  root.add(vm.hands); vm.boxHands = [vm.hands];
   const HOLD = new THREE.Vector3(-0.006, -0.058, -0.235);
 
-  const span = (t, a, b) => { const k = clamp((t-a)/(b-a), 0, 1); return k*k*(3-2*k); };
-  const toMag = new THREE.Vector3(), CATCH = new THREE.Vector3(-0.062, -0.050, -0.050);
+  const toMag = new THREE.Vector3(), ORIGIN = new THREE.Vector3(), CATCH = new THREE.Vector3(-0.062, -0.050, -0.050);
 
   vm.animate = ({reload, draw, sinceShot, ads}) => {
     rig.hold(reload, draw, ads);
     rig.pose('Fire', sinceShot);
     rig.mixer.update(0);
 
-    lh.position.copy(HOLD);
-    if (reload >= 0){
-      const t = reload*rig.act.Reload.getClip().duration;
-      toMag.set(-0.012, -0.155, 0.01).add(mag.position);
-      lh.position.lerp(toMag, span(t,0.08,0.26) * (1-span(t,1.56,1.74)))
-                 .lerp(CATCH, span(t,1.60,1.76) * (1-span(t,1.86,2.10)));
+    const t = reload*rig.act.Reload.getClip().duration;         // below 0 when not reloading
+    const onCatch = visit(t,1.60,1.76,1.86,2.10);
+    if (ARMS){
+      const onMag = visit(t,0.08,0.26,9,10);
+      /* from the handguard to the magazine, to the bolt catch, and back */
+      const left = t < 1.60 ? [toMag.copy(mag.position).multiplyScalar(onMag), 'rifle_L', 'rifle_mag', onMag]
+                 : t < 1.80 ? [toMag.copy(mag.position).multiplyScalar(1-onCatch), 'rifle_mag', 'rifle_catch', onCatch]
+                 : [ORIGIN, 'rifle_L', 'rifle_catch', onCatch];
+      ARMS.pose(vm, root, [ORIGIN, 'rifle_R', '', 0], left, sinceShot);
+      return;
     }
+    toMag.set(-0.012, -0.155, 0.01).add(mag.position);
+    lh.position.copy(HOLD).lerp(toMag, visit(t,0.08,0.26,1.56,1.74)).lerp(CATCH, onCatch);
   };
 
   rig.install(vm, 0.50, [0.150, -0.170, -0.560], [-0.030, 0.150, 0.060]);
@@ -4814,11 +4876,15 @@ loadModel('assets/weapons/m4_carbine_fp.glb', gltf => {
 
 /* The other three carry their hands in their clips. `cycle` is the clip that follows
    a shot: Fire runs on its own, Pump and Bolt on the game's timer. The reload cues
-   are when each sound starts, so that it lands on what the hands are doing. */
+   are when each sound starts, so that it lands on what the hands are doing. `left` and
+   `right` say when a hand is away from its usual grip in a clip, and on what. */
 const GUN_MODELS = [
-  { slot:1, file:'ks12_shotgun', cycle:'Pump', far:.50, hip:[0.150,-0.165,-0.560], rot:[-0.030,0.150,0.060], cues:[.04,.38,.83] },
-  { slot:2, file:'p9_pistol',    cycle:'Fire', far:.46, hip:[0.100,-0.088,-0.440], rot:[-0.020,0.110,0.050], cues:[.10,.52,.80] },
-  { slot:3, file:'sr7_sniper',   cycle:'Bolt', far:.42, hip:[0.155,-0.185,-0.580], rot:[-0.028,0.150,0.060], cues:[.10,.42,.66] }
+  { slot:1, file:'ks12_shotgun', cycle:'Pump', far:.50, hip:[0.150,-0.165,-0.560], rot:[-0.030,0.150,0.060], cues:[.04,.38,.83],
+    left:{Reload:['shell',.02,.30,2.08,2.27]} },
+  { slot:2, file:'p9_pistol',    cycle:'Fire', far:.46, hip:[0.100,-0.088,-0.440], rot:[-0.020,0.110,0.050], cues:[.10,.52,.80],
+    left:{Reload:['mag',.06,.46,.96,1.18]} },
+  { slot:3, file:'sr7_sniper',   cycle:'Bolt', far:.42, hip:[0.155,-0.185,-0.580], rot:[-0.028,0.150,0.060], cues:[.10,.42,.66],
+    left:{Reload:['mag',.06,.32,1.60,1.92]}, right:{Reload:['bolt',1.80,2.06,2.83,3.03], Bolt:['bolt',0,.19,1.27,1.47]} }
 ];
 for (const g of GUN_MODELS) loadModel('assets/weapons/'+g.file+'_fp.glb', gltf => {
   const w = WEAPONS[g.slot], vm = w.vm, rig = gunRig(gltf);
@@ -4826,7 +4892,12 @@ for (const g of GUN_MODELS) loadModel('assets/weapons/'+g.file+'_fp.glb', gltf =
   for (const [hand, name] of [[rh,'Hand_Right'], [lh,'Hand_Left']]){
     hand.position.set(0,0,0); hand.rotation.set(0,0,0); rig.at(name).add(hand);
   }
-  const slide = rig.at('Slide_Animated');
+  vm.boxHands = [rh, lh];
+  const slide = rig.at('Slide_Animated'), root = rig.at('Weapon_Root'), RH = rig.at('Hand_Right').position, LH = rig.at('Hand_Left').position;
+  const grip = (side, at, when, clip, t) => {
+    const [other, ...times] = when && when[clip] || [''];
+    return [at, w.id+'_'+side, w.id+'_'+other, other ? visit(t, ...times) : 0];
+  };
   vm.animate = ({reload, draw, sinceShot, ads, cycle}) => {
     rig.hold(reload, draw, ads);
     const t = g.cycle==='Fire' ? sinceShot : cycle*rig.act[g.cycle].getClip().duration;
@@ -4834,6 +4905,10 @@ for (const g of GUN_MODELS) loadModel('assets/weapons/'+g.file+'_fp.glb', gltf =
     rig.mixer.update(0);
     /* an empty pistol stays open until the slide is let go */
     if (slide && w.mag===0 && (reload < 0 ? t > .03 : reload < .82)) slide.position.z = Math.max(slide.position.z, .036);
+    if (ARMS){
+      const clip = reload >= 0 ? 'Reload' : t >= 0 ? g.cycle : '', s = reload >= 0 ? reload*rig.act.Reload.getClip().duration : t;
+      ARMS.pose(vm, root, grip('R', RH, g.right, clip, s), grip('L', LH, g.left, clip, s), sinceShot);
+    }
   };
   rig.install(vm, g.far, g.hip, g.rot);
   vm.reloadCues = g.cues;
