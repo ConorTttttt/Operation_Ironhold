@@ -1,0 +1,305 @@
+/* A practice opponent for a player on their own. It stands in for the connection to a
+ * joining player: the match sends it the same snapshots and it answers with the same
+ * inputs and shots, so it moves, reloads, aims and dies by the rules everyone else does.
+ * It can only miss, wait or look the wrong way, never cheat on speed, ammo or damage.
+ */
+(function(root,factory){
+  const api=factory();
+  if(typeof module==='object'&&module.exports)module.exports=api;
+  if(typeof window!=='undefined')window.IronholdBot=api;
+})(typeof globalThis!=='undefined'?globalThis:this,function(){
+  'use strict';
+  const TICK=1/60,PI=Math.PI,clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+  const turn=(to,from)=>Math.atan2(Math.sin(to-from),Math.cos(to-from));
+
+  /* react: seconds from seeing someone to shooting. lag: ticks its aim trails a moving
+   * target. error: how far off its aim wanders, in radians. settle: seconds on target
+   * until that has halved. burst and rest: rounds and seconds. head: share of fights
+   * where it goes for the head. sprint: whether it runs between fights. */
+  const SKILLS=Object.freeze({
+    easy:Object.freeze({react:.75,lag:15,error:.075,settle:2.4,turnRate:3.2,burst:[2,4],rest:[.6,1.1],tap:.42,head:0,strafe:.45,sprint:false}),
+    regular:Object.freeze({react:.42,lag:10,error:.048,settle:1.3,turnRate:5.5,burst:[3,6],rest:[.3,.6],tap:.27,head:.12,strafe:.8,sprint:true}),
+    hard:Object.freeze({react:.24,lag:6,error:.028,settle:.7,turnRate:9,burst:[5,10],rest:[.14,.32],tap:.19,head:.35,strafe:1,sprint:true})
+  });
+  /* How it likes to use each gun: the distance it tries to keep, and how often it picks it. */
+  const GUNS=Object.freeze({rifle:{range:14,pick:5},shotgun:{range:5,pick:2},pistol:{range:11,pick:2},sniper:{range:26,pick:1}});
+
+  /* ---- finding its way ---------------------------------------------------- */
+  const EDGE=28,STEP=.5,SIDE=Math.round(EDGE*2/STEP)+1,RISE=.62,DROP=5;
+  const AROUND=[[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
+  /** Every half metre of floor that can be walked to, up the ramp included. */
+  class Paths{
+    constructor(world,{radius,standHeight},from={x:0,z:24}){
+      Object.assign(this,{world,radius:radius+.05,tall:standHeight-.05});
+      this.nodes=[];this.cells=new Map();
+      const cell=v=>Math.round((v+EDGE)/STEP),at=i=>i*STEP-EDGE;
+      this.cell=cell;
+      const add=(i,j,y)=>{
+        const key=j*SIDE+i,list=this.cells.get(key)||[];
+        let n=list.find(n=>Math.abs(n.y-y)<.3);
+        if(!n){n={id:this.nodes.length,i,j,x:at(i),y,z:at(j),next:[]};list.push(n);this.cells.set(key,list);this.nodes.push(n);}
+        return n;
+      };
+      // One height lookup for each square and storey, as those are the slow part.
+      const floors=new Map(),floor=(i,j,y)=>{
+        const key=(j*SIDE+i)*64+Math.round(y*4);
+        if(!floors.has(key))floors.set(key,world.groundAt(at(i),at(j),y+RISE)??0);
+        return floors.get(key);
+      };
+      if(this.fits(from.x,0,from.z))add(cell(from.x),cell(from.z),0);
+      for(let h=0;h<this.nodes.length;h++){
+        const n=this.nodes[h],open=[];
+        for(const [di,dj] of AROUND){
+          const i=n.i+di,j=n.j+dj;
+          if(i<0||j<0||i>=SIDE||j>=SIDE)continue;
+          if(di&&dj&&!(open.includes(di+',0')&&open.includes('0,'+dj)))continue; // no cutting corners
+          if(!this.fits(at(i),n.y,at(j)))continue;
+          const y=floor(i,j,n.y);
+          if(n.y-y>DROP||!this.fits(at(i),y,at(j)))continue;
+          open.push(di+','+dj);
+          n.next.push(add(i,j,y));
+        }
+      }
+    }
+    fits(x,y,z){return !this.world.blocked(x,z,y+.3,y+this.tall,this.radius);}
+    nearest(p){
+      const ci=this.cell(p.x),cj=this.cell(p.z);let best=null,least=Infinity;
+      for(let r=0;r<=12&&(!best||r<2);r++)for(let i=ci-r;i<=ci+r;i++)for(let j=cj-r;j<=cj+r;j++){
+        if(Math.max(Math.abs(i-ci),Math.abs(j-cj))!==r||i<0||j<0||i>=SIDE||j>=SIDE)continue;
+        for(const n of this.cells.get(j*SIDE+i)||[]){
+          const d=Math.hypot(n.x-p.x,n.z-p.z)+Math.abs(n.y-p.y)*3;if(d<least){least=d;best=n;}
+        }
+      }
+      return best;
+    }
+    /** Squares to walk through, nearest first, or [] when there is no way. Leans towards
+     *  the goal, which is much quicker to work out and rarely longer. */
+    route(from,to){
+      const a=this.nearest(from),b=this.nearest(to);if(!a||!b)return [];
+      const cost=new Map([[a.id,0]]),came=new Map(),done=new Set(),heap=[[0,a]];
+      const push=e=>{let i=heap.push(e)-1;for(;i;){const up=(i-1)>>1;if(heap[up][0]<=e[0])break;heap[i]=heap[up];i=up;}heap[i]=e;};
+      const pop=()=>{const top=heap[0],e=heap.pop();if(heap.length){let i=0;
+        for(;;){let c=2*i+1;if(c>=heap.length)break;if(c+1<heap.length&&heap[c+1][0]<heap[c][0])c++;if(heap[c][0]>=e[0])break;heap[i]=heap[c];i=c;}heap[i]=e;}return top;};
+      while(heap.length){
+        const n=pop()[1];if(done.has(n.id))continue;done.add(n.id);
+        if(n===b){const out=[];for(let c=b;c;c=came.get(c.id))out.push(c);return out.reverse();}
+        for(const m of n.next){
+          const c=cost.get(n.id)+Math.hypot(m.x-n.x,m.z-n.z)+Math.abs(m.y-n.y);
+          if(c<(cost.get(m.id)??Infinity)){cost.set(m.id,c);came.set(m.id,n);push([c+1.4*Math.hypot(m.x-b.x,m.z-b.z),m]);}
+        }
+      }
+      return [];
+    }
+    /** Can it walk straight from a to b? Only asked on the level. */
+    straight(a,b){
+      if(Math.abs(a.y-b.y)>.1)return false;
+      const n=Math.ceil(Math.hypot(b.x-a.x,b.z-a.z)/.25);
+      for(let i=1;i<=n;i++){
+        const x=a.x+(b.x-a.x)*i/n,z=a.z+(b.z-a.z)*i/n;
+        // Upstairs, a straight line may also run off the edge.
+        if(!this.fits(x,a.y,z)||(a.y>.5&&!(this.cells.get(this.cell(z)*SIDE+this.cell(x))||[]).some(n=>Math.abs(n.y-a.y)<.3)))return false;
+      }
+      return true;
+    }
+  }
+
+  /* ---- deciding what to do ------------------------------------------------ */
+  class Brain{
+    constructor({world,body,weapons,skill='regular',random=Math.random,paths=null}){
+      Object.assign(this,{world,weapons,random,skill:SKILLS[skill]||SKILLS.regular});
+      this.paths=paths||new Paths(world,body);
+      this.lifeId=null;this.seq=0;this.shots=0;this.reload=0;this.jump=0;this.newLife(null);
+    }
+    between([a,b]){return a+(b-a)*this.random();}
+    newLife(p){
+      this.lifeId=p?p.lifeId:null;this.yaw=p?.shield?.yaw??p?.yaw??0;this.pitch=0;this.hp=p?p.hp+p.armor:0;
+      this.sees=false;this.onTarget=0;this.unseen=Infinity;this.known=null;this.way=[];this.goal=null;this.thinkAt=0;
+      this.trail=[];this.off={x:0,y:0,goalX:0,goalY:0,until:0};
+      this.side=this.random()<.5?1:-1;this.sideFor=0;this.pause=0;this.left=0;this.nextShot=0;this.stuck=0;this.was=null;this.stale=0;this.foeHealth=0;this.duck=false;this.wishFor=0;
+      const guns=this.weapons.map((w,i)=>[i,GUNS[w.id]?.pick||0]);
+      let n=this.random()*guns.reduce((t,g)=>t+g[1],0);
+      this.gun=(guns.find(g=>(n-=g[1])<0)||[0])[0];
+      this.heardShot=-1;this.faceUntil=0;this.high=this.random()<this.skill.head;
+    }
+    eye(p){return {x:p.x,y:p.y+(p.crouch?1.08:1.72)*.92,z:p.z};}
+    clear(from,to){
+      const d={x:to.x-from.x,y:to.y-from.y,z:to.z-from.z},n=Math.hypot(d.x,d.y,d.z);
+      return n<.1||this.world.worldRayDistance(from,{x:d.x/n,y:d.y/n,z:d.z/n},n)>=n-.05;
+    }
+    /** One 60th of a second. me and foe are players from the snapshot; shots are the
+     *  other player's recent ones. Returns an input, and a shot when it fires. */
+    think({me,foe,tick,shots=[]}){
+      const s=this.skill;
+      if(this.lifeId!==me.lifeId)this.newLife(me);
+      const idle={seq:++this.seq,forward:0,strafe:0,yaw:this.yaw,pitch:this.pitch,sprint:false,crouch:false,
+        jump:false,reload:false,weapon:this.gun,ads:false,jumpPress:this.jump,reloadPress:this.reload};
+      if(!me.alive)return {input:idle};
+      // The match may choose the gun, as in a mode where it is earned.
+      this.wishFor=me.weapon===this.gun?0:this.wishFor+1;if(this.wishFor>45){this.gun=idle.weapon=me.weapon;this.wishFor=0;}
+      const gun=this.weapons[me.weapon],like=GUNS[gun.id]||GUNS.rifle;
+      const eye=this.eye(me),dist=Math.hypot(foe.x-me.x,foe.y-me.y,foe.z-me.z);
+      this.trail.push({x:foe.x,y:foe.y,z:foe.z});if(this.trail.length>s.lag+1)this.trail.shift();
+      this.notice({me,foe,eye,dist,tick,shots});
+
+      /* ---- looking ---- */
+      const engaged=this.sees&&this.onTarget>=s.react;
+      // A fight that is getting nowhere is one to move in on.
+      const health=foe.hp+foe.armor;this.stale=engaged&&health===this.foeHealth?this.stale+TICK:0;this.foeHealth=health;
+      const keep=this.stale>4?2:like.range;
+      let lookYaw=this.yaw,lookPitch=0,aimed=false;
+      if(this.sees){
+        const at=this.trail[0],up=(foe.crouch?1.08:1.72)-(this.high||this.headOnly?.13:.55);
+        const dx=at.x-eye.x,dy=at.y+up-eye.y,dz=at.z-eye.z,flat=Math.max(.3,Math.hypot(dx,dz));
+        this.wander(tick,s.error/(1+Math.max(0,this.onTarget-s.react)/s.settle));
+        lookYaw=Math.atan2(-dx,-dz)+this.off.x;lookPitch=Math.atan2(dy,flat)+this.off.y;
+        // It believes it is on target when its aim is as steady as it gets.
+        aimed=Math.abs(turn(lookYaw,this.yaw))<.06&&Math.abs(lookPitch-this.pitch)<.06;
+      }
+
+      /* ---- moving ---- */
+      let forward=0,strafe=0,sprint=false,walk=null;
+      if(engaged&&this.stale<7){
+        this.way=[];this.goal=null;
+        if(--this.sideFor<=0){
+          this.sideFor=Math.round(this.between([.35,1.3])/TICK);
+          this.side=this.random()<s.strafe?(this.random()<.7?-this.side||1:this.side||1):0;
+          this.duck=this.skill!==SKILLS.easy&&dist>12&&this.random()<.2;
+        }
+        const steady=gun.id==='sniper'&&tick>=this.nextShot-12;     // stands still to take the shot
+        forward=steady||Math.abs(dist-keep)<2.5?0:Math.sign(dist-keep);
+        strafe=steady?0:this.side;
+        if(!this.open(me,forward,strafe)){
+          if(this.open(me,0,-strafe)&&strafe){this.side=strafe=-strafe;forward=0;}
+          else if(this.open(me,forward,0))strafe=0;
+          else forward=strafe=0;
+        }
+      }else if(!this.sees||dist>keep){
+        walk=this.travel(me,foe,tick);
+        if(walk&&!this.sees){lookYaw=walk.yaw;
+          // Hit, or nearly there, it looks at where the player should be, not where it is going.
+          if(this.known&&(tick<this.faceUntil||(this.unseen<6&&Math.hypot(this.known.x-me.x,this.known.z-me.z)<9)))lookYaw=Math.atan2(me.x-this.known.x,me.z-this.known.z);
+        }
+      }
+      const most=s.turnRate*TICK*(this.sees?1:.7),dy=turn(lookYaw,this.yaw);
+      this.yaw+=clamp(dy*.22,-most,most);
+      this.pitch=clamp(this.pitch+clamp((lookPitch-this.pitch)*.22,-most,most),-1.5,1.5);
+      if(walk){ // walk where the path goes, whichever way it is looking
+        const a=turn(walk.yaw,this.yaw);forward=Math.cos(a);strafe=-Math.sin(a);
+        sprint=s.sprint&&walk.far&&forward>.9&&!this.sees;
+      }
+
+      /* ---- the gun ---- */
+      const busy=me.reloadUntil>tick||tick<me.switchUntil||me.weapon!==this.gun;
+      if(!busy&&me.reserve>0&&(me.mag===0||(this.unseen>1.5&&me.mag<gun.magSize*.5)))this.reload++;
+      if(me.mag===0&&me.reserve===0&&!busy)this.gun=this.weapons.findIndex((w,i)=>me.inventory?.[i]&&me.inventory[i].mag+me.inventory[i].reserve>0);
+      if(this.gun<0)this.gun=me.weapon;
+      const ads=this.sees&&!busy&&(gun.id==='sniper'||(gun.id!=='shotgun'&&dist>9));
+      const input={...idle,forward,strafe,sprint,yaw:this.yaw,pitch:this.pitch,crouch:engaged&&this.duck&&!forward,ads,
+        weapon:this.gun,reloadPress:this.reload,jumpPress:this.jump};
+      let shot=null;
+      if(engaged&&aimed&&!busy&&me.mag>0&&!foe.shield&&foe.alive&&tick>=this.nextShot&&dist<gun.range*.8){
+        shot={seq:++this.shots,after:input.seq,weapon:gun.id,view:tick,
+          aim:{x:-Math.sin(this.yaw)*Math.cos(this.pitch),y:Math.sin(this.pitch),z:-Math.cos(this.yaw)*Math.cos(this.pitch)}};
+        if(gun.auto){
+          if(this.left<=0)this.left=Math.round(this.between(s.burst));
+          this.nextShot=tick+(--this.left>0?Math.ceil(3600/gun.rpm):this.between(s.rest)/TICK);
+        }else this.nextShot=tick+((gun.pumpTime||gun.boltTime||0)+s.tap*(.8+this.random()*.5))/TICK;
+      }
+      return {input,shot};
+    }
+    /** What it has seen, heard and felt. It never acts on anything else but a rough guess. */
+    notice({me,foe,eye,dist,tick,shots}){
+      const total=me.hp+me.armor,hurt=total<this.hp-.01;this.hp=total;
+      if(tick>=this.thinkAt){
+        this.thinkAt=tick+4;
+        const bearing=Math.abs(turn(Math.atan2(me.x-foe.x,me.z-foe.z),this.yaw));
+        const inView=bearing<(this.unseen<4?1.4:.95),head=foe.crouch?1.08:1.72;
+        const was=this.sees;
+        const near=foe.alive&&dist<62&&inView,chest=near&&this.clear(eye,{x:foe.x,y:foe.y+head*.63,z:foe.z});
+        this.headOnly=near&&!chest&&this.clear(eye,{x:foe.x,y:foe.y+head-.12,z:foe.z});
+        this.sees=chest||this.headOnly;
+        if(this.sees&&!was&&this.unseen>1.2){this.onTarget=0;this.high=this.random()<this.skill.head;}
+      }
+      if(this.sees){this.onTarget+=TICK;this.unseen=0;this.known={x:foe.x,y:foe.y,z:foe.z};return;}
+      this.unseen+=TICK;
+      if(this.unseen>1.2)this.onTarget=0;
+      if(!foe.alive){this.known=null;return;}
+      const latest=shots.at(-1),heard=!!latest&&latest.seq>this.heardShot&&tick-latest.tick<20;if(heard)this.heardShot=latest.seq;
+      const steps=dist<13&&foe.grounded&&!foe.crouch&&Math.hypot(foe.vx,foe.vz)>4&&tick%30===0;
+      if(hurt||heard||steps){
+        const blur=hurt?.5:clamp(dist*.12,1,5);
+        this.known={x:foe.x+(this.random()*2-1)*blur,y:foe.y,z:foe.z+(this.random()*2-1)*blur};
+        // Set off again only if this is news, not for every step it hears.
+        if(!this.goal?.known||Math.hypot(this.goal.x-this.known.x,this.goal.z-this.known.z)>4)this.goal=null;
+        this.unseen=Math.min(this.unseen,3);
+        if(hurt)this.faceUntil=tick+45;
+      }
+    }
+    /** Its aim drifts around the target like a hand does, rather than jumping about. */
+    wander(tick,size){
+      const o=this.off;
+      if(tick>=o.until){const a=this.random()*2*PI,r=.35+this.random()*.9;
+        o.goalX=Math.cos(a)*r;o.goalY=Math.sin(a)*r*.6;o.until=tick+this.between([14,34]);}
+      o.x+=(o.goalX*size-o.x)*.09;o.y+=(o.goalY*size-o.y)*.09;
+    }
+    /** Is there floor to step onto that way? */
+    open(me,forward,strafe){
+      const sy=Math.sin(this.yaw),cy=Math.cos(this.yaw),x=-sy*forward+cy*strafe,z=-cy*forward-sy*strafe,n=Math.hypot(x,z);
+      return !n||this.paths.straight({x:me.x,y:me.y,z:me.z},{x:me.x+x/n*.9,y:me.y,z:me.z+z/n*.9});
+    }
+    /** Which way to walk: to where it last knew of the player, or to look around. */
+    travel(me,foe,tick){
+      const here=g=>g&&Math.hypot(g.x-me.x,g.z-me.z)<1.2&&Math.abs(g.y-me.y)<1;
+      if(here(this.goal)){if(this.goal.known)this.known=null;this.goal=null;}
+      if(!this.goal){
+        this.goal=this.known?{...this.known,known:true}:this.guess(me,foe);
+        this.way=this.goal?this.paths.route(me,this.goal):[];
+        if(!this.way.length){this.goal=null;this.known=null;return null;}
+        const end=this.way.at(-1);Object.assign(this.goal,{x:end.x,y:end.y,z:end.z});
+      }
+      // Speed says nothing here: a player pushing at a wall still has it.
+      if(++this.stuck>=45){
+        const moved=this.was?Math.hypot(me.x-this.was.x,me.z-this.was.z):1;this.was={x:me.x,z:me.z};this.stuck=0;
+        if(moved<.4){this.jump++;this.goal=null;this.known=null;return null;}
+      }
+      // Drop squares already passed, then cut across to the furthest one in a straight line.
+      while(this.way.length>1&&Math.hypot(this.way[0].x-me.x,this.way[0].z-me.z)<.45)this.way.shift();
+      if(tick%6===0)for(let i=Math.min(14,this.way.length-1);i>0;i--)
+        if(this.paths.straight(me,this.way[i])){this.way.splice(0,i);break;}
+      const to=this.way[0];
+      return {yaw:Math.atan2(me.x-to.x,me.z-to.z),far:this.way.length>4};
+    }
+    /** Somewhere to look next. Loosely near the player, so that hiding doesn't end the
+     *  practice, but never so exactly that hiding is pointless. */
+    guess(me,foe){
+      const all=this.paths.nodes;if(!all.length)return null;
+      let best=null,least=Infinity;
+      for(let i=0;i<12;i++){
+        const n=all[Math.floor(this.random()*all.length)],away=Math.hypot(n.x-foe.x,n.z-foe.z);
+        const score=Math.abs(away-9)+(Math.hypot(n.x-me.x,n.z-me.z)<6?20:0)+this.random()*10;
+        if(score<least){least=score;best=n;}
+      }
+      return {x:best.x,y:best.y,z:best.z};
+    }
+  }
+
+  /* ---- posing as a connection --------------------------------------------- */
+  /** The same shape as the real connections: see link-health.js. */
+  function connect({room,mode='pvp',...options}){
+    const brain=new Brain(options);let matchId=null;
+    const send=(type,data)=>channel.onmessage?.({data:{type,role:'client',mode,room,...data}});
+    const channel={onmessage:null,close(){channel.onmessage=null;},
+      /** Tells the match this side is still here, after the player has paused it. */
+      nudge(){send('ping',{nonce:1});},
+      postMessage(m){
+        if(m.type==='ack'&&m.matchId!==matchId){matchId=m.matchId;brain.newLife(null);send('ready',{matchId,revision:1});}
+        else if(m.type==='ping'){send('pong',{nonce:m.nonce});channel.nudge();}
+        else if(m.type==='snapshot'&&m.snapshot.state==='playing'&&m.snapshot.matchId===matchId){
+          const {players,tick,shots}=m.snapshot,{input,shot}=brain.think({me:players.p2,foe:players.p1,tick,shots});
+          send('input',{matchId,input});if(shot)send('shot',{matchId,...shot});
+        }
+      }};
+    return channel;
+  }
+  return Object.freeze({connect,Brain,Paths,SKILLS});
+});

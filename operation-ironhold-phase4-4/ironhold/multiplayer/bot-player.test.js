@@ -1,0 +1,89 @@
+/* The practice bot: it plays by the same rules, finds its way, and gets harder as asked. */
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const {HostMatch}=require('./host-match.js'),{validateInput}=require('./duo-core.js'),{connect,Paths,SKILLS}=require('./bot-player.js');
+const {rayBox}=require('./hit-authority.js');
+const html=require('node:fs').readFileSync(require('node:path').join(__dirname,'../index.html'),'utf8');
+const WEAPONS=new Function('return '+html.match(/const WEAPONS = (\[[\s\S]*?\n\]);/)[1].replace(/build:\w+/g,'build:null'))();
+const body={radius:.36,standHeight:1.72};
+/** A flat yard with walls three metres high: [minX,maxX,minZ,maxZ]. */
+function yard(walls=[]){
+  const boxes=walls.map(([a,b,c,d])=>({part:'cover',center:{x:(a+b)/2,y:1.5,z:(c+d)/2},half:{x:(b-a)/2,y:1.5,z:(d-c)/2}}));
+  const blocked=(x,z,_a,_b,r)=>walls.some(([a,b,c,d])=>Math.hypot(x-Math.max(a,Math.min(b,x)),z-Math.max(c,Math.min(d,z)))<r);
+  return {blocked,groundAt:()=>0,ceilingAt:()=>Infinity,
+    worldRayDistance:(o,d,range)=>Math.min(Infinity,...boxes.map(b=>rayBox(o,d,b,range))),
+    env:{ground:()=>0,move:(p,dx,dz)=>({x:blocked(p.x+dx,p.z,0,2,.36)?p.x:p.x+dx,y:p.y,z:blocked(p.x,p.z+dz,0,2,.36)?p.z:p.z+dz})}};
+}
+const seeded=n=>()=>{n=(n+0x6d2b79f5)|0;let t=Math.imul(n^(n>>>15),1|n);t=(t+Math.imul(t^(t>>>7),61|t))^t;return ((t^(t>>>14))>>>0)/4294967296;};
+/** A match against the bot. The player stands where put, unless `keys` moves them. */
+function practice({world=yard(),skill='regular',seed=5,me={x:0,z:12},bot={x:0,z:0}}={}){
+  const sent=[];let now=0,m;
+  const channel=connect({room:'r',world,body,weapons:WEAPONS,skill,random:seeded(seed)});
+  m=new HostMatch({mode:'pvp',env:world.env,weapons:WEAPONS,worldRayDistance:world.worldRayDistance,send:(type,d)=>channel.postMessage({type,role:'host',...d})});
+  channel.onmessage=({data})=>{sent.push(data);m.receive(data,now);};
+  m.reset({matchId:'m',matchRevision:1});m.setReady();
+  const run=(n,each=()=>({}))=>{for(let i=0;i<n;i++){now+=1000/60;
+    m.tick({forward:0,strafe:0,yaw:0,pitch:0,sprint:false,crouch:false,jump:false,reload:false,weapon:0,ads:false,...each(i)});}};
+  run(121);assert.equal(m.core.state,'playing');
+  Object.assign(m.core.players.p1,me);Object.assign(m.core.players.p2,bot);
+  return {m,core:m.core,sent,run,channel};
+}
+/** Ticks until the player has died `kills` times, with no respawn wait counted. */
+function ticksToKill(o,kills=6){let total=0;
+  for(let seed=1;seed<=kills;seed++){const p=practice({...o,seed});let n=0;
+    while(p.core.players.p1.alive&&n<3600){p.run(1,()=>({strafe:Math.floor(p.core.tick/45)%2?1:-1}));n++;}total+=n;}
+  return total/kills;}
+
+test('it joins, starts the match and only sends inputs a real player could',()=>{
+  const {m,core,sent,run}=practice();run(600);
+  assert.equal(m.connected,true);
+  const inputs=sent.filter(x=>x.type==='input'),shots=sent.filter(x=>x.type==='shot');
+  assert.ok(inputs.length>500&&shots.length>0);assert.ok(inputs.every(x=>validateInput(x.input)));
+  assert.ok(inputs.every((x,i)=>!i||x.input.seq===inputs[i-1].input.seq+1));
+  assert.ok(sent.every(x=>x.role==='client'&&x.room==='r'));
+  const used=core.players.p2;assert.ok(used.inventory.every((s,i)=>s.mag<=WEAPONS[i].magSize));
+});
+test('every level can win, and each is quicker to kill than the one below',()=>{
+  const [easy,regular,hard]=['easy','regular','hard'].map(skill=>ticksToKill({skill}));
+  assert.ok(easy<3600&&easy>regular*1.2&&regular>hard*1.2,`${easy} ${regular} ${hard}`);
+});
+test('it never shoots before it has had time to react',()=>{
+  for(const skill of Object.keys(SKILLS)){
+    const p=practice({skill});p.run(Math.floor(SKILLS[skill].react*60)-2);
+    assert.ok(!p.sent.some(x=>x.type==='shot'),skill);
+  }
+});
+test('it neither shoots through a wall nor at a player who has just appeared',()=>{
+  const p=practice({world:yard([[-29,29,5,6]])});p.run(900);
+  assert.ok(!p.sent.some(x=>x.type==='shot'));assert.equal(p.core.players.p1.hp,100);
+  const q=practice();q.run(300,()=>{q.core.players.p1.shield={until:1e9,yaw:0};return {};});
+  assert.ok(!q.sent.some(x=>x.type==='shot'));
+});
+test('it finds the way round a wall to a player it can hear',()=>{
+  const world=yard([[-29,20,5,6]]),p=practice({world,bot:{x:-5,z:0}});
+  let i=0;while(p.core.players.p1.alive&&++i<3600)p.run(1,()=>{const t=Math.floor(p.core.tick/30)%2;return {strafe:t?1:-1};});
+  assert.equal(p.core.players.p1.alive,false,'found and beaten within a minute');
+});
+test('paths go round things, and stay out of places nobody can reach',()=>{
+  const world=yard([[-29,20,5,6],[-12,-6,-12,-11],[-12,-6,-7,-6],[-12,-11,-12,-6],[-7,-6,-12,-6]]),paths=new Paths(world,body);
+  const way=paths.route({x:0,y:0,z:10},{x:0,y:0,z:0});
+  assert.ok(way.length>30&&way.some(n=>n.x>20)&&way.every(n=>!world.blocked(n.x,n.z,0,2,.36)));
+  assert.ok(!paths.nodes.some(n=>n.x>-11&&n.x<-7&&n.z>-11&&n.z<-7),'the pen is sealed');
+});
+test('it reloads, and plays whichever gun the match hands it',()=>{
+  const p=practice({me:{x:0,z:200}}),b=p.core.players.p2; // nobody to fight
+  p.m.shots.hostEquip('local-p2',WEAPONS[b.weapon].id,1);b.mag=1;b.inventory[b.weapon].mag=1;p.run(420);
+  assert.equal(b.mag,WEAPONS[b.weapon].magSize);
+  const forced=(b.weapon+1)%4;p.run(120,()=>{if(b.weapon!==forced){b.weapon=forced;const s=b.inventory[forced];b.mag=s.mag;}return {};});
+  assert.equal(p.sent.filter(x=>x.type==='input').at(-1).input.weapon,forced);
+});
+test('the match carries on after a long pause, and a new one starts clean',()=>{
+  const p=practice();p.run(60);
+  p.m.service(1e6,16);assert.equal(p.m.link.waiting,true,'silent for as long as it was paused');
+  const q=practice();q.run(60);q.channel.nudge();assert.equal(q.m.service(1050+121*1000/60,16),'');
+  q.m.reset({matchId:'n',matchRevision:2});assert.equal(q.core===q.m.core,false);assert.equal(q.m.core.ready.p2,true);
+});
+test('the page and the background match both know about the bot',()=>{
+  const worker=require('node:fs').readFileSync(require('node:path').join(__dirname,'host-worker.js'),'utf8');
+  assert.ok(html.includes('src="multiplayer/bot-player.js"')&&worker.includes("'bot-player.js'"));
+});
