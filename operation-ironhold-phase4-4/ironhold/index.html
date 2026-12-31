@@ -772,7 +772,11 @@ const SFX = (function(){
     rifle_magout:0, rifle_magin:0, rifle_bolt:0, rifle_dry:0, rifle_draw:0, rifle_select:0,
     pistol_magout:0, pistol_magin:0, pistol_bolt:0, pistol_dry:0,
     shotgun_back:0, shotgun_forward:0, shotgun_dry:0,
-    sniper_magout:0, sniper_magin:0, sniper_back:0, sniper_forward:0, sniper_dry:0
+    sniper_magout:0, sniper_magin:0, sniper_back:0, sniper_forward:0, sniper_dry:0,
+    case_small:4, case_rifle:4, case_big:4, hull:4,                      // spent cases: on concrete,
+    case_small_metal:3, case_rifle_metal:3, case_big_metal:3, hull_metal:3,             // on steel,
+    case_small_wet:3, case_rifle_wet:3, case_big_wet:3, hull_wet:3,                     // in a puddle,
+    case_settle:3, hull_settle:2, case_eject:3, hull_eject:3             // coming to rest, leaving the gun
   };
   const buffers = {}, lastPick = {};
   let fetchSounds = ()=>{};
@@ -1118,10 +1122,40 @@ const SFX = (function(){
       tone({type:'square',f0:900,f1:420,dur:.05,gain:.09,lp:4200,delay:.09});
     }
   }
-  function shellDrop(at){
-    if (play('shell', {at, gain:.10*fade(at,14), vary:.12})) return;
-    noise({type:'bandpass',freq:rand(3000,5200),q:6,gain:.10,dur:.09,at});
-    tone({type:'triangle',f0:rand(1500,2600),f1:rand(700,1200),dur:.10,gain:.045,at});
+  /* Spent cases. `c` is one of CASINGS. A gun on full auto drops them faster than an ear can
+     count, so the more there are the quieter each one is, and the small bounces are left out:
+     the shots and the footsteps matter more. */
+  let caseRush=0, caseLast=0;
+  function rush(){
+    const t = T(), r = caseRush*Math.exp((caseLast-t)/.16);
+    caseLast = t; caseRush = r+1;
+    return r;
+  }
+  /** One touch of the ground. `force` is 1 for a fall from the shoulder. */
+  function caseLand(c, at, surface, force){
+    if (silent()) return;
+    const v = force*fade(at,14);
+    if (v < .02 || (force < .6 && caseRush*Math.exp((caseLast-T())/.16) > 1.6)) return;
+    const gain = .32*c.loud*v/Math.sqrt(1+rush()), wood = surface==='wood';
+    const set = c.sound + (surface==='metal' ? '_metal' : surface==='wet' ? '_wet' : '');
+    if (play(set, {at, gain, rate:c.rate*(1.06-.06*force)*(wood?.9:1), vary:.05, lp:wood?3200:0, verb:.05})) return;
+    noise({type:'bandpass',freq:(c.sound==='hull'?1500:4200)*c.rate,q:4,gain:.5*gain,dur:.06,at});
+    if (c.sound!=='hull') tone({type:'triangle',f0:rand(3000,4600)*c.rate,dur:.10,gain:.2*gain,at});
+  }
+  function caseSettle(c, at){
+    if (silent() || caseRush*Math.exp((caseLast-T())/.16) > 1.6) return;
+    play(c.sound==='hull'?'hull_settle':'case_settle', {at, gain:.15*c.loud*fade(at,9), rate:c.settle, vary:.06});
+  }
+  /** Flicked out of the gun. Under a shot it only shows on the quieter guns; behind a pump or a bolt it is all there is. */
+  function caseEject(c, at, byHand){
+    play(c.sound==='hull'?'hull_eject':'case_eject', {at, gain:byHand?.24:.16, rate:c.rate, delay:byHand?0:.03, vary:.05});
+  }
+  /** A dropped gun hitting the ground. */
+  function gunDrop(at){
+    const v = fade(at,22);
+    play('land', {at, gain:.30*v, rate:1.25});
+    if (play('shell', {at, gain:.34*v, rate:.55, vary:.10})) return;
+    noise({type:'bandpass',freq:rand(900,1500),q:3,gain:.16*v,dur:.10,at});
   }
 
   /* ------------------------------- bodies ------------------------------ */
@@ -1199,7 +1233,7 @@ const SFX = (function(){
   function resume(){ if (ctx && ctx.state==='suspended') ctx.resume(); }
 
   return { init, setVolume, listen, useGun, gunshot, whizz, radio, dryFire, magOut, magIn, boltClick, draw, select,
-           pumpSound, boltCycle, shellDrop, footstep, jumpSound, landSound, impactWall, impactFlesh, hitBeep,
+           pumpSound, boltCycle, caseLand, caseSettle, caseEject, gunDrop, footstep, jumpSound, landSound, impactWall, impactFlesh, hitBeep,
            killChime, enemyDeath, death, heartbeat, damageTaken, alarm, suspend, resume,
            get state(){ return {context:ctx&&ctx.state, voices, missing:Object.entries(SOUNDS)
              .filter(([n,c])=>(buffers[n]||[]).length!==(c||1)).map(([n])=>n)}; },
@@ -4599,30 +4633,59 @@ function addDecal(point, normal){
 }
 
 /* --- shell casings with bounce physics --- */
+/* What each gun throws out (`casing` in WEAPONS and arsenal.js). Sizes are half as big again as
+   life, or they would be lost on the ground. `rate` is the pitch of the recordings `sound`:
+   the heavier the case the lower it rings. `bounce` is how much of its fall it keeps. */
+const CASINGS = {
+  pistol: {sound:'case_small', rate:1,    settle:1.25, loud:.85, r:.0088, len:.028, bounce:.42},   // 9 mm
+  magnum: {sound:'case_rifle', rate:.84,  settle:.95,  loud:1,   r:.0122, len:.040, bounce:.38},   // .50
+  rifle : {sound:'case_rifle', rate:1,    settle:1.08, loud:.9,  r:.0090, len:.045, bounce:.42},   // 5.56
+  battle: {sound:'case_big',   rate:1.16, settle:1,    loud:.95, r:.0105, len:.053, bounce:.40},   // 7.62
+  sniper: {sound:'case_big',   rate:1,    settle:.88,  loud:1,   r:.0112, len:.064, bounce:.40},   // .30
+  shell : {sound:'hull',       rate:1,    settle:1,    loud:1.1, r:.0135, len:.062, bounce:.31}    // 12 gauge, plastic
+};
 const SHELLS = [];
 {
-  const rifleGeo = new THREE.CylinderGeometry(0.0092,0.0088,0.045,7);
-  const shellGeo = new THREE.CylinderGeometry(0.0135,0.0135,0.062,8);
+  for (const c of Object.values(CASINGS)) c.geo = new THREE.CylinderGeometry(c.r, c.r*.97, c.len, 8);
   const brass = new THREE.MeshStandardMaterial({color:0xd8b04a, metalness:.30, roughness:.28});
   const red   = new THREE.MeshStandardMaterial({color:0xa8342c, metalness:.10, roughness:.6});
   for (let i=0;i<34;i++){
-    const isShotgun = i>=24;
-    const m = new THREE.Mesh(isShotgun?shellGeo:rifleGeo, isShotgun?red:brass);
+    const plastic = i>=24;
+    const m = new THREE.Mesh(plastic?CASINGS.shell.geo:CASINGS.rifle.geo, plastic?red:brass);
     m.castShadow=true; m.visible=false; scene.add(m);
-    SHELLS.push({ mesh:m, big:isShotgun, life:0, v:new THREE.Vector3(), av:new THREE.Vector3(), rest:false });
+    SHELLS.push({ mesh:m, plastic, life:0, v:new THREE.Vector3(), av:new THREE.Vector3(), rest:false });
   }
 }
-function ejectShell(pos, dir, big){
+/* Where the yard is under water, read once from the picture that draws the puddles (its green). */
+let puddles = null;
+if (/^http/.test(location.protocol)) new THREE.ImageLoader().load('assets/textures/yard.jpg', img => {
+  const N=256, c=document.createElement('canvas'); c.width=c.height=N;
+  const x=c.getContext('2d'); x.drawImage(img,0,0,N,N);
+  const d=x.getImageData(0,0,N,N).data;
+  puddles = (px,pz) => {
+    const S=HALF*2+16, u=Math.floor((px/S+.5)*N), v=Math.floor((pz/S+.5)*N);
+    return u>=0 && v>=0 && u<N && v<N && d[(v*N+u)*4+1]>110;
+  };
+}, undefined, ()=>{});
+/** What a case at `p` lands on: a surfaceOf() name, or 'wet'. */
+function landingSurface(p){
+  const s = surfaceUnder(p);
+  return s==='concrete' && p.y<0.1 && puddles && puddles(p.x,p.z) ? 'wet' : s;
+}
+/** `byHand`: thrown out by the pump or the bolt instead of by the shot. */
+function ejectShell(pos, dir, kind, byHand){
+  const c = CASINGS[kind] || CASINGS.rifle, plastic = c===CASINGS.shell;
   let s=null, oldest=null;
-  for (const c of SHELLS){
-    if (c.big !== !!big) continue;
-    if (c.life<=0){ s=c; break; }
-    if (!oldest || c.life<oldest.life) oldest=c;
+  for (const o of SHELLS){
+    if (o.plastic !== plastic) continue;
+    if (o.life<=0){ s=o; break; }
+    if (!oldest || o.life<oldest.life) oldest=o;
   }
   s = s || oldest;
   if (!s) return;
   const g = groundAt(pos.x, pos.z, pos.y);
-  s.floorY = (g===null?0:g) + 0.014;
+  s.floorY = (g===null?0:g) + c.r;
+  s.kind = c; s.mesh.geometry = c.geo;
   s.mesh.scale.setScalar(1);
   s.mesh.position.copy(pos);
   s.mesh.rotation.set(rand(0,7),rand(0,7),rand(0,7));
@@ -4630,7 +4693,8 @@ function ejectShell(pos, dir, big){
   s.v.y += rand(1.6,2.7);
   s.v.x += rand(-.5,.5); s.v.z += rand(-.5,.5);
   s.av.set(rand(-22,22),rand(-22,22),rand(-22,22));
-  s.life = 5.5; s.rest=false; s.mesh.visible=true; s.bounces=0;
+  s.life = 5.5; s.rest=false; s.mesh.visible=true; s.bounces=0; s.surface=null;
+  SFX.caseEject(c, pos, byHand);
 }
 function updateShells(dt){
   for (const s of SHELLS){
@@ -4644,17 +4708,23 @@ function updateShells(dt){
     s.v.y -= 19*dt;
     s.mesh.position.addScaledVector(s.v, dt);
     s.mesh.rotation.x += s.av.x*dt; s.mesh.rotation.y += s.av.y*dt; s.mesh.rotation.z += s.av.z*dt;
-    const floorY = s.floorY;
-    if (s.mesh.position.y <= floorY){
-      s.mesh.position.y = floorY;
-      s.bounces++;
-      if (Math.abs(s.v.y) < 0.55 || s.bounces>3){
-        s.rest=true; s.v.set(0,0,0); s.mesh.rotation.x=PI/2; s.life=Math.min(s.life,3.0);
-      } else {
-        s.v.y = -s.v.y*0.42; s.v.x*=0.62; s.v.z*=0.62;
-        s.av.multiplyScalar(0.55);
-        SFX.shellDrop(s.mesh.position);
-      }
+    if (s.mesh.position.y > s.floorY) continue;
+    if (!s.surface){
+      /* it may have flown off the edge of what the player stands on */
+      const g = groundAt(s.mesh.position.x, s.mesh.position.z, s.floorY);
+      if (g!==null && g + s.kind.r < s.floorY - 0.05){ s.floorY = g + s.kind.r; continue; }
+    }
+    s.mesh.position.y = s.floorY;
+    s.surface = s.surface || landingSurface(s.mesh.position);
+    s.bounces++;
+    const fall = Math.abs(s.v.y);
+    if (fall < 0.55 || s.bounces>3){
+      s.rest=true; s.v.set(0,0,0); s.mesh.rotation.x=PI/2; s.life=Math.min(s.life,3.0);
+      if (s.surface!=='wet') SFX.caseSettle(s.kind, s.mesh.position);
+    } else {
+      s.v.y = fall*(s.surface==='wet' ? .22 : s.kind.bounce); s.v.x*=0.62; s.v.z*=0.62;
+      s.av.multiplyScalar(0.55);
+      SFX.caseLand(s.kind, s.mesh.position, s.surface, clamp(fall/7.5, 0, 1.2));
     }
   }
 }
@@ -5242,7 +5312,7 @@ const WEAPONS = [
        actually plays at barely changed the picture — a man at 25 m stayed
        small enough to hide behind the optic housing. */
     adsFov:38, adsSpread:0.42, adsTime:0.20, noise:36,
-    shellBig:false, build:buildRifle },
+    casing:'rifle', build:buildRifle },
   { id:'shotgun', name:'KS-12 PUMP', blurb:'One shot kills up close, then pump', sound:'shotgun',
     magSize:8, reserve:48, maxReserve:48, damage:17, headMult:1.7,
     rpm:999, auto:false, semiToggle:false, pellets:9, pumpTime:0.62,
@@ -5252,7 +5322,7 @@ const WEAPONS = [
     reloadTime:2.75, drawTime:0.72, shakeAmt:0.68, range:60,
     falloffStart:7, falloffRange:16, falloffMin:0.20,
     adsFov:60, adsSpread:0.72, adsTime:0.20, noise:40,
-    shellBig:true, build:buildShotgun },
+    casing:'shell', build:buildShotgun },
   { id:'pistol', name:'P-9 SIDEARM', blurb:'Quick to draw, a bit of everything', sound:'pistol',
     magSize:15, reserve:90, maxReserve:90, damage:35, headMult:2.0,
     rpm:430, auto:false, semiToggle:false, pellets:1,
@@ -5262,7 +5332,7 @@ const WEAPONS = [
     reloadTime:1.55, drawTime:0.30, shakeAmt:0.24, range:110,
     falloffStart:30, falloffRange:45, falloffMin:0.55,
     adsFov:50, adsSpread:0.34, adsTime:0.20, noise:26,
-    shellBig:false, build:buildPistol },
+    casing:'pistol', build:buildPistol },
   { id:'sniper', name:'SR-7 LONGBOW', blurb:'One shot kills to the chest, slow bolt', sound:'sniper',
     magSize:5, reserve:25, maxReserve:25, damage:150, headMult:2.0, lowerMult:0.62,
     rpm:999, auto:false, semiToggle:false, pellets:1, boltTime:1.5,
@@ -5273,7 +5343,7 @@ const WEAPONS = [
     reloadTime:3.10, drawTime:0.85, shakeAmt:0.80, range:220,
     falloffStart:220, falloffRange:1, falloffMin:1.0,
     adsFov:15, adsSpread:0.003, adsTime:0.20, scope:true, noise:60,
-    shellBig:true, build:buildSniper }
+    casing:'sniper', build:buildSniper }
 ];
 
 /* Every gun by its number, the standard four first; see multiplayer/arsenal.js. WEAPONS
@@ -7343,7 +7413,7 @@ function fireWeapon(shown){
   } else {
     const ejPos = camera.position.clone()
       .addScaledVector(_fwd,0.36).addScaledVector(_rgt,0.24).addScaledVector(upv,-0.08);
-    ejectShell(ejPos, _rgt.clone().addScaledVector(_fwd,0.15), w.shellBig);
+    ejectShell(ejPos, _rgt.clone().addScaledVector(_fwd,0.15), w.casing);
   }
   /* smoke wisp at the muzzle */
   for (let i=0;i<2;i++){
@@ -7755,7 +7825,7 @@ function updateEnemy(e, dt){
         p.gun.position.y = gy;
         if (Math.abs(e.gunVel.y)<0.7){ e.gunVel=null; p.gun.rotation.set(rand(-.1,.1),rand(0,7),PI/2+rand(-.3,.3)); }
         else { e.gunVel.y*=-0.32; e.gunVel.x*=0.55; e.gunVel.z*=0.55; e.gunAV.multiplyScalar(0.5);
-               SFX.shellDrop(p.gun.position); }
+               SFX.gunDrop(p.gun.position); }
       }
     }
     return;
@@ -8446,7 +8516,7 @@ function updatePlayer(dt){
       _rgt.crossVectors(_fwd,_up).normalize();
       const ejPos = camera.position.clone().addScaledVector(_fwd,0.30).addScaledVector(_rgt,0.22);
       ejPos.y -= 0.06;
-      ejectShell(ejPos, _rgt.clone().addScaledVector(_fwd,0.1), true);
+      ejectShell(ejPos, _rgt.clone().addScaledVector(_fwd,0.1), w2.casing, true);
     }
     if (player.pumpT<=0) player.pumpT=0;
   }
@@ -8462,7 +8532,7 @@ function updatePlayer(dt){
       const ejPos = camera.position.clone()
         .addScaledVector(_fwd,0.20).addScaledVector(_rgt,0.20);
       ejPos.y -= 0.04;
-      ejectShell(ejPos, _rgt.clone().addScaledVector(_fwd,0.05), true);
+      ejectShell(ejPos, _rgt.clone().addScaledVector(_fwd,0.05), wS.casing, true);
     }
     if (player.boltPhase===1 && k>0.60){ player.boltPhase = 2; SFX.boltCycle(1); }
     if (player.boltT<=0){ player.boltT=0; player.boltPhase=3; }
