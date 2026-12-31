@@ -30,6 +30,7 @@ function sameString(a,b){if(typeof a!=='string'||typeof b!=='string')return fals
 function verifyDriver(executable,hash){if(typeof executable!=='string'||typeof hash!=='string'||!/^[a-f0-9]{64}$/i.test(hash))throw Error('native driver executable and SHA256 pin required');
  const buf=fs.readFileSync(executable),sum=crypto.createHash('sha256').update(buf).digest('hex');
  if(!sameString(sum.toLowerCase(),hash.toLowerCase()))throw Error('native MoQ driver hash mismatch');return executable;}
+const T={page:0,toDriver:0,refused:0,fromDriver:0,toPage:0,pageFull:0};
 function createSidecar({host='127.0.0.1',port=9564,role,room,mode,token,driver,driverSha256,
  driverArgs=[],links=null,env=process.env,allowTestFixture=false,
  moqDialect='moq-ietf-draft14',admissionType='holochain'}={}){
@@ -61,15 +62,15 @@ function createSidecar({host='127.0.0.1',port=9564,role,room,mode,token,driver,d
   const key=Object.hasOwn(maxPerSecond,type)?type:'other';
   stamp.counts[key]=(stamp.counts[key]||0)+1;return stamp.counts[key]<=maxPerSecond[key];}
  function clientSend(msg){if(!browser||browser.destroyed)return false;const data=id+JSON.stringify(msg);
-  if(browser.writableLength>=131072)return false;browser.write(wsFrame(data));return true;}
+  if(browser.writableLength>=131072){T.pageFull++;return false;}T.toPage++;browser.write(wsFrame(data));return true;}
  function fail(message){driverReady=false;peerVerified=false;events?.clear();events=null;failed=String(message).slice(0,128);sayFailed();}
  function sayFailed(){clientSend({kind:'moq-status',role,room,mode,state:'error',reason:failed,transport:moqDialect});}
  function sayReady(){clientSend({kind:'moq-status',role,room,mode,state:'ready',transport:moqDialect,session});}
  function sendDriver(packet){if(!child||!driverReady||!peerVerified||!child.stdin.writable)return false;
   const str=JSON.stringify({kind:'publish',packet})+'\n';
-  if(Buffer.byteLength(str)>MAX_MESSAGE+1024||child.stdin.writableLength>131072)return false;
-  child.stdin.write(str);return true;}
- function browserText(data){const msg=parse(data,role,room,mode);if(!msg||!rate(msg.type)){rejected++;return;}
+  if(Buffer.byteLength(str)>MAX_MESSAGE+1024||child.stdin.writableLength>131072){T.refused++;return false;}
+  T.toDriver++;child.stdin.write(str);return true;}
+ function browserText(data){T.page++;const msg=parse(data,role,room,mode);if(!msg||!rate(msg.type)){rejected++;return;}
   if(msg.type==='input'){
     // The match is established only by the admitted host's versioned ACK.
     if(msg.matchId!==seen.activeMatch||msg.input.seq<=prevInput){rejected++;return;}
@@ -97,7 +98,7 @@ function createSidecar({host='127.0.0.1',port=9564,role,room,mode,token,driver,d
     rejected++;
   }
  }
- function onNative(line){let message;try{message=JSON.parse(line);}catch{rejected++;return;}
+ function onNative(line){T.fromDriver++;let message;try{message=JSON.parse(line);}catch{rejected++;return;}
   if(!message||typeof message!=='object')return;
   if(message.kind==='ready'){
    // The trusted native driver must cryptographically verify both the TLS
@@ -156,7 +157,7 @@ function createSidecar({host='127.0.0.1',port=9564,role,room,mode,token,driver,d
   child.on('error',e=>{fail('native MoQ process failed');});
   child.on('exit',()=>{child=null;fail('native MoQ process exited');});
  }
- return {id,start,browserText,tick(){if(driverReady)events?.tick();},
+ return {id,start,browserText,queues:()=>[child?.stdin.writableLength,child?.stdin.writable,lines.length],tick(){if(driverReady)events?.tick();},
   // A lone player's page has always waited in silence for a link that ended before it opened.
   greet(){if(driverReady)sayReady();else if(id&&failed)sayFailed();},
   stop(){events?.clear();if(child){child.kill('SIGTERM');child=null;}},
@@ -208,6 +209,9 @@ function createSidecar({host='127.0.0.1',port=9564,role,room,mode,token,driver,d
   for(const l of all)l.start();
   return server.address();
  }
+ if(process.env.IRONHOLD_TRACE){const f=path.join(process.env.IRONHOLD_TRACE,`sidecar-${role}-${process.pid}.txt`);let last=Date.now(),gap=0,said=last;
+  setInterval(()=>{const n=Date.now();gap=Math.max(gap,n-last);last=n;if(n-said>=1000){said=n;const c=process.cpuUsage();
+   fs.appendFileSync(f,`${n} loop_gap=${gap} cpu_ms=${Math.round((c.user+c.system)/1000)} ${Object.entries(T).map(e=>e.join('=')).join(' ')} rejected=${rejected} page_open=${!!browser} page_queue=${browser?.writableLength} driver_queue=${all.map(l=>l.queues().join('/'))} pending=${all.map(l=>l.stats().pendingEvents)}\n`);gap=0;}},20).unref();}
  const eventTimer=setInterval(()=>{for(const l of all)l.tick();},100);eventTimer.unref();
  async function close(){closed=true;clearInterval(eventTimer);closeBrowser();for(const l of all)l.stop();
   if(server.listening)await new Promise(r=>server.close(r));}

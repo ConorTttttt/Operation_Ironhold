@@ -1,13 +1,13 @@
-name: Playtest app
+name: Windows link diagnosis
 on:
   workflow_dispatch:
   push:
-    branches: [feat/windows-playtest-app, playtest/upgrades]
+    branches: [diag/windows-silence]
     paths: [launcher/**, operation-ironhold-phase4-4/**, turbo-kart-main/**, .github/workflows/playtest-app.yml]
 permissions:
   contents: read
 concurrency:
-  group: playtest-app-${{ github.ref }}
+  group: diag-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   build:
@@ -31,11 +31,12 @@ jobs:
         env: {IRONHOLD_WORK: /tmp/work}
       - uses: actions/upload-artifact@v7
         with: {name: ironhold-windows, path: dist/Ironhold.exe}
-      - uses: actions/upload-artifact@v7
-        with: {name: ironhold-linux, path: dist/Ironhold-linux}
   windows:
     needs: build
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix: {browser: [normal, low], copy: [1, 2]}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
@@ -43,38 +44,36 @@ jobs:
         with: {node-version: 22.24.0}
       - uses: actions/download-artifact@v8
         with: {name: ironhold-windows, path: app}
-      - shell: bash
-        run: |
-          (./app/Ironhold.exe --no-browser > /dev/null 2>&1 &) ; sleep 20
-          driver=$(ls "$LOCALAPPDATA"/Ironhold/*/driver/ironhold-moq-driver.exe | head -1)
-          echo "::notice title=Driver delay::$(node launcher/tests/driver-delay.cjs "$driver")"
-          taskkill //F //IM Ironhold.exe || true
       - run: npm install --no-save --prefix launcher/tests playwright-core
       - shell: bash
         run: |
+          mkdir trace; export IRONHOLD_TRACE="$(cygpath -w "$PWD/trace")"
           ./app/Ironhold.exe --no-browser > one.log 2>&1 &
           for i in $(seq 60); do grep -q 'http://' one.log && break; sleep 1; done
           ./app/Ironhold.exe --no-browser > two.log 2>&1 &
           for i in $(seq 60); do grep -q 'http://' two.log && break; sleep 1; done
           one=$(grep -o 'http://127[^ ]*' one.log | head -1); two=$(grep -o 'http://127[^ ]*' two.log | head -1)
-          echo "::notice title=App delay without graphics::$(node launcher/tests/app-delay.cjs "$one" "$two")"
+          cat > low.ps1 <<'P'
+          (Get-Process -Id $PID).PriorityClass='High'
+          while($true){Get-Process msedge -ErrorAction SilentlyContinue|ForEach-Object{try{$_.PriorityClass='BelowNormal'}catch{}};Start-Sleep 1}
+          P
           cat > load.ps1 <<'P'
-          function kind($p){switch -regex ("$($p.Name) $($p.CommandLine)"){'type=renderer'{'page';break}'type=gpu'{'drawing';break}'msedge'{'edge';break}'moq-driver'{'driver';break}'Ironhold'{'app';break}'MsMpEng'{'defender';break}'^node'{'test';break}'powershell'{'monitor';break}default{'other'}}}
+          (Get-Process -Id $PID).PriorityClass='High'
           $was=@{};$at=Get-Date
           while($true){$o=@{};$new=@{}
-            foreach($p in Get-CimInstance Win32_Process){if($p.ProcessId -eq 0){continue};$t=$p.KernelModeTime+$p.UserModeTime;$new[$p.ProcessId]=$t;if($was.ContainsKey($p.ProcessId)){$k=kind $p;$o[$k]+=($t-$was[$p.ProcessId])/1e7}}
-            $now=Get-Date;$s=($now-$at).TotalSeconds;$at=$now;$was=$new;$m=Get-CimInstance Win32_OperatingSystem
-            $line=($o.GetEnumerator()|Where-Object{$_.Value/$s -gt .05}|Sort-Object Value -Descending|ForEach-Object{"$($_.Key) $([Math]::Round(100*$_.Value/$s))%"}) -join ', '
-            "$($now.ToUniversalTime().ToString('HH:mm:ss')) cpu $line; free $([Math]::Round($m.FreePhysicalMemory/1024)) MB";Start-Sleep 4}
+            foreach($p in Get-Process){if($p.Id -eq 0){continue};$t=$p.TotalProcessorTime.TotalSeconds;$new[$p.Id]=$t;if($was.ContainsKey($p.Id)){$o["$($p.ProcessName)/$($p.Id)/$($p.PriorityClass)"]+=($t-$was[$p.Id])}}
+            $now=Get-Date;$s=($now-$at).TotalSeconds;$at=$now;$was=$new
+            $line=($o.GetEnumerator()|Where-Object{$_.Value/$s -gt .02 -or $_.Key -match 'moq|Ironhold'}|Sort-Object Value -Descending|ForEach-Object{"$($_.Key) $([Math]::Round(100*$_.Value/$s))%"}) -join ', '
+            "$([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) step=$([Math]::Round($s,1)) $line";Start-Sleep 2}
           P
           powershell -File load.ps1 > load.log & load=$!
+          low=; if [ "${{ matrix.browser }}" = low ]; then powershell -File low.ps1 & low=$!; fi
           status=0
           for mode in pvp coop; do
-            result=$(node launcher/tests/two-player.cjs "$one" "$two" "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" $mode) || status=1
-            echo "::notice title=Windows match::$result"
+            echo "=== $mode start $(date +%s%3N)"
+            node launcher/tests/two-player.cjs "$one" "$two" "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" $mode || status=1
+            echo "=== $mode end $(date +%s%3N)"
           done
-          kill $load || true
-          echo "::notice title=Processor load during matches::$(tail -40 load.log | tr '\r\n' ' |')"
-          cat one.log two.log
-          if [ $status != 0 ]; then echo "::error title=Logs::$(cat one.log two.log | tail -c 3000 | sed ':a;N;$!ba;s/\n/%0A/g')"; fi
+          kill $load $low || true
+          for f in trace/*; do echo "=== $f"; cat "$f"; done; echo "=== load"; cat load.log
           exit $status

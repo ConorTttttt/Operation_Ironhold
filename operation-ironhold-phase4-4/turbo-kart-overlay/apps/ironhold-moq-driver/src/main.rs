@@ -17,6 +17,27 @@ const MAX_UNCOMPRESSED: usize = 16_384;
 const MAX_INPUT_LINE: usize = 17_408;
 const MAX_SNAPSHOT_WIRE: usize = 1024;
 const MAX_RELIABLE_WIRE: usize = 4096;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+static IN_LINES: AtomicU64=AtomicU64::new(0);
+static PUBLISHED: AtomicU64=AtomicU64::new(0);
+static RECEIVED: AtomicU64=AtomicU64::new(0);
+static SKIPPED: AtomicU64=AtomicU64::new(0);
+static WRITTEN: AtomicU64=AtomicU64::new(0);
+static ASYNC_GAP: AtomicU64=AtomicU64::new(0);
+static STDOUT_BUSY: AtomicU64=AtomicU64::new(0);
+fn unix_ms() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map(|d|d.as_millis() as u64).unwrap_or(0) }
+/// Diagnosis only: one line a second to a file. An ordinary thread measures
+/// whether the PC runs this program at all; the async gap, whether its tasks run.
+fn trace<F: Fn()->String + Send + 'static>(role: &str, info: F) {
+    let Some(dir)=std::env::var_os("IRONHOLD_TRACE") else {return};
+    let Ok(mut f)=fs::File::create(Path::new(&dir).join(format!("driver-{role}-{}.txt",std::process::id()))) else {return};
+    tokio::spawn(async{let mut last=unix_ms();loop{tokio::time::sleep(Duration::from_millis(20)).await;let n=unix_ms();ASYNC_GAP.fetch_max(n-last,Relaxed);last=n;}});
+    std::thread::spawn(move||{let (mut last,mut gap,mut said)=(unix_ms(),0,unix_ms());
+        loop{std::thread::sleep(Duration::from_millis(20));let n=unix_ms();gap=gap.max(n-last);last=n;
+            if n-said>=1000 {said=n;let b=STDOUT_BUSY.load(Relaxed);
+                let _=writeln!(f,"{n} thread_gap={gap} async_gap={} in={} pub={} recv={} skip={} out={} out_blocked_ms={} {}",ASYNC_GAP.swap(0,Relaxed),IN_LINES.load(Relaxed),PUBLISHED.load(Relaxed),RECEIVED.load(Relaxed),SKIPPED.load(Relaxed),WRITTEN.load(Relaxed),if b==0 {0} else {n.saturating_sub(b)},info());gap=0;}
+        }});
+}
 const GAME: &str = "operation-ironhold";
 
 #[derive(Debug, Clone, Deserialize)]
@@ -134,9 +155,11 @@ async fn stdout_task(mut rx: mpsc::Receiver<Value>) -> Result<()> {
     let mut stdout: Stdout=tokio::io::stdout();
     while let Some(v)=rx.recv().await {
         let s=serde_json::to_vec(&v)?;
+        STDOUT_BUSY.store(unix_ms(),Relaxed);
         stdout.write_all(&s).await?;
         stdout.write_all(b"\n").await?;
         stdout.flush().await?;
+        STDOUT_BUSY.store(0,Relaxed);WRITTEN.fetch_add(1,Relaxed);
     }
     Ok(())
 }
@@ -190,6 +213,7 @@ async fn main() -> Result<()> {
     if remote.len() > 2048 { bail!("oversized admission proof"); }
     verify_proof(&serde_json::from_slice(&remote)?,&c)?;
     eprintln!("IRONHOLD_MOQ_STAGE peer_proof_verified role={}", c.role);
+    {let m=Arc::downgrade(&mesh);trace(&c.role,move||match m.upgrade(){Some(m)=>m.peers().iter().map(|p|format!("rtt={:?} state={:?} link={:?} reconnect={:?}",p.rtt_ms,p.state,p.counters,p.reconnect)).collect(),None=>"closed".into()});}
     let (out_tx,out_rx)=mpsc::channel::<Value>(256);
     let writer=tokio::spawn(stdout_task(out_rx));
     eprintln!("IRONHOLD_MOQ_STAGE subscription_tasks_started role={}", c.role);
@@ -210,6 +234,7 @@ async fn main() -> Result<()> {
             loop {
                 match sub.recv().await {
                     Ok(Some(bytes)) => {
+                        RECEIVED.fetch_add(1,Relaxed);
                         let validated=decompress(&bytes,&lane).and_then(|p|{
                             if kind_for_packet(&p,&cc,opposite(&cc))? != lane {bail!("wrong lane");} Ok(p)
                         });
@@ -224,7 +249,7 @@ async fn main() -> Result<()> {
                                 // Skip old positions then, but wait with events, and keep
                                 // the lane either way: a lane that ends never comes back.
                                 let open=if mode==DeliveryMode::Latest {
-                                    !matches!(outbound.try_send(result),Err(mpsc::error::TrySendError::Closed(_)))
+                                    match outbound.try_send(result) {Ok(())=>true,Err(mpsc::error::TrySendError::Closed(_))=>false,Err(_)=>{SKIPPED.fetch_add(1,Relaxed);true}}
                                 } else {outbound.send(result).await.is_ok()};
                                 if !open {break;} }
                             Err(e)=>{ eprintln!("Rejected remote {lane} packet: {e}"); }
@@ -257,6 +282,7 @@ async fn main() -> Result<()> {
             item = lines.next() => item,
         };
         let Some(line)=next else { break; };
+        IN_LINES.fetch_add(1,Relaxed);
         let line=line.context("oversized or invalid native IPC line")?;
         let wrapper:Value=serde_json::from_str(&line)?;
         if text(&wrapper,"kind")!=Some("publish") {bail!("unexpected native IPC command");}
@@ -273,6 +299,7 @@ async fn main() -> Result<()> {
             "receipts"=>{receipts.send(data)?;},
             _=>bail!("invalid outgoing lane"),
         }
+        PUBLISHED.fetch_add(1,Relaxed);
     }
     send_json(&out_tx,json!({"kind":"disconnected"})).ok();
     for task in subscriptions {task.abort();}
