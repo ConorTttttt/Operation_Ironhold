@@ -6217,7 +6217,16 @@ function flattenGun(root, hold){
     mesh.castShadow = mesh.receiveShadow = true; mesh.userData.parts = parts; out.add(mesh);
   }
   const pin = root.getObjectByName('Bolt_Animated');
-  return {model:out, hold, pin:pin && pin.position.clone()};
+  /* the butt: the middle of the stock's last two centimetres, as [height, how far back] */
+  let butt = null;
+  if (hold !== 'pistol'){
+    let back = -Infinity, low = Infinity, high = -Infinity;
+    const each = f => { for (const {geometry:{attributes:{position:p}}} of out.children) for (let i=0; i<p.count; i++) f(p.getY(i), p.getZ(i)); };
+    each((y, z) => { back = Math.max(back, z); });
+    each((y, z) => { if (z > back-.02){ low = Math.min(low, y); high = Math.max(high, y); } });
+    butt = [(low+high)/2, back];
+  }
+  return {model:out, hold, butt, pin:pin && pin.position.clone()};
 }
 const GUN_PARTS = {mag:/^Magazine_Animated/, pump:/^Forend_Animated/, bolt:/^Bolt_Animated/};
 /** The gun again, in pieces that can move. They share the whole gun's points, so they take no more
@@ -6289,7 +6298,7 @@ function soldierGun(i, kit, skin){
   const object = g.model.clone();
   if (skin) object.traverse(o => { if (o.isMesh && window.IronholdSkins.isGunMaterial(o.material)) o.material = paintedFor(o.material, i, skin); });
   const {pumpTime, boltTime} = GUNS[i].base;
-  return {object, hold:g.hold, muzzle:g.muzzle || new THREE.Vector3(0,.01,-.495), parts:gunInPieces(object, g.pin),
+  return {object, hold:g.hold, butt:g.butt, muzzle:g.muzzle || new THREE.Vector3(0,.01,-.495), parts:gunInPieces(object, g.pin),
     cycle:pumpTime ? {part:'pump', time:pumpTime} : boltTime ? {part:'bolt', time:boltTime} : null};
 }
 /* Whose side someone is on. Blue is a friend and red is an enemy, everywhere: on the
