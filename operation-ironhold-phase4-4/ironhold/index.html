@@ -4883,11 +4883,13 @@ loadModel('assets/weapons/m4_carbine_fp.glb', gltf => {
 /* The other three carry their hands in their clips. `cycle` is the clip that follows
    a shot: Fire runs on its own, Pump and Bolt on the game's timer. The reload cues
    are when each sound starts, so that it lands on what the hands are doing. `left` and
-   `right` say when a hand is away from its usual grip in a clip, and on what. */
+   `right` say when a hand is away from its usual grip in a clip, and on what. The
+   pistol has no stock, so its `elbows` bring the arms up from below, close together
+   to keep the view clear when aiming. */
 const GUN_MODELS = [
   { slot:1, file:'ks12_shotgun', cycle:'Pump', far:.50, hip:[0.150,-0.165,-0.560], rot:[-0.030,0.150,0.060], cues:[.04,.38,.83],
     left:{Reload:['shell',.02,.30,2.08,2.27]} },
-  { slot:2, file:'p9_pistol',    cycle:'Fire', far:.46, hip:[0.100,-0.088,-0.440], rot:[-0.020,0.110,0.050], cues:[.10,.52,.80], elbows:[[0.72,-0.86,-0.14], [-0.10,-0.94,-0.24]],   // no stock, so the arms come up from below
+  { slot:2, file:'p9_pistol',    cycle:'Fire', far:.46, hip:[0.100,-0.088,-0.440], rot:[-0.020,0.110,0.050], cues:[.10,.52,.80], elbows:[[0.55,-0.86,-0.14], [0.18,-0.94,-0.14]],
     left:{Reload:['mag',.06,.46,.96,1.18]} },
   { slot:3, file:'sr7_sniper',   cycle:'Bolt', far:.42, hip:[0.155,-0.185,-0.580], rot:[-0.028,0.150,0.060], cues:[.10,.42,.66],
     left:{Reload:['mag',.06,.32,1.60,1.92]}, right:{Reload:['bolt',1.80,2.06,2.83,3.03], Bolt:['bolt',0,.19,1.27,1.47]} }
