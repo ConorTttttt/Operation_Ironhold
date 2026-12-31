@@ -3,10 +3,11 @@
  * Every player must use this same code path. No renderer-owned hit decisions.
  */
 (function (root, factory) {
-  const api=factory(typeof module==='object'&&module.exports?require('./arsenal.js'):root.IronholdArsenal);
+  const dep=(name,file)=>typeof module==='object'&&module.exports?require(file):root[name];
+  const api=factory(dep('IronholdArsenal','./arsenal.js'),dep('IronholdItems','./items.js'));
   if(typeof module==='object' && module.exports)module.exports=api;
   if(typeof window!=='undefined')window.IronholdDuo=api;
-})(typeof globalThis!=='undefined'?globalThis:this,function(Arsenal){
+})(typeof globalThis!=='undefined'?globalThis:this,function(Arsenal,Items){
   'use strict';
   const DT=1/60, RATE=60, MAX_PLAYERS=4;
   const finite=Number.isFinite, clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -38,14 +39,14 @@
   /** The gun a player with this many kills carries, as a WEAPON_LOADOUT index. */
   function ladderGun(kills,rules=RULES.gungame){
     return rules.ladder[Math.min(rules.ladder.length-1,Math.floor(kills/rules.killsPerGun))];}
-  const allowed=['seq','forward','strafe','yaw','pitch','sprint','crouch','jump','reload','weapon','jumpPress','reloadPress','ads'];
+  const allowed=['seq','forward','strafe','yaw','pitch','sprint','crouch','jump','reload','weapon','jumpPress','reloadPress','ads','heal','throwPress'];
   function validateInput(c){
     if(!c||typeof c!=='object'||Array.isArray(c)||Object.keys(c).some(k=>!allowed.includes(k)))return false;
     if(!Number.isSafeInteger(c.seq)||c.seq<0 || !finite(c.forward)||Math.abs(c.forward)>1 ||
        !finite(c.strafe)||Math.abs(c.strafe)>1 || !finite(c.yaw)||Math.abs(c.yaw)>1e6 ||
        !finite(c.pitch)||Math.abs(c.pitch)>PI/2)return false;
     return ['sprint','crouch','jump','reload'].every(k=>typeof c[k]==='boolean') &&
-      ['jumpPress','reloadPress'].every(k=>c[k]===undefined||(Number.isSafeInteger(c[k])&&c[k]>=0&&c[k]<=c.seq+1)) && (c.ads===undefined||typeof c.ads==='boolean') && (c.weapon===undefined || (Number.isInteger(c.weapon)&&c.weapon>=0&&c.weapon<WEAPON_LOADOUT.length));
+      ['jumpPress','reloadPress','throwPress'].every(k=>c[k]===undefined||(Number.isSafeInteger(c[k])&&c[k]>=0&&c[k]<=c.seq+1)) && ['ads','heal'].every(k=>c[k]===undefined||typeof c[k]==='boolean') && (c.weapon===undefined || (Number.isInteger(c.weapon)&&c.weapon>=0&&c.weapon<WEAPON_LOADOUT.length));
   }
   const zero=Object.freeze({seq:0,forward:0,strafe:0,yaw:0,pitch:0,sprint:false,crouch:false,jump:false,reload:false});
   /** guns: the four this player chose, by number. Left out for the standard four.
@@ -55,7 +56,8 @@
     mantleT:0,mantleDur:0,mantleFrom:null,mantleTo:null,
     hp:100,armor:50,alive:true,lifeId:0,kills:0,deaths:0,weapon:0,
     inventory:four.map(w=>({mag:w.magSize,reserve:w.reserve})),
-    mag:four[0].magSize,reserve:four[0].reserve,reloadUntil:0,reloadWeapon:-1,switchUntil:0,respawnAt:0,...(guns&&{guns:[...guns]}),...(kit&&{kit:[...kit]})};}
+    mag:four[0].magSize,reserve:four[0].reserve,reloadUntil:0,reloadWeapon:-1,switchUntil:0,respawnAt:0,
+    gear:0,grenades:0,medkits:0,throwAt:0,healT:0,...(guns&&{guns:[...guns]}),...(kit&&{kit:[...kit]})};}
   function saveAmmo(p){const slot=p.inventory[p.weapon];slot.mag=p.mag;slot.reserve=p.reserve;}
   function equip(p,weapon,tick){if(weapon===p.weapon)return false;
     // Mid-reload weapon switching cancels the unfinished reload without refilling.
@@ -80,13 +82,14 @@
     const ceiling=env.ceiling?env.ceiling(p.x,p.z,p.y+cfg.crouchHeight):Infinity;
     p.crouch=wantsCrouch || (p.crouch && ceiling-p.y <=cfg.standHeight+.1);
     p.height=p.crouch?cfg.crouchHeight:cfg.standHeight;
-    p.sprint=!!(c.sprint&&!p.crouch&&!c.ads&&c.forward>0);
+    const slowed=c.ads||c.heal; // hands on the sights, or on a medical kit
+    p.sprint=!!(c.sprint&&!p.crouch&&!slowed&&c.forward>0);
     const f=c.forward,s=c.strafe,sy=Math.sin(p.yaw),cy=Math.cos(p.yaw);
     let wx=-sy*f+cy*s,wz=-cy*f-sy*s;
     const len=Math.hypot(wx,wz);if(len){wx/=len;wz/=len;}
     let speed=p.crouch?cfg.crouch:(p.sprint?cfg.sprint:cfg.walk);
     // Aiming slows every gun. Brake into it, so raising the sights isn't a jolt.
-    if(c.ads)speed=Math.max(speed*cfg.aimSpeed,Math.hypot(p.vx,p.vz)-cfg.aimBrake*dt);
+    if(slowed)speed=Math.max(speed*cfg.aimSpeed,Math.hypot(p.vx,p.vz)-cfg.aimBrake*dt);
     const accel=p.grounded?cfg.accel:cfg.airAccel;
     if(len){p.vx+=wx*accel*dt;p.vz+=wz*accel*dt;}
     if(p.grounded){const v=Math.hypot(p.vx,p.vz);if(v){
@@ -189,7 +192,7 @@
   class DuoHost{
     constructor({mode='coop',rules='duel',bufferInputs=false,bufferHost=false,move,ground,ceiling=null,mantle=null,
       spawnPoints=[],canSee=()=>false,protectTicks=0,random=Math.random,
-      ids=['p1','p2'],teams=null,scoreLimit=null,spawns=null}={}){
+      ids=['p1','p2'],teams=null,scoreLimit=null,spawns=null,onThrow=null}={}){
       if(!['coop','pvp'].includes(mode)||!Object.hasOwn(RULES,rules)||(mode==='coop'&&rules!=='duel')||typeof move!=='function'||typeof ground!=='function'||
           (ceiling!==null&&typeof ceiling!=='function')||
           (mantle!==null&&typeof mantle!=='function'))throw Error('invalid host options');
@@ -202,6 +205,9 @@
       this.rules=RULES[rules];this.overtime=false;
       // A side of two needs twice the kills.
       this.scoreLimit=scoreLimit??this.rules.winKills*(teams?Math.ceil(ids.length/2):1);
+      // Gun game stays guns only. onThrow(id,player) puts a grenade in the world. A page that only
+      // predicts has none, and leaves the throw and the healing to the host.
+      this.supply=Items.SUPPLY[this.rules.ladder?'none':mode];this.onThrow=onThrow;
       this.mode=mode;this.env={move,ground,ceiling,mantle};
       // PvP picks a place for every life. Co-op, or a yard with too few, keeps the fixed row.
       this.spawnPoints=mode==='pvp'&&spawnPoints.length>1?spawnPoints:null;
@@ -213,11 +219,11 @@
       }
       this.spawns=spawns=spawns||each((_,i)=>({x:[0,3,-3,6][i],y:0,z:24}));
       this.players=each(id=>createPlayer(spawns[id].x,spawns[id].z));
-      for(const id of ids){this.players[id].y=spawns[id].y||0;this.players[id].yaw=spawns[id].yaw||0;}
+      for(const id of ids){this.restock(id);this.players[id].y=spawns[id].y||0;this.players[id].yaw=spawns[id].yaw||0;}
       this.remote=this.players.p2; // compatibility with Phase 3 adapter
       this.lastSeq=each(()=>-1);this.lastConsumedSeq=each(()=>-1);
-      this.actionCounters=each(()=>({jumpPress:0,reloadPress:0}));
-      this.pendingActions=each(()=>({jump:false,reload:false}));
+      this.actionCounters=each(()=>({jumpPress:0,reloadPress:0,throwPress:0}));
+      this.pendingActions=each(()=>({jump:false,reload:false,toss:false}));
       this.lastCommand=each(()=>null);this.commandAge=each(()=>Infinity);
       this.inputBuffer=bufferInputs?Object.fromEntries(ids.slice(1).map(id=>[id,new InputBuffer()])):{};
       // The host player is only buffered when their page predicts movement too.
@@ -268,7 +274,7 @@
     useCommand(id,c){
       // Input may be superseded on the Latest lane before the next host tick.
       // Sticky action revisions preserve brief presses until one simulation step.
-      for(const [field,action] of [['jumpPress','jump'],['reloadPress','reload']]){
+      for(const [field,action] of [['jumpPress','jump'],['reloadPress','reload'],['throwPress','toss']]){
         if(c[field]!==undefined&&c[field]>this.actionCounters[id][field]){
           this.actionCounters[id][field]=c[field];this.pendingActions[id][action]=true;
         }
@@ -287,6 +293,14 @@
       const {inventory,mag,reserve,guns:own,kit:fitted}=createPlayer(0,0,Arsenal.isDefault(guns)?null:guns,kit?.some(Boolean)?kit:null);
       delete p.guns;delete p.kit;Object.assign(p,{inventory,mag,reserve,weapon:0},own&&{guns:own},fitted&&{kit:fitted});return true;
     }
+    /** Which grenade a player brings: a number in items.js. Before the match only, like the guns. */
+    setGear(id,gear){
+      const p=this.players[id];
+      if(!p||!['lobby','countdown'].includes(this.state)||!Items.validGear(gear))return false;
+      p.gear=this.rules.ladder?0:gear;return true;
+    }
+    /** What every life starts with. */
+    restock(id){Object.assign(this.players[id],this.supply);}
     startImmediately(){if(this.state!=='lobby'&&this.state!=='countdown')return false;
       this.beginPlay();for(const id of this.ids)this.ready[id]=true;this.countdownTicks=0;return true;}
     finish(reason='complete'){if(this.state==='finished')return false;this.state='finished';this.reason=reason;return true;}
@@ -300,7 +314,7 @@
         if(!p.alive){
           // Nothing pressed before or during death may carry into the next life.
           const stale=buffer?.clear();
-          if(stale){this.useCommand(id,stale);this.pendingActions[id]={jump:false,reload:false};this.lastConsumedSeq[id]=stale.seq;}
+          if(stale){this.useCommand(id,stale);this.pendingActions[id]={jump:false,reload:false,toss:false};this.lastConsumedSeq[id]=stale.seq;}
           if(this.mode==='pvp'&&p.respawnAt&&this.tick>=p.respawnAt){
           if(this.spawnPoints){
             const alive=this.ids.filter(o=>o!==id&&this.players[o].alive),foes=this.ids.filter(o=>this.areEnemies(id,o));
@@ -308,11 +322,12 @@
             this.spawns[id]=this.chooseSpawn(at(near.length?near:foes),at(alive));
           }
           const next=createPlayer(this.spawns[id].x,this.spawns[id].z,p.guns,p.kit);
-          Object.assign(p,next,{y:this.spawns[id].y||0,yaw:this.spawns[id].yaw||0,lifeId:p.lifeId+1,kills:p.kills,deaths:p.deaths});
+          Object.assign(p,next,{y:this.spawns[id].y||0,yaw:this.spawns[id].yaw||0,lifeId:p.lifeId+1,kills:p.kills,deaths:p.deaths,gear:p.gear});this.restock(id);
           if(this.rules.ladder)giveGun(p,ladderGun(p.kills,this.rules),this.tick,true);
           this.protect(id);
         }continue;}
         if(p.shield&&this.tick>=p.shield.until)this.endProtection(id);
+        if(p.throwAt&&this.tick>=p.throwAt){p.throwAt=0;this.onThrow?.(id,p);}
         if(p.reloadUntil&&this.tick>=p.reloadUntil){
           if(p.reloadWeapon===p.weapon){
             const n=Math.min(gunOf(p).magSize-p.mag,p.reserve);
@@ -354,15 +369,29 @@
           // An edge received and then released before this tick must still count.
           // A fresh press overrides the previous held-state edge detector once.
           if(pending.jump)p.prevJump=false;
-          this.pendingActions[id]={jump:false,reload:false};
+          this.pendingActions[id]={jump:false,reload:false,toss:false};
           this.lastConsumedSeq[id]=c.seq;
           movePlayer(p,command,this.env);
           if(!this.rules.ladder&&command.weapon!==undefined&&c.weapon!==p.weapon)equip(p,c.weapon,this.tick);
+          this.useItems(id,command,pending.toss);
           const w=gunOf(p);
-          if(command.reload&&!p.reloadUntil&&this.tick>=p.switchUntil&&p.mag<w.magSize&&p.reserve>0){
+          if(command.reload&&!p.reloadUntil&&!p.healT&&this.tick>=p.switchUntil&&p.mag<w.magSize&&p.reserve>0){
             p.reloadUntil=this.tick+w.reloadTicks;p.reloadWeapon=p.weapon;
           }
         }
+    }
+    /** Throwing takes the gun out of use for a moment; healing lasts for as long as it is held. */
+    useItems(id,command,toss){
+      const p=this.players[id];
+      if(toss&&p.grenades>0&&!p.throwAt&&this.tick>=p.switchUntil){
+        p.grenades--;p.reloadUntil=0;p.reloadWeapon=-1;p.healT=0;this.endProtection(id);
+        p.throwAt=this.tick+Items.THROW.wind;p.switchUntil=p.throwAt+Items.THROW.recover;
+      }
+      if(!command.heal||!p.medkits||p.hp>=100||p.throwAt||this.tick<p.switchUntil){p.healT=0;return;}
+      p.reloadUntil=0;p.reloadWeapon=-1;p.healT++;
+      if(p.healT<Items.HEAL.ticks)return;
+      if(!this.onThrow){p.healT=Items.HEAL.ticks-1;return;}
+      p.healT=0;p.medkits--;p.hp=Math.min(100,p.hp+Items.HEAL.health);
     }
     damage(id,damage,attacker='ai'){
       const p=this.players[id];if(!p||!finite(damage)||damage<0||damage>500||!p.alive||p.shield||

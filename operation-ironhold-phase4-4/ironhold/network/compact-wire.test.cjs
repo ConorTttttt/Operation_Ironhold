@@ -3,14 +3,14 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),zlib=requ
 const {pack,unpack}=require('./compact-wire.cjs'),{seal,unseal}=require('./moq/contract.cjs'),{encode,parse}=require('./game-wire.cjs');
 const {DuoHost}=require('../multiplayer/duo-core.js'),{compact}=require('../multiplayer/net-snapshot.js');
 const json=x=>JSON.parse(JSON.stringify(x)),head=(type,role,mode='coop')=>({type,role,room:'r1',mode});
-const command=(seq,x={})=>({seq,forward:1,strafe:-1,yaw:-12.345678901234,pitch:.123456789,sprint:true,crouch:false,jump:false,reload:false,jumpPress:2,reloadPress:1,weapon:1,ads:true,...x});
-function snapshot({mode='coop',enemies=10,change=()=>{}}={}){
+const command=(seq,x={})=>({seq,forward:1,strafe:-1,yaw:-12.345678901234,pitch:.123456789,sprint:true,crouch:false,jump:false,reload:false,jumpPress:2,reloadPress:1,throwPress:3,weapon:1,ads:true,heal:true,...x});
+function snapshot({mode='coop',enemies=10,change=()=>{},items}={}){
  const h=new DuoHost({mode,move:(p,x,z)=>({x:p.x+x,z:p.z+z}),ground:()=>0});h.startImmediately();
  for(let i=1;i<200;i++){h.accept(command(i,{jump:i%40===0,yaw:i*.013}),'p2');h.accept(command(i,{yaw:-i*.021,crouch:i%50>40}),'p1');h.step();}
  change(h);const {remote,...world}=h.snapshot();
  return {...head('snapshot','host',mode),snapshot:json(compact({...world,ackSeq:h.lastConsumedSeq.p2,matchRevision:3,time:h.matchTicks/60,kills:2,
   ai:Array.from({length:enemies},(_,i)=>({x:Math.sin(i*1.13)*28.1523,y:i%3?0:4.42,z:Math.cos(i*1.9)*25.138,yaw:i*1.7-6,hp:i?63.4:0,dead:!i})),
-  matchId:'0f8fad5b-d9cb-469f-a165-70867728950e',over:false,win:false},{exactPlayer:'p2'}))};
+  matchId:'0f8fad5b-d9cb-469f-a165-70867728950e',over:false,win:false,...(items?{items}:{})},{exactPlayer:'p2'}))};
 }
 const size=m=>zlib.deflateSync(JSON.stringify({...seal(m,m.role,'r1',m.mode),session_id:'a'.repeat(32)}),{level:1}).length;
 const plain=m=>{const p=seal(m,m.role,'r1',m.mode);p.payload=encode(m,m.role);return zlib.deflateSync(JSON.stringify({...p,session_id:'a'.repeat(32)}),{level:1}).length;};
@@ -18,6 +18,8 @@ const cases={
  'co-op':{}, 'player versus player':{mode:'pvp',enemies:0},
  'climbing':{change:h=>Object.assign(h.players.p2,{mantleT:.12,mantleDur:.4,mantleFrom:{x:1.23456,y:0,z:-2},mantleTo:{x:1.5,y:1.1,z:-2.6}})},
  'protected':{mode:'pvp',enemies:0,change:h=>{h.players.p1.shield={until:320,yaw:-2.35619};h.players.p2.shield={until:4000,yaw:0};}},
+ 'throwing and healing':{mode:'pvp',enemies:0,change:h=>{Object.assign(h.players.p1,{gear:1,grenades:0,throwAt:215,healT:0});Object.assign(h.players.p2,{grenades:3,medkits:1,healT:122});},
+  items:[{id:7,kind:0,off:false,at:300,x:-29.41,y:3.07,z:.01},{id:8,kind:1,off:true,at:160,x:12.5,y:.06,z:-7.33}]},
  'dead, reloading and finished':{change:h=>{Object.assign(h.players.p1,{alive:false,hp:0,armor:12.5,respawnAt:400});Object.assign(h.players.p2,{reloadUntil:330,reloadWeapon:1,lifeId:4,deaths:4});h.finish('timeout');}},
 };
 for(const [name,options] of Object.entries(cases))test(`a ${name} snapshot is packed and arrives unchanged`,()=>{
