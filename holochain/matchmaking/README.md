@@ -42,8 +42,8 @@ Hubs without this feature ignore the messages.
 The list shows the host's nickname, lobby key, mode, game version, players so far, and whether
 the host approves each player. It has no address, code or in-game key. This module does not hide
 IP addresses: a stranger who gets a seat can learn the host's from the direct connection. The hub
-closes that for the game connection and voice by sending both through a relay. Its lobby and
-parties run on Holochain, which still connects players directly until the hub ships a changed one.
+closes that for its fast game connection by sending it through a relay. Its lobby, parties and voice
+still connect players directly until the hub ships a changed Holochain, which its branch is ready for.
 
 The keys that a player reports are only a claim. The hub's MoQ connection and the signatures
 under the match record prove them, so a match must not count without those.
