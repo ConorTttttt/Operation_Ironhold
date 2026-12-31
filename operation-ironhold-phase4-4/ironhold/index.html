@@ -4664,14 +4664,14 @@ const WEAPONS = [
     moveSpread:0.010, airSpread:0.020, crouchMult:0.62,
     recoilKick:0.035, recoilRot:0.055, camPitch:0.0125, camYaw:0.0048, fovKick:0.55,
     reloadTime:2.15, drawTime:0.55, shakeAmt:0.16, range:140,
-    falloffStart:45, falloffRange:60, falloffMin:0.55,
+    falloffStart:25, falloffRange:60, falloffMin:0.55,
     /* 2.2x. At the old 55 this was 1.47x, which over the ranges this map
        actually plays at barely changed the picture — a man at 25 m stayed
        small enough to hide behind the optic housing. */
     adsFov:38, adsSpread:0.42, adsTime:0.20, noise:36,
     shellBig:false, build:buildRifle },
   { id:'shotgun', name:'KS-12 PUMP', sound:'shotgun',
-    magSize:8, reserve:48, maxReserve:48, damage:15, headMult:1.7,
+    magSize:8, reserve:48, maxReserve:48, damage:17, headMult:1.7,
     rpm:999, auto:false, semiToggle:false, pellets:9, pumpTime:0.62,
     spreadBase:0.052, spreadMax:0.075, spreadShot:0.006, spreadRecover:0.12,
     moveSpread:0.012, airSpread:0.022, crouchMult:0.80,
@@ -4691,7 +4691,7 @@ const WEAPONS = [
     adsFov:50, adsSpread:0.34, adsTime:0.20, noise:26,
     shellBig:false, build:buildPistol },
   { id:'sniper', name:'SR-7 LONGBOW', sound:'sniper',
-    magSize:5, reserve:25, maxReserve:25, damage:125, headMult:2.0,
+    magSize:5, reserve:25, maxReserve:25, damage:150, headMult:2.0, lowerMult:0.62,
     rpm:999, auto:false, semiToggle:false, pellets:1, boltTime:1.5,
     spreadBase:0.030, spreadMax:0.070, spreadShot:0.010, spreadRecover:0.10,
     moveSpread:0.022, airSpread:0.045, crouchMult:0.55,
@@ -5167,14 +5167,15 @@ function buildEnemyModel(){
   const gunMuzzle = new THREE.Object3D(); gunMuzzle.position.set(0,0.006,-0.56); gun.add(gunMuzzle);
 
   /* hitboxes (material invisible → still raycastable) */
-  const hbHead = new THREE.Mesh(B(0.33,0.34,0.33), INVIS); hbHead.position.set(0,1.66,0); body.add(hbHead);
-  const hbBody = new THREE.Mesh(B(0.62,0.62,0.42), INVIS); hbBody.position.set(0,1.20,0); body.add(hbBody);
-  const hbLegs = new THREE.Mesh(B(0.55,0.92,0.36), INVIS); hbLegs.position.set(0,0.46,0); body.add(hbLegs);
+  const hitboxes = window.IronholdHits.bodyShape(false).map(({part,center:c,half:h})=>{
+    const m = new THREE.Mesh(B(h.x*2,h.y*2,h.z*2), INVIS); m.position.set(c.x,c.y,c.z); m.userData = {part}; body.add(m);
+    return m;
+  });
 
   model.traverse(o=>{ if (o.isMesh && o.material!==INVIS){ o.castShadow=true; o.receiveShadow=true; } });
   collapseRig(gun);
   const skin = skinRig(model, gun);
-  return { model, skin, body, legs, arms, rig, gun, gunMuzzle, head, hbHead, hbBody, hbLegs };
+  return { model, skin, body, legs, arms, rig, gun, gunMuzzle, head, hitboxes };
 }
 
 /* The people themselves: three modelled soldiers, posed by assets/characters/soldier.js.
@@ -5418,9 +5419,7 @@ function spawnEnemies(){
       suppress:0, saidLost:false, hunt:0, lastKnown:new THREE.Vector3()
     };
     dressSoldier(parts, i);
-    parts.hbHead.userData = {enemy:e, part:'head'};
-    parts.hbBody.userData = {enemy:e, part:'body'};
-    parts.hbLegs.userData = {enemy:e, part:'legs'};
+    for (const m of parts.hitboxes) m.userData.enemy = e;
     enemies.push(e);
   }
   rebuildHitMeshes();
@@ -5429,8 +5428,16 @@ function rebuildHitMeshes(){
   enemyHitMeshes = [];
   for (const e of enemies){
     if (e.dead) continue;
-    enemyHitMeshes.push(e.p.hbHead, e.p.hbBody, e.p.hbLegs);
+    enemyHitMeshes.push(...e.p.hitboxes);
   }
+}
+/** What a bullet strikes, from raycast hits in order. As in multiplayer, arms held
+ *  in front of an enemy's head or body don't shield it. */
+function firstStruck(hits){
+  const h = hits[0], e = h && h.object.userData.enemy;
+  if (!e || h.object.userData.part!=='arms') return h;
+  const wall = hits.findIndex(x=>!x.object.userData.enemy);
+  return (wall<0 ? hits : hits.slice(0,wall)).find(x=>x.object.userData.enemy===e && x.object.userData.part!=='arms') || h;
 }
 
 /* =========================================================================
@@ -5944,7 +5951,7 @@ const ironholdHitLab = (() => {
     for (const e of enemies){
       actors.push({id:'enemy-'+e.idx,kind:'ai',team:'ai',alive:!e.dead,
         eye:{x:e.obj.position.x,y:e.obj.position.y+1.62,z:e.obj.position.z},
-        hitboxes:e.dead?[]:[getBox(e.p.hbHead,'head'),getBox(e.p.hbBody,'body'),getBox(e.p.hbLegs,'legs')]});
+        hitboxes:e.dead?[]:e.p.hitboxes.map(m=>getBox(m,m.userData.part))});
     }
     history.record(tick,actors); savedTick=tick;
   }
@@ -6052,7 +6059,9 @@ function fireWeapon(shown){
     return true;
   }
   w.mag--;
-  player.fireCooldown = 60/w.rpm;
+  /* the cooldown is at or just below zero here; keeping that remainder holds the
+     same rounds a minute at every frame rate */
+  player.fireCooldown += 60/w.rpm;
   G.shots++;
   player.triggerReleased = false;
 
@@ -6098,7 +6107,7 @@ function fireWeapon(shown){
       fxImpactFlesh(end, dir, body.distance, body.part==='head');
       if (landed!=='head') landed = body.part;
     } else if (hits.length){
-      const h = hits[0];
+      const h = firstStruck(hits);
       end = h.point.clone();
       const ud = h.object.userData;
       if (ud && ud.enemy && !ud.enemy.dead){
@@ -6108,8 +6117,7 @@ function fireWeapon(shown){
         const fo = clamp(1 - Math.max(0, dist-w.falloffStart)/w.falloffRange, w.falloffMin, 1);
         dmg *= fo;
         const isHead = ud.part==='head';
-        if (isHead) dmg *= w.headMult;
-        else if (ud.part==='legs') dmg *= 0.78;
+        dmg *= window.IronholdHits.partScale(w, ud.part);
         const killed = damageEnemy(e, dmg, isHead, dir, h.point);
         anyHit = true;
         if (isHead) headHit = true;
@@ -7231,7 +7239,7 @@ function updatePlayer(dt){
   w.spread = Math.max(w.spreadBase, w.spread - w.spreadRecover*dt);
 
   /* ---- firing ---- */
-  player.fireCooldown -= dt;
+  player.fireCooldown = player.fireCooldown>0 ? player.fireCooldown-dt : 0;
   /* let go of the trigger for a beat and the recoil pattern starts over */
   player.burstIdle += dt;
   if (player.burstIdle > 0.32) player.burstCount = 0;
@@ -7961,7 +7969,7 @@ const localMP = (() => {
       if(!e.dead)e.obj.updateMatrixWorld(true);
       return {id:'ai-'+e.idx,kind:'ai',team:'ai',alive:!e.dead,lifeId:0,
         eye:{x:e.obj.position.x,y:e.obj.position.y+1.62,z:e.obj.position.z},
-        hitboxes:e.dead?[]:[box(e.p.hbHead,'head'),box(e.p.hbBody,'body'),box(e.p.hbLegs,'legs')]};
+        hitboxes:e.dead?[]:e.p.hitboxes.map(m=>box(m,m.userData.part))};
     }),
     hitActor(id,pellet,aim){
       const e=enemies.find(e=>e.idx===Number(id.slice(3)));
@@ -8284,14 +8292,13 @@ const localMP = (() => {
     const boxes=at?.player?.alive&&!shieldLeft(isHost?'p2':'p1')?window.IronholdHostMatch.playerActor('them',at.player,'them').hitboxes:[];
     return {seq,dirs:window.IronholdHits.pelletDirections({seq,playerId:me,aim,spread,pellets:w.pellets}),
       hit(d,limit){
-        let best=null;
-        for(const b of boxes){const distance=window.IronholdHits.rayBox(eye,d,b,limit);
-          if(distance<(best?best.distance:limit))best={distance,part:b.part,
-            point:{x:eye.x+d.x*distance,y:eye.y+d.y*distance,z:eye.z+d.z*distance}};}
+        const struck=boxes.map(b=>({part:b.part,distance:window.IronholdHits.rayBox(eye,d,b,limit)})).filter(c=>c.distance<limit);
+        let best=window.IronholdHits.pickContact(struck);
+        if(best){const t=best.distance;best={...best,point:{x:eye.x+d.x*t,y:eye.y+d.y*t,z:eye.z+d.z*t}};}
         // A teammate stops the bullet unharmed. The co-op host marks its own hits within a tick.
         if(mode==='coop'){
           if(best)limit=best.distance;best=null;if(isHost)return null;
-          const h=shootRay.intersectObjects(enemyHitMeshes,false).find(h=>!h.object.userData.enemy.dead);
+          const h=firstStruck(shootRay.intersectObjects(enemyHitMeshes,false).filter(h=>!h.object.userData.enemy.dead&&h.distance<limit));
           if(h&&h.distance<limit)best={distance:h.distance,part:h.object.userData.part,point:h.point};
         }
         return best;
