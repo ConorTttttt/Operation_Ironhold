@@ -1,0 +1,21 @@
+# TEST ONLY: the real DNA with one more zome, which writes whatever it is told.
+# The DNA hash covers only the integrity zome, so it joins the same network.
+---
+manifest_version: "0"
+name: ironhold_records
+integrity:
+  network_seed: ~
+  properties: ~
+  zomes:
+    - name: records_integrity
+      path: ../../target/wasm32-unknown-unknown/release/ironhold_records_integrity.wasm
+coordinator:
+  zomes:
+    - name: records
+      path: ../../target/wasm32-unknown-unknown/release/ironhold_records_coordinator.wasm
+      dependencies:
+        - name: records_integrity
+    - name: forge
+      path: ../../target/wasm32-unknown-unknown/release/ironhold_records_forge.wasm
+      dependencies:
+        - name: records_integrity

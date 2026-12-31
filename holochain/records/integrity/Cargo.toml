@@ -1,0 +1,14 @@
+[package]
+name = "ironhold_records_integrity"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# The versions Game Hub uses. The lock file holds the zomes to exactly these.
+hdi = "0.8.1"
+holochain_serialized_bytes = "0.0.57"
+serde = "1"

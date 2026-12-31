@@ -1,0 +1,16 @@
+---
+manifest_version: "0"
+name: ironhold_records
+description: Ironhold player profiles and match results
+roles:
+  - name: records
+    provisioning:
+      strategy: create
+      deferred: false
+    dna:
+      path: ./ironhold_records.dna
+      modifiers:
+        network_seed: ~
+        properties: ~
+      installed_hash: ~
+      clone_limit: 0

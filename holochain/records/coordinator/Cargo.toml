@@ -1,0 +1,14 @@
+[package]
+name = "ironhold_records_coordinator"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+hdk = "0.7.1"
+holochain_serialized_bytes = "0.0.57"
+serde = "1"
+ironhold_records_integrity = { path = "../integrity" }

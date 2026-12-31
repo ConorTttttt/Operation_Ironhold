@@ -1,0 +1,100 @@
+# Ironhold on Holochain
+
+`records/` keeps player profiles and signed match results. The game does not use it yet, and
+no playtest download contains it.
+
+## How a match gets into the records
+
+1. **Before play**, the host sends every player the same terms: match id, mode, game version, start
+   time, players and teams. Each game calls `sign_match(terms)` and sends the signature back over the
+   game's own connection.
+2. When all signatures are there, every game calls `start_match({terms, signatures})`.
+3. **During play** nothing here is called.
+4. **After play**, every game calls `report_match({match_hash, result})` with what its own player saw.
+
+A result counts once all players have reported the same.
+
+| Status | When | Counts |
+|---|---|---|
+| `confirmed` | All reported the same result | Yes |
+| `cut_short` | All agree that somebody left before the end | No |
+| `disputed` | Two players reported different results | No |
+| `unconfirmed` | Somebody has not reported | No |
+
+A player who dropped out can still report later. `get_matches` shows them the match without their own
+report, so the game can ask. `get_record` counts the matches where the others reported and this player
+did not (`missing_reports`), so that leaving to avoid a defeat shows.
+
+## What is stored
+
+Everyone on the network can read all of this, and it cannot be deleted from other PCs.
+
+- **Profile:** a nickname of up to 24 characters. It can be changed or hidden, but copies may remain.
+  The game should advise against using a real name.
+- **Match start:** match id, mode, game version, start time, the players' keys and teams, and their
+  signatures.
+- **Report:** how the match ended and the kills of each player.
+
+Win records are worked out from the reports each time and are not stored.
+
+## What it cannot prove
+
+- **That the score is honest.** The host's PC decides every hit. The other players only confirm the
+  score that they were shown.
+- **That a match was played at all.** Friends, or one person with several PCs, can sign made-up results.
+- **Who quit.** A crash, a lost connection and leaving on purpose look the same.
+
+So do not use it for ranked play or prizes. It does stop somebody adding a player who did not agree to
+the match, reporting for somebody else, and changing a result afterwards.
+
+Practice against bots cannot get in by accident: there is no mode for it, and a bot has no key to sign with.
+
+## Calls
+
+Zome `records`. `local: true` reads what this PC already has and does not wait for others.
+
+| Call | Input | Answer |
+|---|---|---|
+| `my_key` | | The player's key, for the list of players |
+| `set_profile`, `clear_profile` | `{nickname}`, none | |
+| `get_profile` | `{player, local}` | `{nickname}` or null |
+| `sign_match` | terms | Signature |
+| `start_match` | `{terms, signatures}` | Hash of the match |
+| `report_match` | `{match_hash, result}` | The match, with its status |
+| `get_matches` | `{player, limit, local}` | Matches, newest first |
+| `get_record` | `{player, local}` | Wins, draws, defeats and kills per mode |
+
+- Terms: `{match_id, mode, game_version, started_at, players, teams}`. `match_id` is 32 lowercase hex
+  characters. `mode` is `duel`, `gun_game`, `teams`, `free_for_all` or `coop`. `started_at` is in
+  microseconds. `players` has the host first. `teams` is a 0 or 1 for each player, or empty.
+- Result: `{ending, kills}`. `ending` is `finished`, or `cleared` or `failed` in co-op, or `cut_short`,
+  which has no kills.
+
+## Connecting it to Game Hub
+
+Game Hub gives a game a separate network for every party, so records kept there would stay in that
+party. For a win record that follows the player, the hub has to install `ironhold_records.happ` once
+for each PC, on one shared network, the way it installs its lobby. That is a change to the hub.
+
+The hub already keeps its own match history on each PC. The game should pass the same result to the
+hub's `reportMatch`.
+
+## Build and test
+
+Rust comes with `rust-toolchain.toml`. The zomes use HDK 0.7.1 and HDI 0.8.1, and the tests run
+Holochain 0.7.2, all as in Game Hub. `hc` 0.7.2 is on the
+[Holochain release page](https://github.com/holochain/holochain/releases/tag/holochain-0.7.2).
+
+```bash
+HC=/path/to/hc ./build.sh                    # the .dna and .happ files, and the DNA hash
+cargo test -p ironhold_records_integrity     # the rules on their own
+(cd tests && cargo test -- --test-threads=1) # simulated PCs; run build.sh first
+```
+
+- The tests need a machine with IPv6, because the conductor does.
+- Do not run `cargo update` in `tests/`. Its lock file comes from the Holochain 0.7.2 release, and with
+  newer libraries the conductors could not connect ("signature invalid" from the relay).
+- With an unoptimized conductor, the win record of 100 matches took 0.7 seconds to read:
+  `cargo test -- --ignored --nocapture`.
+
+A change in `records/integrity` or `dna.yaml` makes a new network, without the old records.
