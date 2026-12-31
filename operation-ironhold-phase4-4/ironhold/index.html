@@ -1183,7 +1183,18 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias:false, powerPrefere
    the stock shader works out their full reflection for every pixel. Skipping a
    light that adds nothing, or a sun that is in shadow, gives the same picture. */
 THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin
-  .split('RE_Direct( directLight').join('if ( directLight.color != vec3( 0.0 ) ) RE_Direct( directLight');
+  .split('RE_Direct( directLight').join('if ( directLight.color != vec3( 0.0 ) ) RE_Direct( directLight')
+  /* a dark flash: don't even work out how far away it is */
+  .replace('getPointDirectLightIrradiance( pointLight, geometry, directLight );',
+    'if ( pointLight.color != vec3( 0.0 ) ) { getPointDirectLightIrradiance( pointLight, geometry, directLight );')
+  .replace(/(RE_Direct\( directLight, geometry, material, reflectedLight \);)(\s*\}\s*#pragma unroll_loop_end\s*#endif\s*#if \( NUM_SPOT_LIGHTS)/, '$1 }$2')
+  /* a face turned away from a light gets nothing from it, shadow or no shadow */
+  .replace('getDirectionalDirectLightIrradiance( directionalLight, geometry, directLight );',
+    'if ( dot( geometry.normal, directionalLight.direction ) > 0.0 ) { getDirectionalDirectLightIrradiance( directionalLight, geometry, directLight );')
+  .replace(/(RE_Direct\( directLight, geometry, material, reflectedLight \);)(\s*\}\s*#pragma unroll_loop_end\s*#endif\s*#if \( NUM_RECT)/, '$1 }$2');
+/* Lets the same corner land on exactly the same spot in two different shaders, which
+   drawing depth first relies on (see DEPTH_FIRST). */
+THREE.ShaderChunk.clipping_planes_pars_vertex += '\ninvariant gl_Position;\n';
 /* F8 counts the whole frame; three.js would otherwise only count its last pass. */
 renderer.info.autoReset = false;
 const DPR = Math.min(window.devicePixelRatio||1, 1.5);
@@ -1195,13 +1206,22 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const isGL2 = renderer.capabilities.isWebGL2;
 /* Every render into the 4x target ends by averaging its samples down. Only the
    last one per frame is looked at, and nothing reads the averaged depth. */
-let skipResolve = false;
+let skipResolve = false, blitFB = null;
 if (isGL2){
-  const gl = renderer.getContext(), blitFB = gl.blitFramebuffer.bind(gl);
+  const gl = renderer.getContext();
+  blitFB = gl.blitFramebuffer.bind(gl);
   gl.blitFramebuffer = (x0,y0,x1,y1,X0,Y0,X1,Y1,mask,filter) => {
     if (!skipResolve) blitFB(x0,y0,x1,y1,X0,Y0,X1,Y1, mask & ~gl.DEPTH_BUFFER_BIT, filter);
   };
 }
+
+/* Working out a pixel's light costs far more than its depth. Big solid things are
+   drawn into the depth buffer alone first, so whatever stands behind them is thrown
+   away before it is lit. Each stand-in shares its original's geometry and transform. */
+const DEPTH_FIRST = [THREE.FrontSide, THREE.BackSide, THREE.DoubleSide].map(side =>
+  new THREE.MeshBasicMaterial({ side, colorWrite:false, fog:false }));
+const isSolid = m => !!m && !Array.isArray(m) && !m.transparent && !m.alphaTest && !m.polygonOffset &&
+  m.colorWrite && m.depthWrite && m.depthTest;
 const MAXANISO = renderer.capabilities.getMaxAnisotropy();
 
 /* Models load while the page starts. The first frame waits for them, so their
@@ -2799,6 +2819,10 @@ const CONTAINER_COLORS = [0xa85748, 0x707f56, 0x53718c];     // red, green, blue
         m.receiveShadow = true; m.frustumCulled = false;
         m.renderOrder = -1;                         // big and near: hides much of the rest
         scene.add(m);
+        const first = m.userData.first = new THREE.InstancedMesh(part.geometry, DEPTH_FIRST[part.material.side], 0);
+        first.instanceMatrix = m.instanceMatrix;
+        first.frustumCulled = false; first.renderOrder = -2;
+        scene.add(first);
         return m;
       });
       near.material.map.anisotropy = MAXANISO;
@@ -2829,6 +2853,7 @@ const CONTAINER_COLORS = [0xa85748, 0x707f56, 0x53718c];     // red, green, blue
         if (key===s.was) continue;
         s.was = key; s.near.count = s.far.count = 0;
         for (const [d,i] of seen){ const m = d < 12*12 ? s.near : s.far; m.setMatrixAt(m.count++, s.at[i]); }
+        for (const m of [s.near, s.far]) m.userData.first.count = m.count;
         s.near.instanceMatrix.needsUpdate = s.far.instanceMatrix.needsUpdate = true;
       }
     };
@@ -8768,6 +8793,80 @@ let mapAccum = 0, hudAccum = 0;
   });
 }
 
+/* Only soldiers and dropped things move through the sun, yet the whole yard used to be
+   drawn into the shadow map again for every frame. Now the yard's own shadows are drawn
+   once and kept. Each frame puts them back where something that moves was drawn last
+   time, and then draws what moves on top. Where that is must never be too small, or a
+   shadow would stay behind; `room` covers everything a soldier has beyond his joints. */
+function keepStillShadows(still){
+  if (!isGL2) return;
+  const gl = renderer.getContext(), cam = sun.shadow.camera;
+  const room = 0.7, m = new THREE.Matrix4(), v = new THREE.Vector3(), ball = new THREE.Sphere();
+  let all, kept = null, keptOf = null, spots = [], next = [];
+  const fb = rt => renderer.properties.get(rt).__webglFramebuffer;
+
+  function note(o, geo){
+    const size = sun.shadow.mapSize.x, perM = size/(cam.right-cam.left);
+    let x0=Infinity, y0=Infinity, x1=-Infinity, y1=-Infinity;
+    const add = (p, r) => {
+      p.applyMatrix4(m); const x = (p.x*.5+.5)*size, y = (p.y*.5+.5)*size; r = r*perM+2;
+      x0=Math.min(x0,x-r); x1=Math.max(x1,x+r); y0=Math.min(y0,y-r); y1=Math.max(y1,y+r);
+    };
+    m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    if (o.isSkinnedMesh) for (const b of o.skeleton.bones) add(v.setFromMatrixPosition(b.matrixWorld), room);
+    else if (o.isInstancedMesh){ next.push([0,0,size,size]); return; }
+    else {
+      if (!geo.boundingSphere) geo.computeBoundingSphere();
+      ball.copy(geo.boundingSphere).applyMatrix4(o.matrixWorld); add(ball.center, ball.radius);
+    }
+    x0=Math.max(0,Math.floor(x0)); y0=Math.max(0,Math.floor(y0)); x1=Math.min(size,Math.ceil(x1)); y1=Math.min(size,Math.ceil(y1));
+    if (x1>x0 && y1>y0) next.push([x0,y0,x1,y1]);
+  }
+  /* run three.js's own shadow pass, with `clear` for its clear and `see` told of each draw */
+  function pass(args, clear, see){
+    const draw = renderer.renderBufferDirect, wipe = renderer.clear;
+    renderer.clear = clear || wipe;
+    renderer.renderBufferDirect = function(c, f, geo, mat, o, group){
+      if (see(o, geo) !== false) draw.call(this, c, f, geo, mat, o, group);
+    };
+    try { all.apply(renderer.shadowMap, args); }
+    finally { renderer.renderBufferDirect = draw; renderer.clear = wipe; }
+  }
+  const copy = (from, to, [x0,y0,x1,y1]) => {
+    renderer.state.bindFramebuffer(gl.DRAW_FRAMEBUFFER, fb(to));
+    renderer.state.bindFramebuffer(gl.READ_FRAMEBUFFER, fb(from));
+    blitFB(x0,y0,x1,y1, x0,y0,x1,y1, gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+    renderer.state.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+  };
+  function render(...args){
+    const map = sun.shadow.map;
+    if (args[0].length!==1 || args[0][0]!==sun || !renderer.shadowMap.enabled ||
+        !(renderer.shadowMap.autoUpdate || renderer.shadowMap.needsUpdate)) return all.apply(this, args);
+    if (!map || keptOf!==map){                         // first time, or another shadow size
+      const was = renderer.getRenderTarget(), size = sun.shadow.mapSize.x;
+      for (const o of still) o.castShadow = true;
+      pass(args, null, o => still.includes(o));
+      for (const o of still) o.castShadow = false;
+      if (kept) kept.dispose();
+      kept = new THREE.WebGLRenderTarget(size, size,
+        {minFilter:THREE.NearestFilter, magFilter:THREE.NearestFilter, format:THREE.RGBAFormat});
+      renderer.setRenderTarget(kept);                  // makes it
+      keptOf = sun.shadow.map; spots = [];
+      renderer.state.setScissorTest(false);
+      copy(keptOf, kept, [0,0,size,size]);
+      renderer.setRenderTarget(was);
+      renderer.shadowMap.needsUpdate = true;
+    }
+    next = [];
+    pass(args, () => { for (const s of spots) copy(kept, keptOf, s); }, note);
+    spots = next;
+  }
+  /* after a graphics reset three.js has a new shadow pass, and nothing is kept */
+  const start = () => { all = renderer.shadowMap.render; renderer.shadowMap.render = render; kept = keptOf = null; };
+  canvas.addEventListener('webglcontextrestored', start);
+  start();
+}
+
 /* The yard never moves, so it doesn't need a draw per crate. Everything here is
    fixed once the map is built (soldiers, shells and effects are not in the scene
    yet, or are hidden), which allows two folds:
@@ -8794,7 +8893,7 @@ let mapAccum = 0, hudAccum = 0;
       put(solids, m.uuid + (o.receiveShadow ? 'r' : ''), o);
   });
 
-  const inst = new THREE.Matrix4();
+  const inst = new THREE.Matrix4(), still = [];
   for (const list of casters.values()){
     const geos = [];
     for (const o of list){
@@ -8812,8 +8911,9 @@ let mapAccum = 0, hudAccum = 0;
     caster.castShadow = true;
     caster.onBeforeRender = () => geo.setDrawRange(0, 0);
     caster.onAfterRender  = () => geo.setDrawRange(0, Infinity);
-    scene.add(caster);
+    scene.add(caster); still.push(caster);
   }
+  keepStillShadows(still);
   for (const list of solids.values()){
     if (list.length < 2) continue;
     const merged = new THREE.Mesh(
@@ -8821,6 +8921,24 @@ let mapAccum = 0, hudAccum = 0;
     merged.receiveShadow = list[0].receiveShadow;
     for (const o of list) o.visible = false;
     scene.add(merged);
+  }
+
+  /* Containers hide the most (see their loader), then walls and slabs. Only simple
+     shapes are worth a second draw. The merged ones have no transform of their own, so
+     one draw does for all of them on each face side. */
+  const flat = new Map(), noMove = new THREE.Matrix4();
+  for (const o of scene.children){
+    if (!o.isMesh || o.isInstancedMesh || !shown(o) || !isSolid(o.material) || !o.material.isMeshStandardMaterial ||
+        o.material===MAT.floor || o.renderOrder!==0 || !o.matrixWorld.equals(noMove)) continue;
+    const g = o.geometry;
+    if ((g.index || g.attributes.position).count/3 < 600) put(flat, o.material.side, o);
+  }
+  for (const [side, list] of flat){
+    const geo = mergeGeoms(list.map(o => o.geometry));
+    for (const k of ['uv','color','normal']) geo.deleteAttribute(k);
+    const first = new THREE.Mesh(geo, DEPTH_FIRST[side]);
+    first.renderOrder = -2;
+    scene.add(first);
   }
 }
 
