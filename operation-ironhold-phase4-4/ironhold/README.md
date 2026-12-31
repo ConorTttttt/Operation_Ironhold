@@ -50,6 +50,10 @@ will not play on a phone.
 
 ## Controls
 
+These are the usual keys. **CHANGE KEYS**, under the settings on the start screen and the
+pause menu, moves any of them except `Esc` and looking around, and gives each action a second key if you want one. The choice
+is saved in the browser on this PC. Other players never receive it.
+
 | Input | Action |
 | --- | --- |
 | `W` `A` `S` `D` | Move |
@@ -58,7 +62,7 @@ will not play on a phone.
 | Right click | Toggle aim down sights |
 | `R` | Reload |
 | `Shift` | Sprint, or hold breath while scoped |
-| `Ctrl` | Crouch |
+| `Ctrl` or `C` | Crouch |
 | `Space` | Jump; tap again in the air to double jump; hold near a ledge to mantle |
 | `1` `2` `3` `4` | M4 carbine / KS-12 pump / P-9 sidearm / SR-7 Longbow |
 | `V` | Toggle the rifle between full auto and semi |
