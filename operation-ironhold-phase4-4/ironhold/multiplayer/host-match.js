@@ -77,7 +77,8 @@
       // prompt any already-started client to advertise readiness again
       if(announce)for(const id of this.clients)this.send('ack',this.ackFor(id),id);
     }
-    setReady(){this.core.setReady('p1');}
+    /** guns: the four the host player chose, by number; see arsenal.js. */
+    setReady(guns){if(guns)this.core.setGuns('p1',guns);this.core.setReady('p1');}
     queuedBy(id){return this.shotQueue.reduce((n,s)=>n+(s.id===id),0);}
     /** view: the tick the host player's screen was showing, if it runs behind. */
     fire({seq,aim,weapon,view}){
@@ -94,6 +95,7 @@
       if(!peer)return;
       if(m.type==='hello'||m.type==='ready'){
         peer.connected=true;peer.lastReceived=now;
+        if(m.guns)core.setGuns(from,m.guns);
         const ack=this.ackFor(from);
         if(m.type==='ready'&&m.matchId===this.matchId&&m.revision===1){
           core.setReady(from);ack.readyRevision=m.revision;
@@ -174,7 +176,7 @@
     }
     /** Tell the shot rules about a new gun, a refill or a new life. */
     matchGun(id){
-      const peer=this.shots.peers.get('local-'+id),p=this.core.players[id],weapon=this.weapons[p.weapon].id;
+      const peer=this.shots.peers.get('local-'+id),p=this.core.players[id],weapon=Duo.gunOf(p).id;
       if(peer.weaponId!==weapon||(!p.reloadUntil&&p.mag>peer.mag))this.shots.hostEquip('local-'+id,weapon,p.mag);
     }
     resolveShots(){
@@ -189,11 +191,11 @@
         // Frames and packets bunch shots up by a tick or two. Hold one that is early
         // rather than lose it; the gun still can't fire faster than its rate.
         if(shots.peers.get('local-'+id).nextFireTick>core.tick&&waited<9&&p?.alive&&req.lifeId===p.lifeId&&
-          !p.reloadUntil&&req.weapon===this.weapons[p.weapon].id){this.shotQueue.push(req);continue;}
+          !p.reloadUntil&&req.weapon===Duo.gunOf(p).id){this.shotQueue.push(req);continue;}
         if(id==='p1')this.localShotSeq=req.seq;
         if(!p?.alive||core.state!=='playing')continue;
         // Never carry a queued shot over a respawn or an excessive authority delay.
-        if(req.lifeId!==p.lifeId||waited>9||p.reloadUntil||core.tick<p.switchUntil||req.weapon!==this.weapons[p.weapon].id)continue;
+        if(req.lifeId!==p.lifeId||waited>9||p.reloadUntil||core.tick<p.switchUntil||req.weapon!==Duo.gunOf(p).id)continue;
         // Aim as fired, including recoil and scope sway. Older senders fall back to look angles.
         const aim=req.aim||{x:-Math.sin(p.yaw)*Math.cos(p.pitch),
           y:Math.sin(p.pitch),z:-Math.cos(p.yaw)*Math.cos(p.pitch)};

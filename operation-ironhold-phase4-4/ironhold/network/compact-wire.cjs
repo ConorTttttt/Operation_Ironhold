@@ -11,7 +11,7 @@
  * number of players, their teams, who is away, and who fired each shot.
  */
 const {isDeepStrictEqual}=require('node:util');
-const FORMAT=3,GROUP_FORMAT=4,IDS=['p1','p2','p3','p4'],STATES=['lobby','countdown','playing','finished'],WEAPONS=['rifle','shotgun','pistol','sniper'];
+const FORMAT=3,GROUP_FORMAT=4,IDS=['p1','p2','p3','p4'],STATES=['lobby','countdown','playing','finished'],{IDS:WEAPONS}=require('../multiplayer/arsenal.js');
 class Writer{
  constructor(){this.b=[];}
  byte(v){this.b.push(v&255);}
@@ -41,7 +41,7 @@ const readPoint=r=>({x:r.milli(),y:r.milli(),z:r.milli()});
 function putPlayer(w,p){
  // The joining player's own motion is sent at full precision; see net-snapshot.js.
  const exact=MOTION.some(k=>Math.round(p[k]*1000)/1000!==p[k]);
- w.flags(p.grounded,p.crouch,p.sprint,p.prevJump,p.alive,exact,p.mantleFrom,p.mantleTo,p.mantleT||p.mantleDur,p.shield);
+ w.flags(p.grounded,p.crouch,p.sprint,p.prevJump,p.alive,exact,p.mantleFrom,p.mantleTo,p.mantleT||p.mantleDur,p.shield,p.guns);
  for(const k of MOTION)exact?w.double(p[k]):w.milli(p[k]);
  for(const k of ['yaw','pitch','height','hp','armor'])w.milli(p[k]);
  for(const k of COUNTS)w.uint(p[k]);
@@ -50,9 +50,10 @@ function putPlayer(w,p){
  if(p.mantleT||p.mantleDur){w.milli(p.mantleT);w.milli(p.mantleDur);}
  if(p.mantleFrom)point(w,p.mantleFrom);if(p.mantleTo)point(w,p.mantleTo);
  if(p.shield){w.uint(p.shield.until);w.milli(p.shield.yaw);}
+ if(p.guns)for(const n of p.guns)w.uint(n); // always four, and only when changed from the standard ones
 }
 function getPlayer(r){
- const [grounded,crouch,sprint,prevJump,alive,exact,from,to,climb,shield]=r.flags(10),p={grounded,crouch,sprint,prevJump,alive};
+ const [grounded,crouch,sprint,prevJump,alive,exact,from,to,climb,shield,guns]=r.flags(11),p={grounded,crouch,sprint,prevJump,alive};
  for(const k of MOTION)p[k]=exact?r.double():r.milli();
  for(const k of ['yaw','pitch','height','hp','armor'])p[k]=r.milli();
  for(const k of COUNTS)p[k]=r.uint();
@@ -62,6 +63,7 @@ function getPlayer(r){
  p.mantleT=climb?r.milli():0;p.mantleDur=climb?r.milli():0;
  p.mantleFrom=from?readPoint(r):null;p.mantleTo=to?readPoint(r):null;
  if(shield)p.shield={until:r.uint(),yaw:r.milli()};
+ if(guns)p.guns=Array.from({length:4},()=>r.uint());
  return p;
 }
 const isGroup=s=>Object.keys(s.players).length>2;
