@@ -15,7 +15,7 @@
     varying vec2 vTint;                         // this box: lightness, hue
   `;
   HIGH.add('containers', {
-    pictures:{containers:{repeat:[1,1], srgb:false, flat:'#000080'}, containers_n:{repeat:[1,1], srgb:false, flat:'#8080ff', aniso:4}},
+    pictures:{containers:{repeat:[1,1], srgb:false, aniso:4, flat:'#000080'}, containers_n:{repeat:[1,1], srgb:false, flat:'#8080ff', aniso:2}},
     look:(m, t) => ({
       normalMap:t.containers_n, normalScale:1, key:m.name,
       vertexHead:VARY+`
@@ -44,8 +44,9 @@
         .replace('#include <map_fragment>', `
           vec3 sheet = mapTexelToLinear(texture2D(map, vUv)).rgb;
           vec3 wear = texture2D(tWear, vWearUv.xy).rgb;
-          vec3 fine = texture2D(tWear, vWearUv.xy*vec2(5.0, 4.0)+.37).rgb;
           float close = 1.0-smoothstep(5.0, 14.0, length(vViewPosition));
+          vec3 fine = vec3(.18);
+          if (close > 0.0) fine = mix(fine, texture2D(tWear, vWearUv.xy*vec2(5.0, 4.0)+.37).rgb, close);
           float panel = 1.0-step(.5037, vUv.x)*step(.621, vUv.y);       // the big painted areas
           float frame = step(.694, vUv.x)*step(vUv.x, .787)*step(.621, vUv.y)*step(vUv.y, .81);
           float painted = max(panel, frame), roof = vWearUv.z, high = vBox.y+1.425;
@@ -69,7 +70,7 @@
           float chalk = max(tone, 0.0)*(1.0-roof);
           wearDirt = clamp(max(-tone, 0.0)*(1.15+.7*vAge.y)*(1.0-.5*roof)+valley*(.18+.25*vAge.y), 0.0, 1.0);
           float give = mix(.56, .39, vAge.x)-.10*exp(-post*7.0)*painted-.05*roof;
-          float field = wear.r+(fine.r-.18)*.16*close;
+          float field = wear.r+(fine.r-.18)*.16;
           float halo = smoothstep(give-.24, give+.02, field)*painted;
           wearRust = smoothstep(give, give+.05, field)*mix(.35, 1.0, painted);
           float wash = smoothstep(.02, .75, wear.g)*(.55+.45*vAge.x)*(1.0-roof)*mix(.6, 1.0, painted)*(1.0-.45*letters);

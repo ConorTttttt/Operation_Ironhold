@@ -32,7 +32,7 @@ HIGH.add('concrete', (() => {
   };
   return {
     pictures:{
-      concrete:{repeat:[1,1], flat:'#726e67'}, concrete_n:{...raw, aniso:2, flat:'#8080ff'},
+      concrete:{repeat:[1,1], aniso:8, flat:'#726e67'}, concrete_n:{...raw, aniso:2, flat:'#8080ff'},
       concrete_top:{repeat:[1,1], aniso:8, flat:'#726e67'}, concrete_top_n:{...raw, aniso:2, flat:'#8080ff'},
       concrete_marks:{...raw, aniso:2, flat:'#800080'}
     },
@@ -78,7 +78,6 @@ HIGH.add('concrete', (() => {
             vec2 cBuv = cUv/4.8;
             if (cPost > .5)                                          // columns were boarded upright, each a little differently
               cBuv = vec2(vHiPos.y+(vHiPos.z-vCPos.z)*1.37, dot(vCPos, cT)+cN.x*.3+cN.z*.45)/4.8;
-            vec3 cBoard = mapTexelToLinear(texture2D(map, cBuv)).rgb, cFlat = mapTexelToLinear(texture2D(cTop, cUv/2.4)).rgb;
             vec3 cMk = texture2D(cMarks, cUv/6.0+vec2(.13,.37)).rgb;
             float cBig = hiNoise(cUv*.21+cN.xz*7.0+3.1), cMid = hiNoise(cUv*1.3+cN.xz*5.0), cFine = hiNoise(cUv*17.0);
             float cPool = cMk.b*.7+cBig*.3, cWet = 0.0;
@@ -88,7 +87,9 @@ HIGH.add('concrete', (() => {
             float cChip = (1.0-smoothstep(.002, .012+cDist*.0012, cBite))*(1.0-smoothstep(14.0, 30.0, cDist));
             float cRub = (1.0-smoothstep(.0, .09, cEdge))*(1.0-smoothstep(20.0, 40.0, cDist));
             float cFlatten = max(cUp, cChip);
-            vec3 cCol = mix(cBoard, cFlat, cFlatten);
+            vec3 cCol = vec3(0.0);                                 // most dots need only one of the two pictures
+            if (cFlatten < 1.0) cCol = mapTexelToLinear(texture2D(map, cBuv)).rgb*(1.0-cFlatten);
+            if (cFlatten > 0.0) cCol += mapTexelToLinear(texture2D(cTop, cUv/2.4)).rgb*cFlatten;
             cCol *= .90+.20*cBig;
 
             if (cSide > .5){
@@ -138,7 +139,9 @@ HIGH.add('concrete', (() => {
           .replace('#include <normal_fragment_maps>', `{
             vec3 n = cN;
             #ifdef USE_NORMALMAP
-              vec2 b = texture2D(normalMap, cBuv).xy*2.0-1.0, f = texture2D(cTopN, cUv/2.4).xy*2.0-1.0;
+              vec2 b = vec2(0.0), f = vec2(0.0);
+              if (cFlatten < 1.0) b = texture2D(normalMap, cBuv).xy*2.0-1.0;
+              if (cFlatten > 0.0) f = texture2D(cTopN, cUv/2.4).xy*2.0-1.0;
               if (cPost > .5) b = b.yx;
               b = mix(b, f, cFlatten)*normalScale;
               n = normalize(cN+cT*b.x+cB*b.y);
