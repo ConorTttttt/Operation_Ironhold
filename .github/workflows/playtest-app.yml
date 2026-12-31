@@ -2,7 +2,7 @@ name: Playtest app
 on:
   workflow_dispatch:
   push:
-    branches: [feat/windows-playtest-app]
+    branches: [feat/windows-playtest-app, playtest/upgrades]
     paths: [launcher/**, operation-ironhold-phase4-4/**, turbo-kart-main/**, .github/workflows/playtest-app.yml]
 permissions:
   contents: read
