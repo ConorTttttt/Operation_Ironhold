@@ -5,14 +5,14 @@
    doesn't belong to one bay: wheel lanes, water, oil, rust and cut-out repairs. */
 HIGH.add('ground', {
   pictures:{
-    ground:      {repeat:[9,9], flat:'#646259'},
+    ground:      {repeat:[9,9], aniso:8, flat:'#646259'},
     ground_n:    {repeat:[9,9], srgb:false, aniso:2, flat:'#8080ff'},
     ground_grit: {srgb:false, aniso:2, flat:'#808080'},
     ground_yard: {srgb:false, aniso:2, flat:'#d9001a'},
     ground_marks:{srgb:false, aniso:2, flat:'#00ff00'}
   },
   look:(m, t) => ({
-    map:t.ground, normalMap:t.ground_n, replacesPatch:true,
+    map:t.ground, normalMap:t.ground_n, replacesPatch:true, last:true,
     patch(sh){
       Object.assign(sh.uniforms, {tMarks:m.userData.marks, tGrit:{value:t.ground_grit},
         tYard:{value:t.ground_yard}, tSpots:{value:t.ground_marks}});
@@ -37,7 +37,10 @@ HIGH.add('ground', {
         if (gSeam) gTexel = texture2DGradEXT(map, gBay, gDx, gDy);
         vec3 gCol = mapTexelToLinear(gTexel).rgb;
         vec2 gP = vec2(vHiPos.x, -vHiPos.z);
-        gGrit = texture2D(tGrit, mat2(0.8, 0.6, -0.6, 0.8)*gP/1.7);
+        /* grit averages out with distance, so far dots skip it */
+        float gFine = 1.0 - smoothstep(14.0, 24.0, length(vViewPosition));
+        gGrit = vec4(0.502, 0.502, 0.5, 1.0);
+        if (gFine > 0.0) gGrit = mix(gGrit, texture2D(tGrit, mat2(0.8, 0.6, -0.6, 0.8)*gP/1.7), gFine);
         vec4 gYard = texture2D(tYard, vUv/9.0), gSpot = texture2D(tSpots, vUv/9.0), marks = texture2D(tMarks, vUv/9.0);
         float gN = hiNoise(gP*2.3), gN2 = hiNoise(gP*9.0+5.0), gGrain = gGrit.b - 0.5;
 
@@ -89,10 +92,10 @@ HIGH.add('ground', {
           normal = normalize((viewMatrix*vec4(gS.x, 1.0, -gS.y, 0.0)).xyz); }`);
       /* a sun behind thin cloud lies on the water as a haze, not a lamp */
       put('lights_fragment_end', `#include <lights_fragment_end>
-        { float gHaze = hiNoise(gP*vec2(1.3,3.1)+9.0);
+        if (gDamp > 0.0) { float gHaze = hiNoise(gP*vec2(1.3,3.1)+9.0);
           reflectedLight.directSpecular /= 1.0 + reflectedLight.directSpecular*mix(1.6, 5.0-2.5*gHaze, max(gWater, gDamp)); }`);
       put('emissivemap_fragment', `#include <emissivemap_fragment>
-        { /* water shows the clouds, more so the flatter you look at it */
+        if (gDamp > 0.0) { /* water shows the clouds, more so the flatter you look at it */
           vec3 gR = normalize(vHiPos - cameraPosition); float gUp = max(-gR.y, 0.0);
           float gSky = hiNoise(gR.xz/(gUp+0.10)*1.6 + 3.0);
           totalEmissiveRadiance += mix(vec3(0.26,0.29,0.33), vec3(0.52,0.52,0.51), gSky)

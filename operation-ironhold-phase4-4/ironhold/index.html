@@ -2633,6 +2633,7 @@ function box(w,h,d,x,y,z,mat,opt){
   const floor = new THREE.Mesh(g, MAT.floor);
   floor.receiveShadow = true;
   scene.add(floor);
+  MAT.floor.userData.mesh = floor;
   worldSolid.push(floor); groundMesh.push(floor);
 }
 
@@ -10132,6 +10133,8 @@ const HIGH = (() => {
       look.patch(sh, h.tex);
     };
     m.customProgramCacheKey = () => 'high-'+name+(look.key||'');
+    /* drawn after everything that hides it, so hidden parts cost nothing */
+    if (look.last) m.userData.mesh.renderOrder = 5;
     swapped(m, was.off, tex);
   };
   const undress = m => {
@@ -10139,6 +10142,7 @@ const HIGH = (() => {
     m.map = was.map; if (was.normal) bumps(m, was.normal);
     m.normalScale.copy(was.scale); m.roughness = was.roughness;
     m.onBeforeCompile = was.patch; m.customProgramCacheKey = was.key;
+    if (m.userData.mesh) m.userData.mesh.renderOrder = 0;
     swapped(m, was.on, was.off);
   };
   const materials = {
