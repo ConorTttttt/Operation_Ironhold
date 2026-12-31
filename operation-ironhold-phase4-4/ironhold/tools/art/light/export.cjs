@@ -23,11 +23,13 @@ const dump=()=>{
    for(let i=0;i<n;i++){v.fromBufferAttribute(P,I?I.getX(i):i).applyMatrix4(im);out.push(v.x,v.y,v.z)} for(let i=0;i<n;i+=3)cols.push(...c);}
  });
  const b64=a=>{const u=new Uint8Array(new Float32Array(a).buffer);let s='';for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode(...u.subarray(i,i+32768));return btoa(s)};
- return {out:b64(out),cols:b64(cols),names:[...new Set(names)]};
+ const spots=[...colliders.filter(c=>c.minY<=.22).map(c=>[(c.minX+c.maxX)/2,(c.minZ+c.maxZ)/2]),...extraShadows.map(e=>[e.x,e.z])].map(a=>a.map(v=>Math.round(v*50)).join());
+ return {spots,out:b64(out),cols:b64(cols),names:[...new Set(names)]};
 };
-(async()=>{const sets=[];for(const r of ['a','b','c']){const {p,close}=await open({w:320,h:180,room:r,seed:r.charCodeAt(0)*977,start:false});const d=await p.evaluate(dump);await close();
-  const f=s=>new Float32Array(Uint8Array.from(Buffer.from(s,'base64')).buffer);sets.push([f(d.out),f(d.cols)]);if(r==='a')console.log(d.names.join('\n'));console.log(r,sets.at(-1)[0].length/9,'triangles');}
+(async()=>{const sets=await Promise.all(['a','b','c'].map(async r=>{const {p,close}=await open({w:320,h:180,room:r,seed:r.charCodeAt(0)*977,start:false});const d=await p.evaluate(dump);await close();
+  const f=s=>new Float32Array(Uint8Array.from(Buffer.from(s,'base64')).buffer);if(r==='a')console.log(d.names.join('\n'));return [f(d.out),f(d.cols),new Set(d.spots)]}));
  const key=(P,i)=>{let s='';for(let k=0;k<9;k++)s+=Math.round(P[i*9+k]*500)+',';return s};
  const has=sets.slice(1).map(([P])=>{const s=new Set();for(let i=0;i<P.length/9;i++)s.add(key(P,i));return s});
  const [P,C]=sets[0],rows=[];for(let i=0;i<P.length/9;i++){const k=key(P,i);if(has.every(h=>h.has(k)))rows.push(...P.subarray(i*9,i*9+9),...C.subarray(i*3,i*3+3))}
+ const still=[...sets[0][2]].filter(k=>sets.every(s=>s[2].has(k)));fs.writeFileSync('still.json',JSON.stringify(still));console.log(still.length,'of',sets[0][2].size,'footprints stay');
  fs.writeFileSync('scene.bin',Buffer.from(new Float32Array(rows).buffer));console.log('kept',rows.length/12);})();

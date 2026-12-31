@@ -1,18 +1,21 @@
-# Baked light (trial: the warehouse corner)
+# Baked light
 
-`?light=baked` in the address turns it on. Without it nothing changes. The game side is `assets/light/baked-light.js`.
+Light that has bounced around the yard, worked out once and used on High and Ultra (surface detail FINE). Low and Medium keep the flat
+fill light. The game side is `assets/light/baked-light.js`; the result is `assets/light/yard.bin` (10 MB on the graphics card).
 
-To work the light out again after fixed parts of the map, the sun or the surface colours change (needs gcc, numpy, pillow,
-Playwright, and three.js r128 at /tmp/three.min.js; about a minute and a half on 4 cores):
+Work it out again after the sun, surface colours or anything that stands in the same place in every room changes. It needs gcc, numpy,
+pillow, Playwright, and three.js r128 at /tmp/three.min.js, and takes about two and a half minutes on 4 cores:
 
-    node export.cjs                                        # scene.bin: every shape that is the same in three differently dealt rooms
+    node export.cjs                          # scene.bin and still.json: what is the same in three differently dealt rooms
     gcc -O3 -march=native -ffast-math -fopenmp bake.c -lm -o bake
-    ./bake scene.bin corner -33 0 -18 57 21 75 0.5 16 200 220
-    python3 pack.py corner 57 21 75 0.5 16 0.57 ../../../assets/light/corner.bin
+    ./bake scene.bin yard -33 0 -33 177 27 177 0.375 12 144 160
+    python3 pack.py yard -33 0 -33 177 27 177 0.375 12 0.63 still.json ../../../assets/light/yard.bin
 
-For a different area change the start corner and counts here and in `FROM`, `CELLS` and `GROUND` of `baked-light.js`.
+For another grid, change the numbers here and `FROM`, `CELLS`, `STEP` and `GROUND` in `baked-light.js` together.
 
 - Crates, barrels, tyres and litter differ from room to room, so they cast no baked shadow. They are lit by it, as soldiers are.
-- 0.57 is how bright the darkest places stay against open shade. True light in there is about 30 times weaker than outside.
-- Sun that has bounced counts 1.8 times (`BOUNCE`), so that its warmth shows.
-- `see.cjs LEVEL` measures how much soldiers stand out, `perf.cjs LEVEL` the drawing time, `shot.cjs` takes pictures.
+- 0.63 is how bright the darkest places stay against open shade. True light under the warehouse is about 30 times weaker than outside.
+- Sun that has bounced counts 2.8 times (`BOUNCE` in bake.c), so that its warmth shows.
+
+To compare with another copy of the game, put its path in BEFORE: `see.cjs LEVEL` measures how much soldiers stand out, `perf.cjs LEVEL`
+the drawing time, `same.cjs LEVEL` whether the picture is the same, `switch.cjs` changes level mid-game. `shot.cjs` takes pictures.

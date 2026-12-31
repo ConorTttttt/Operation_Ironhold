@@ -26,7 +26,7 @@ function fixture(saved = {}) {
   const context = {document:doc, canvas, addEventListener:page.addEventListener.bind(page),
     dustField:{points:{visible:false}}, sunShafts:[{visible:false}], relief:[[floor,{id:'floor'}],[crate,{id:'crate'}]], grained:[floor,crate],
     sun:{shadow:{mapSize:{x:2048,y:2048,set(x,y){this.x=x;this.y=y;}},map:null}}, renderer:{shadowMap:{needsUpdate:false}},
-    finePictures:[()=>done.push('fine')], PACKED:{resize:()=>done.push('pictures')}, allocTargets:()=>done.push('targets'),
+    isGL2:true, IronholdLight:{on:false, use(on){this.on=on;}}, finePictures:[()=>done.push('fine')], PACKED:{resize:()=>done.push('pictures')}, allocTargets:()=>done.push('targets'),
     setTimeout:fn=>{timers.push(fn);return timers.length;}, clearTimeout:id=>{timers[id-1]=()=>{};},
     localStorage:{getItem:k=>storage.has(k)?storage.get(k):null,setItem:(k,v)=>storage.set(k,String(v)),removeItem:k=>storage.delete(k)}};
   runInNewContext(table+`
@@ -96,4 +96,8 @@ test('every picture and model the yard asks for is in the repository',()=>{
   const fine=[...html.match(/const FINE_PICTURES = new Set\((\[.*?\])\)/s)[1].matchAll(/'(\w+)'/g)].map(m=>m[1]);
   for(const n of fine) for(const end of ['jpg','bcn']) assert.ok(at(`textures/${n}_fine.${end}`)>1000,n);
   assert.ok(at('props/containers.glb')>1000);
+});
+test('only High and Ultra use the baked light',()=>{
+  const f=fixture();
+  for(const name of [...LEVELS, 'low']){ f.pick(name); assert.equal(f.context.IronholdLight.on, name==='high' || name==='ultra', name); }
 });

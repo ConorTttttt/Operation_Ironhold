@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Turns what bake.c worked out into assets/light/corner.bin for the game.
-   pack.py OUT X Y Z STEP PPM FLOOR FILE
+"""Turns what bake.c worked out into assets/light/yard.bin for the game.
+   pack.py OUT X0 Y0 Z0 X Y Z STEP PPM FLOOR STILL.json FILE
 FLOOR is how bright the darkest places stay against open shade (0..1): real light under the
 warehouse is 30 times weaker than outside, far too dark to fight in, so it is squeezed."""
-import sys, numpy as np
+import sys, json, struct, numpy as np
 from PIL import Image, ImageFilter
-out, X, Y, Z, step, ppm, low, file = sys.argv[1:]
+out, x0, y0, z0, X, Y, Z, step, ppm, low, still, file = sys.argv[1:]
 X, Y, Z, step, ppm, low = int(X), int(Y), int(Z), float(step), float(ppm), float(low)
 OPEN = 0.62                                        # brightness of open shade in the game today
 TOP = 1.6                                          # brightest value kept; the same number is in baked-light.js
@@ -37,7 +37,7 @@ c = lum(c)[..., None]*tint
 part = lean / np.maximum(c, 1e-4)[..., None, :]                # lean of each colour, against its own brightness
 grey = lum(lean) / np.maximum(lum(c), 1e-4)[..., None]
 long = np.linalg.norm(grey, axis=-1)               # a side turned from the only opening would go black; keep it readable
-LEAN = .35+.3*np.clip(lum(c)/OPEN*1.5, 0, 1)
+LEAN = .35+.5*np.clip(lum(c)/OPEN*1.5, 0, 1)
 soft = LEAN*np.tanh(long/LEAN) / np.maximum(long, 1e-5)
 part *= soft[..., None, None]; grey *= soft[..., None]
 b = lambda x: (np.clip(x/4+.5, 0, 1)*255+.5).astype('u1')      # -2..2
@@ -60,6 +60,8 @@ for _ in range(80):
     if ok.all(): break
     s, m = smooth(g, ok, 1); new = m & ~ok; g[new] = s[new]; ok = ok | new
 G = np.concatenate([root(squeeze(g)), np.full((H, W, 1), 255, 'u1')], -1)
-with open(file, 'wb') as f: f.write(A.tobytes()); f.write(B.tobytes()); f.write(G.tobytes())
+head = json.dumps({'from':[float(x0), float(y0), float(z0)], 'cells':[X, Y, Z], 'step':step, 'still':json.load(open(still))}).encode()
+head += b' '*(-len(head) % 4)
+with open(file, 'wb') as f: f.write(struct.pack('<I', len(head))+head); f.write(A.tobytes()); f.write(B.tobytes()); f.write(G.tobytes())
 Image.fromarray(G[..., :3]).save(out+'.png')
 print('volume', A.nbytes+B.nbytes, 'ground', G.nbytes, W, H)

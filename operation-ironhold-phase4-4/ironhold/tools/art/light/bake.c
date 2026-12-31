@@ -8,7 +8,7 @@
 #include <string.h>
 #include <math.h>
 #include <omp.h>
-#define BOUNCE 1.8f  /* sun that has bounced counts for more than it should, so that the warmth shows */
+#define BOUNCE 2.8f  /* sun that has bounced counts for more than it should, so that the warmth shows */
 typedef struct{float x,y,z;}V; typedef struct{V a,e1,e2,n,c;}T; typedef struct{float lo[3],hi[3];int l,n;}N;
 static V v(float x,float y,float z){V r={x,y,z};return r;} static V add(V a,V b){return v(a.x+b.x,a.y+b.y,a.z+b.z);} static V sub(V a,V b){return v(a.x-b.x,a.y-b.y,a.z-b.z);}
 static V mul(V a,float s){return v(a.x*s,a.y*s,a.z*s);} static V mm(V a,V b){return v(a.x*b.x,a.y*b.y,a.z*b.z);} static float dot(V a,V b){return a.x*b.x+a.y*b.y+a.z*b.z;}

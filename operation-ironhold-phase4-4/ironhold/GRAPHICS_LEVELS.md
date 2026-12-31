@@ -9,6 +9,7 @@ Each player chooses their own on the start or pause screen. It is saved on that 
 | Sun shadow map | 1024 | 2048 | 4096 | 4096 |
 | Corner shading | off | off | half resolution | full resolution |
 | Surface detail | half-size pictures | full size | better ground, brick, concrete, containers, fence, far buildings, crates and guns; full size, `_fine` pictures and fine grain on the rest | as High |
+| Bounced light | flat | flat | baked | baked |
 | Bumps, dust, sun shafts | off | on | on | on |
 
 The same at every level: colliders, bullets, view distance, fog, smoke, colours and screen darkening.
@@ -22,6 +23,9 @@ are wanted, swaps them live, and keeps the normal look for any that can't be loa
 code (no outside material); run `tools/art/pack-textures.py` afterwards. `?hi=ground,brick` shows only some of them, for comparing.
 A gun's wear lies under its skin. A new gun needs a wear picture in `guns/` named after its model, made by `tools/art/high/guns.py`;
 only those of the four guns in use are loaded. Keep each surface's average brightness close to Medium's, so soldiers are as easy to see at every level.
+
+**Baked light.** Fine surface detail also lights the yard with bounced light worked out beforehand, instead of a flat fill. See
+`tools/art/light/README.md`; it must be made again when fixed parts of the map move.
 
 **Finer pictures.** Put `<name>_fine.jpg` in `assets/textures/`, run `tools/art/pack-textures.py` and add `'<name>'` to
 `FINE_PICTURES`. They are fetched only while surface detail is on Fine, replace the normal ones live, and fall back to them if missing.

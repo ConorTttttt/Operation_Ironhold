@@ -1422,7 +1422,6 @@ const MAXANISO = renderer.capabilities.getMaxAnisotropy();
    shaders are built along with everything else, but never more than ten seconds.
    If one can't be loaded the game carries on with what it would have replaced. */
 const modelLoads = [];
-if (IronholdLight.on) modelLoads.push(IronholdLight.loaded.catch(e => console.warn('Baked light not used', e)));
 /* Pictures come twice: as they were made, and packed the way graphics cards read them,
    in a quarter of the memory (tools/art/pack-textures.py). Cards or browsers that can't
    read the packed ones get the others, and so does anything whose packed file is missing.
@@ -2533,7 +2532,6 @@ linearizeMats(MAT);
 /* Shadows normally come from the far side of a box, which let a bright line of sun
    through along the bottom of every container's shaded side. */
 MAT.container.shadowSide = THREE.FrontSide;
-if (IronholdLight.on) MAT.wall.shadowSide = MAT.concrete.shadowSide = THREE.FrontSide;
 /* Only the wire's outline comes from the picture. Its colour can't: a canvas forgets
    the colour of see-through dots, which turned the far fence purple. */
 MAT.fence.onBeforeCompile = sh => {
@@ -3322,7 +3320,6 @@ const CONTAINER_COLORS = [0xa85748, 0x707f56, 0x53718c];     // red, green, blue
 
 /* Props from here to the contact shadows collide and stop bullets, so both
    multiplayer players must place them identically. Use rng(), never Math.random(). */
-const stillColliders = colliders.length;      // everything up to here is the same in every room
 if (window.IronholdMapSeed) rng = window.IronholdMapSeed.mapRandom(location.search);
 
 /* ---- crates (instanced, some stacked) ---- */
@@ -3877,7 +3874,8 @@ rng = Math.random;                 // effects and AI go back to plain random
    does not). Everything merges into one buffer, so this is a single draw call.
    ------------------------------------------------------------------------- */
 const contactShadows = (()=>{
-  const pos = [], alp = [], idx = [];
+  const pos = [], alp = [], idx = [], mid = [];
+  let shape = null, look = null;
   let base = 0;
   const FEATHER = 0.62;
 
@@ -3893,7 +3891,7 @@ const contactShadows = (()=>{
       const a = base + i*4 + j;
       idx.push(a, a+4, a+1,  a+1, a+4, a+5);
     }
-    base += 16;
+    base += 16; mid.push([cx, cz]);
   }
 
   return {
@@ -3902,12 +3900,12 @@ const contactShadows = (()=>{
       if (!idx.length) return;
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos,3));
-      g.setAttribute('aAlpha',   new THREE.Float32BufferAttribute(alp,1));
+      g.setAttribute('aAlpha',   new THREE.Float32BufferAttribute(alp.slice(),1));
       g.setIndex(idx);
       const mat = new THREE.ShaderMaterial({
         transparent:true, depthWrite:false, side:THREE.DoubleSide,
         polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2,
-        uniforms:{ fogColor:{value:new THREE.Color(FOG_COLOR)}, fogDensity:{value:scene.fog.density} },
+        uniforms:{ fogColor:{value:new THREE.Color(FOG_COLOR)}, fogDensity:{value:scene.fog.density}, deep:{value:1} },
         vertexShader:`
           attribute float aAlpha; varying float vA; varying float vD;
           void main(){
@@ -3917,16 +3915,23 @@ const contactShadows = (()=>{
             gl_Position = projectionMatrix * mv;
           }`,
         fragmentShader:`
-          varying float vA; varying float vD; uniform float fogDensity;
+          varying float vA; varying float vD; uniform float fogDensity, deep;
           void main(){
             float f = 1.0 - exp(-fogDensity*fogDensity*vD*vD);
-            gl_FragColor = vec4(vec3(0.030, 0.034, 0.042)*${IronholdLight.on?'0.3':'1.0'}, vA * (1.0-f));
+            gl_FragColor = vec4(vec3(0.030, 0.034, 0.042)*deep, vA * (1.0-f));
           }`
       });
       const m = new THREE.Mesh(g, mat);
       m.frustumCulled = false;
       m.renderOrder = 1;
       scene.add(m);
+      shape = g; look = mat;
+    },
+    /** The baked light has its own shadow under everything that stands in the same place in every room. */
+    baked(on, still){
+      const a = shape.attributes.aAlpha, has = new Set(still.map(String));
+      mid.forEach((at, i) => { const k = on && has.has(at.map(v => Math.round(v*50)).join()) ? 0 : 1; for (let j=i*16;j<i*16+16;j++) a.array[j] = alp[j]*k; });
+      a.needsUpdate = true; look.uniforms.deep.value = on ? 0.3 : 1;      // darker than the darkest floor, or it would glow there
     }
   };
 })();
@@ -4090,15 +4095,13 @@ const farMats = [];
 
 /* every footprint that actually meets the concrete gets a skirt; stacked boxes
    sit on their neighbour and are skipped */
-for (const [i, c] of colliders.entries()){
+for (const c of colliders){
   if (c.minY > 0.22) continue;
   const hw = (c.maxX-c.minX)/2, hd = (c.maxZ-c.minZ)/2;
   if (hw < 0.12 || hd < 0.12) continue;
   const cx = (c.minX+c.maxX)/2, cz = (c.minZ+c.maxZ)/2;
-  const k = i < stillColliders ? 1-IronholdLight.near(cx, cz) : 1;      // the baked light has its own shadow here
-  if (!k) continue;
-  contactShadows.add(cx, cz, hw*0.98, hd*0.98, 0.62*k);
-  contactShadows.add(cx, cz, hw+0.55, hd+0.55, 0.17*k);   // wider grime halo
+  contactShadows.add(cx, cz, hw*0.98, hd*0.98, 0.62);
+  contactShadows.add(cx, cz, hw+0.55, hd+0.55, 0.17);   // wider grime halo
 }
 for (const e of extraShadows) contactShadows.add(e.x, e.z, e.hw, e.hd, e.s);
 contactShadows.build();
@@ -4259,7 +4262,7 @@ function applyGraphics(){
     if (sun.shadow.map){sun.shadow.map.dispose(); sun.shadow.map=null;}
     renderer.shadowMap.needsUpdate=true;
   }
-  chooseSurfaces();
+  chooseSurfaces(); IronholdLight.use(isGL2 && graphics.pictures===2);
 }
 const GRAPHICS_SHOW={
   pictures:['HALF','FULL','FINE'], shadows:['SOFT','MEDIUM','CRISP'], shading:['OFF','ON','FINE'],
@@ -10143,6 +10146,7 @@ function keepStillShadows(still){
 {
   scene.updateMatrixWorld(true);
   const casters = new Map(), solids = new Map(), standIns = new Map(), standInCaster = {};
+  let walls = null;
   const put = (map, key, o) => { if (!map.has(key)) map.set(key, []); map.get(key).push(o); };
   const shown = o => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
   scene.traverse(o => {
@@ -10150,7 +10154,7 @@ function keepStillShadows(still){
     const m = o.material;
     if (o.matrixWorld.determinant() <= 0) return;      // mirrored: winding would flip
     const standIn = o.userData.standIn;
-    if (o.castShadow && !m.alphaTest) put(casters, standIn || (m.shadowSide===null ? m.side : 's'+m.shadowSide), o);
+    if (o.castShadow && !m.alphaTest) put(casters, standIn || (m===MAT.wall || m===MAT.concrete ? 'walls' : m.shadowSide===null ? m.side : 's'+m.shadowSide), o);
     if (standIn){ put(standIns, standIn, o); return; }
     if (m.isMeshStandardMaterial && !m.transparent && !m.alphaTest && !o.isInstancedMesh &&
         o.renderOrder===0 && !o.children.length)
@@ -10179,9 +10183,17 @@ function keepStillShadows(still){
     }
     const caster = castOnly(mergeGeoms(geos), list[0].material);
     if (standIns.has(key)) standInCaster[key] = caster;
+    if (key==='walls') walls = caster;
   }
   fitShadowMap(still);
   const redrawStillShadows = keepStillShadows(still);
+  IronholdLight.attach(scene, on => {
+    contactShadows.baked(on, IronholdLight.still);
+    /* those footprints hid a thin line of sun along the foot of shaded walls (see MAT.container.shadowSide) */
+    walls.material.shadowSide = on ? THREE.FrontSide : null;
+    redrawStillShadows();
+  });
+  modelLoads.push(IronholdLight.use(isGL2 && graphics.pictures===2));
   for (const list of solids.values()){
     if (list.length < 2) continue;
     const merged = new THREE.Mesh(
