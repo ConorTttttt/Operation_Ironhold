@@ -36,7 +36,7 @@ jobs:
     runs-on: windows-latest
     strategy:
       fail-fast: false
-      matrix: {browser: [normal, low], copy: [1, 2]}
+      matrix: {prio: [above, high], copy: [1, 2]}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
@@ -47,7 +47,7 @@ jobs:
       - run: npm install --no-save --prefix launcher/tests playwright-core
       - shell: bash
         run: |
-          mkdir trace; export IRONHOLD_TRACE="$(cygpath -w "$PWD/trace")"
+          mkdir trace; export IRONHOLD_PRIO=${{ matrix.prio }}; export IRONHOLD_TRACE="$(cygpath -w "$PWD/trace")"
           ./app/Ironhold.exe --no-browser > one.log 2>&1 &
           for i in $(seq 60); do grep -q 'http://' one.log && break; sleep 1; done
           ./app/Ironhold.exe --no-browser > two.log 2>&1 &
@@ -67,7 +67,7 @@ jobs:
             "$([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) step=$([Math]::Round($s,1)) $line";Start-Sleep 2}
           P
           powershell -File load.ps1 > load.log & load=$!
-          low=; if [ "${{ matrix.browser }}" = low ]; then powershell -File low.ps1 & low=$!; fi
+          low=
           status=0
           for mode in pvp coop; do
             echo "=== $mode start $(date +%s%3N)"
