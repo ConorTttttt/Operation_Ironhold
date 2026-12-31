@@ -4664,14 +4664,14 @@ const WEAPONS = [
     moveSpread:0.010, airSpread:0.020, crouchMult:0.62,
     recoilKick:0.035, recoilRot:0.055, camPitch:0.0125, camYaw:0.0048, fovKick:0.55,
     reloadTime:2.15, drawTime:0.55, shakeAmt:0.16, range:140,
-    falloffStart:45, falloffRange:60, falloffMin:0.55,
+    falloffStart:25, falloffRange:60, falloffMin:0.55,
     /* 2.2x. At the old 55 this was 1.47x, which over the ranges this map
        actually plays at barely changed the picture — a man at 25 m stayed
        small enough to hide behind the optic housing. */
     adsFov:38, adsSpread:0.42, adsTime:0.20, noise:36,
     shellBig:false, build:buildRifle },
   { id:'shotgun', name:'KS-12 PUMP', sound:'shotgun',
-    magSize:8, reserve:48, maxReserve:48, damage:15, headMult:1.7,
+    magSize:8, reserve:48, maxReserve:48, damage:17, headMult:1.7,
     rpm:999, auto:false, semiToggle:false, pellets:9, pumpTime:0.62,
     spreadBase:0.052, spreadMax:0.075, spreadShot:0.006, spreadRecover:0.12,
     moveSpread:0.012, airSpread:0.022, crouchMult:0.80,
@@ -6052,7 +6052,9 @@ function fireWeapon(shown){
     return true;
   }
   w.mag--;
-  player.fireCooldown = 60/w.rpm;
+  /* the cooldown is at or just below zero here; keeping that remainder holds the
+     same rounds a minute at every frame rate */
+  player.fireCooldown += 60/w.rpm;
   G.shots++;
   player.triggerReleased = false;
 
@@ -7231,7 +7233,7 @@ function updatePlayer(dt){
   w.spread = Math.max(w.spreadBase, w.spread - w.spreadRecover*dt);
 
   /* ---- firing ---- */
-  player.fireCooldown -= dt;
+  player.fireCooldown = player.fireCooldown>0 ? player.fireCooldown-dt : 0;
   /* let go of the trigger for a beat and the recoil pattern starts over */
   player.burstIdle += dt;
   if (player.burstIdle > 0.32) player.burstCount = 0;

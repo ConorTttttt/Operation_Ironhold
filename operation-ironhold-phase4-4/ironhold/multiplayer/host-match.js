@@ -142,12 +142,16 @@
     resolveShots(){
       // Consume bounded, authenticated-intent *test* queue. In real MoQ the peer id
       // MUST come from a cryptographically admitted transport session.
-      const {core,mode,hooks}=this;
+      const {core,mode,hooks,shots}=this;
       for(const req of this.shotQueue.splice(0,16)){
         const id=req.id,p=core.players[id],waited=core.tick-req.receivedTick;
         // Movement sent before the shot may still be queued. Play it first, so the
         // shot leaves from where the shooter stood, and rewind by the extra wait.
         if(req.afterSeq>core.lastConsumedSeq[id]&&waited<9){this.shotQueue.push(req);continue;}
+        // Frames and packets bunch shots up by a tick or two. Hold one that is early
+        // rather than lose it; the gun still can't fire faster than its rate.
+        if(shots.peers.get('local-'+id).nextFireTick>core.tick&&waited<9&&p?.alive&&req.lifeId===p.lifeId&&
+          !p.reloadUntil&&req.weapon===this.weapons[p.weapon].id){this.shotQueue.push(req);continue;}
         if(id==='p1')this.localShotSeq=req.seq;
         if(!p?.alive||core.state!=='playing')continue;
         // Never carry a queued shot over a respawn or an excessive authority delay.

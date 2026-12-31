@@ -120,3 +120,36 @@ test('the shooter is told which hit killed, whoever fired it',()=>{
   assert.deepEqual(seen,[{part:'body',seq:1,killed:false,target:'p2'}]);
   assert.deepEqual(sent.filter(s=>s.type==='hit-confirmed').map(s=>[s.shooter,s.killed]),[['p1',false],['p2',true]]);
 });
+test('the rifle fires 760 rounds a minute at any frame rate, for both players',()=>{
+  // The page's own trigger lines, run at each frame rate.
+  const step=html.match(/player\.fireCooldown = (player\.fireCooldown>0 .*?);/)[1],add=html.match(/player\.fireCooldown \+= (60\/w\.rpm);/)[1];
+  const cool=new Function('player','dt','return '+step),gap=new Function('w','return '+add)(WEAPONS[0]);
+  for(const fps of [30,45,60,75,90,120,144,165,240])for(const id of ['p1','p2']){
+    const {m}=playing(),player={fireCooldown:0},start=m.core.tick,p=m.core.players[id];let seq=0;
+    const aim={x:0,y:1,z:0};
+    for(let f=0;f<fps*2;f++){
+      while(m.core.tick-start<Math.floor(f*60/fps))m.tick(cmd());
+      player.fireCooldown=cool(player,1/fps);if(player.fireCooldown>0||seq>=25)continue;
+      player.fireCooldown+=gap;seq++;
+      if(id==='p1')m.fire({seq,aim,weapon:'rifle'});else m.receive({type:'shot',matchId:'m1',seq,weapon:'rifle',aim},0);
+      if(seq===25)assert.ok(Math.abs(f/fps-24*60/760)<=1/fps+1e-9,`${fps} fps took ${f/fps} s`);
+    }
+    for(let i=0;i<10;i++)m.tick(cmd());
+    assert.equal(seq,25);assert.equal(p.mag,5,`${fps} fps ${id}: every shot counted`);
+  }
+});
+test('holding early shots never lets a gun beat its fire rate',()=>{
+  const {m}=playing(),{p1}=m.core.players;
+  for(let i=0;i<60;i++){m.fire({seq:i+1,aim:{x:0,y:1,z:0},weapon:'rifle'});m.tick(cmd());}
+  assert.ok(30-p1.mag<=13,`${30-p1.mag} shots in a second`);
+});
+test('a full close shotgun hit kills a healthy, armoured player; a rifle still needs five',()=>{
+  for(const [weapon,index,metres,shots] of [['shotgun',1,4,1],['rifle',0,4,5]]){
+    const {m}=playing(),{p1,p2}=m.core.players;m.core.endProtection('p2');
+    for(let i=0;i<70;i++)m.tick(cmd({weapon:index,ads:true}));
+    let n=0;while(p2.alive&&n<9){n++;Object.assign(p2,{x:p1.x,z:p1.z-metres,vx:0,vz:0});
+      m.tick(cmd({weapon:index,ads:true}));m.fire({seq:n,aim:at(eye(p1),chest(p2)),weapon});
+      for(let i=0;i<40;i++)m.tick(cmd({weapon:index,ads:true}));}
+    assert.equal(n,shots,weapon);
+  }
+});
