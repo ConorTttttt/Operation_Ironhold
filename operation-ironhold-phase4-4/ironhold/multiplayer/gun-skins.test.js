@@ -35,7 +35,7 @@ test('others see the skin of the gun in hand',()=>{
 test('skins reach the host and come back in short snapshots',()=>{
   const sent=[],head={room:'r',mode:'pvp'};
   const m=new HostMatch({mode:'pvp',env,weapons:ALL,worldRayDistance:(o,d,r)=>r,send:(type,p)=>sent.push({type,...p})});
-  m.reset({matchId:'m1',matchRevision:1});m.setReady([0,1,2,3],[0,0,0,0],SKINS);
+  m.reset({matchId:'m1',matchRevision:1});m.setReady([0,1,2,3],[0,0,0,0],0,SKINS);
   const ready=parse(encode({...head,type:'ready',role:'client',matchId:'m1',revision:1,guns:[0,1,2,3],kit:[0,0,0,0],skins:[1,2,3,4]},'client',{compact:true}),'client','r','pvp');
   m.receive(ready,0);
   const snapshot=m.snapshot('p2');assert.deepEqual(snapshot.players.p1.skins,SKINS);assert.deepEqual(snapshot.players.p2.skins,[1,2,3,4]);

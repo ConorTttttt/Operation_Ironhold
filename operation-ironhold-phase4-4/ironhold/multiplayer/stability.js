@@ -65,7 +65,7 @@
     }
   }
   /** What a player is doing, for drawing the body. Nothing here decides a hit. */
-  function poseOf(p,tick){return {pitch:p.pitch||0,grounded:p.grounded!==false,weapon:p.weapon||0,gun:(p.guns?p.guns[p.weapon]:p.weapon)||0,kit:p.kit?p.kit[p.weapon||0]:0,skin:p.skins?p.skins[p.weapon||0]:0,reloading:p.reloadUntil>tick};}
+  function poseOf(p,tick){return {pitch:p.pitch||0,grounded:p.grounded!==false,weapon:p.weapon||0,gun:(p.guns?p.guns[p.weapon]:p.weapon)||0,kit:p.kit?p.kit[p.weapon||0]:0,skin:p.skins?p.skins[p.weapon||0]:0,reloading:p.reloadUntil>tick||p.throwAt>0||p.healT>0};} // both hands busy
   class RemoteTimeline{
     /** adapt: options for a delay that fits the connection. shared: another timeline fed
      *  by the same snapshots, whose delay this one follows. */
