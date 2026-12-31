@@ -4,7 +4,7 @@
    Painted by tools/art/high/brick.py. */
 HIGH.add('brick', {
   pictures:{
-    brick:{}, brick_n:{srgb:false, aniso:4, flat:'#8080ff'}, brick_m:{srgb:false, aniso:4, flat:'#808080'}
+    brick:{}, brick_n:{srgb:false, aniso:4, flat:'#8080ff'}, brick_m:{srgb:false, aniso:2, flat:'#808080'}
   },
   look:(m, t) => ({map:t.brick, normalMap:t.brick_n, normalScale:1, patch(sh){
     sh.uniforms.tBrickM = {value:t.brick_m};

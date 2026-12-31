@@ -8,12 +8,18 @@ Each player chooses their own on the start or pause screen. It is saved on that 
 | Smooth edges | 2x | 4x | 4x | 8x (4x above 100% sharpness) |
 | Sun shadow map | 1024 | 2048 | 4096 | 4096 |
 | Corner shading | off | off | half resolution | full resolution |
-| Surface detail | half-size pictures | full size | full size, `_fine` pictures and fine grain up close | as High |
+| Surface detail | half-size pictures | full size | better ground, brick, concrete and containers; full size, `_fine` pictures and fine grain on the rest | as High |
 | Bumps, dust, sun shafts | off | on | on | on |
 
 The same at every level: colliders, bullets, view distance, fog, smoke, colours and screen darkening.
 
 `GRAPHICS` in `index.html` holds the levels, `graphics` what is chosen now, and `setGraphics()` changes it live.
+
+**Better surfaces.** The ground, brick walls, cast concrete and containers have their own versions for Fine surface detail, in
+`assets/textures/high/`: a script with the shader changes, and its pictures. `HIGH` in `index.html` fetches them the first time they
+are wanted, swaps them live, and keeps the normal look for any that can't be loaded. `tools/art/high/*.py` paint the pictures from
+code (no outside material); run `tools/art/pack-textures.py` afterwards. `?hi=ground,brick` shows only some of them, for comparing.
+Keep each surface's average brightness close to Medium's, so soldiers are as easy to see at every level.
 
 **Finer pictures.** Put `<name>_fine.jpg` in `assets/textures/`, run `tools/art/pack-textures.py` and add `'<name>'` to
 `FINE_PICTURES`. They are fetched only while surface detail is on Fine, replace the normal ones live, and fall back to them if missing.

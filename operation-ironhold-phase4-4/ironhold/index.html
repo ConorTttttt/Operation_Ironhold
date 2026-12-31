@@ -1285,7 +1285,8 @@ function hearFootfalls(dt){
 /* Graphics choices. Personal to this player: never sent to the other one. What blocks a
    player or a bullet, how far you see, fog, smoke, colours and screen darkening are the
    same whatever is chosen. Medium is the look everything was made for.
-     pictures  0 half size, 1 full size, 2 also fine grain on yard surfaces near you
+     pictures  0 half size, 1 full size, 2 also the better yard surfaces (see HIGH) and
+               fine grain on crates and barrels near you
      shadows   0, 1, 2: the sun's shadow map is 1024, 2048 or 4096 points
      shading   0, 1, 2: darker corners and undersides; off, half resolution, full
      edges     0, 1, 2: each dot's outline is sampled 2, 4 or 8 times
@@ -1421,6 +1422,7 @@ const PACKED = (() => {
     for (const [t, picture] of all){
       if (picture.width*picture.height < 5e5) continue;          // the same at every choice
       t.dispose(); put(t, picture);
+      if (t.idle) continue;                                     // not on any surface now, see HIGH
       renderer.initTexture(t);
       sent += t.image.width*t.image.height;
       if (sent >= 1e6){ sent = 0; gl.flush(); await new Promise(requestAnimationFrame); if (mine!==round) return; }
@@ -2522,7 +2524,7 @@ const GRAIN = (()=>{
   const t=finishTex(c,null,false); t.anisotropy=Math.min(4,MAXANISO); return t;
 })();
 function addGrain(m, times){
-  const was=m.onBeforeCompile;
+  const was=m.ungrained=m.onBeforeCompile;
   m.onBeforeCompile=(sh,r)=>{
     was.call(m,sh,r); sh.uniforms.tGrain={value:GRAIN};
     sh.fragmentShader='uniform sampler2D tGrain;\n'+sh.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
@@ -4177,6 +4179,7 @@ function updateSunShafts(){
    GRAPHICS CHOICES — see GRAPHICS at the top of the renderer
    ========================================================================= */
 let shadowPart=[1,1];               // how much of a full shadow map the yard needs; see fitShadowMap
+let chooseSurfaces=()=>{};           // see HIGH
 /** Puts the current choices into effect. Costs nothing where nothing changed. */
 function applyGraphics(){
   dustField.points.visible=!!graphics.extras;
@@ -4197,6 +4200,7 @@ function applyGraphics(){
     if (sun.shadow.map){sun.shadow.map.dispose(); sun.shadow.map=null;}
     renderer.shadowMap.needsUpdate=true;
   }
+  chooseSurfaces();
 }
 const GRAPHICS_SHOW={
   pictures:['HALF','FULL','FINE'], shadows:['SOFT','MEDIUM','CRISP'], shading:['OFF','ON','FINE'],
@@ -10069,16 +10073,17 @@ function keepStillShadows(still){
    ========================================================================= */
 const HIGH = (() => {
   const NAMES = ['ground', 'brick', 'concrete', 'containers'], known = {}, plain = new Map();
-  let wanted = [], fetched = {};
+  const fetched = {}; let wanted = [];
   /* world position and direction, and the shared helpers, for a surface's own GLSL */
   const HEAD = '\nvarying vec3 vHiPos;\nvarying vec3 vHiDir;\n', COMMON = `
     float hiHash(vec2 p){ vec3 q = fract(vec3(p.xyx)*0.1031); q += dot(q, q.yzx+33.33); return fract((q.x+q.y)*q.z); }
     float hiNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
       return mix(mix(hiHash(i),hiHash(i+vec2(1,0)),f.x), mix(hiHash(i+vec2(0,1)),hiHash(i+vec2(1,1)),f.x), f.y); }\n`;
+  /* one missing picture would spoil a surface, so then it keeps today's look */
   const picture = (name, {repeat=[1,1], aniso=MAXANISO, srgb=true, flat='#808080'}) => {
     const t = loadPicture(plainTex(flat, srgb), 'high/'+name);
     t.repeat.set(...repeat); t.anisotropy = Math.min(aniso, MAXANISO);
-    return [t, modelLoads[modelLoads.length-1]];
+    return [t, modelLoads[modelLoads.length-1].then(() => { if (t.image.width===1) throw 0; })];
   };
   const fetchOne = name => fetched[name] || (fetched[name] = new Promise((ok, no) => {
     const s = document.createElement('script');
@@ -10094,20 +10099,27 @@ const HIGH = (() => {
     if (r) r[1] = map;
     if (m.normalMap) m.normalMap = map;
   };
+  /* three.js remembers a material's old shaders but not the pictures that went with them,
+     so they are thrown away at every change. Pictures no longer shown leave the graphics card. */
+  const swapped = (m, off, on) => {
+    m.dispose(); m.needsUpdate = true;
+    for (const t of on) t.idle = false;
+    for (const t of off){ t.idle = true; t.dispose(); }
+  };
   const dress = (name, m) => {
-    const h = known[name], r = relief.find(r => r[0]===m);
     if (plain.has(m)) return;
-    const was = {map:m.map, normal:r && r[1], scale:m.normalScale.clone(), roughness:m.roughness, color:m.color.clone(),
+    const h = known[name], r = relief.find(r => r[0]===m), look = h.look(m, h.tex);
+    const was = {map:m.map, normal:r && r[1], scale:m.normalScale.clone(), roughness:m.roughness,
                  patch:m.onBeforeCompile, key:m.customProgramCacheKey};
+    const patch = m.ungrained || was.patch, tex = Object.values(h.tex);
+    was.off = [look.map && was.map, look.normalMap && was.normal, name==='ground' && TEX.yard].filter(Boolean); was.on = tex;
     plain.set(m, was);
-    const look = h.look(m, h.tex);
     if (look.map) m.map = look.map;
     if (look.normalMap) bumps(m, look.normalMap);
     if (look.normalScale) m.normalScale.setScalar(look.normalScale);
     if (look.roughness !== undefined) m.roughness = look.roughness;
-    if (look.color) m.color.copy(look.color);
     m.onBeforeCompile = sh => {
-      if (!look.replacesPatch) was.patch.call(m, sh);
+      if (!look.replacesPatch) patch.call(m, sh);
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>'+HEAD+(look.vertexHead||''))
         .replace('#include <project_vertex>', `#include <project_vertex>
           { vec4 hiP = vec4(transformed, 1.0); vec3 hiN = objectNormal;
@@ -10117,16 +10129,17 @@ const HIGH = (() => {
             vHiPos = (modelMatrix*hiP).xyz; vHiDir = normalize(mat3(modelMatrix)*hiN); }
           ${look.vertex||''}`);
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>'+HEAD+COMMON);
-      if (look.patch) look.patch(sh, h.tex);
+      look.patch(sh, h.tex);
     };
     m.customProgramCacheKey = () => 'high-'+name+(look.key||'');
-    m.needsUpdate = true;
+    swapped(m, was.off, tex);
   };
   const undress = m => {
     const was = plain.get(m); plain.delete(m);
     m.map = was.map; if (was.normal) bumps(m, was.normal);
-    m.normalScale.copy(was.scale); m.roughness = was.roughness; m.color.copy(was.color);
-    m.onBeforeCompile = was.patch; m.customProgramCacheKey = was.key; m.needsUpdate = true;
+    m.normalScale.copy(was.scale); m.roughness = was.roughness;
+    m.onBeforeCompile = was.patch; m.customProgramCacheKey = was.key;
+    swapped(m, was.on, was.off);
   };
   const materials = {
     ground:() => [MAT.floor], brick:() => [MAT.wall], concrete:() => [MAT.concrete],
@@ -10136,20 +10149,28 @@ const HIGH = (() => {
     NAMES,
     /** Called by a surface's script. */
     add(name, surface){ known[name] = surface; },
-    /** Shows these surfaces' high versions, and today's for the rest. Ready once the promise is. */
-    async use(names){
+    /** Shows these surfaces' high versions, and today's for the rest. */
+    async use(names, ready){
       wanted = names;
-      await Promise.all(names.map(fetchOne));
-      if (wanted !== names) return;
+      await Promise.all([ready, ...names.map(fetchOne)]);
+      if (wanted !== names) return;                       // changed again meanwhile
       const keep = new Set(names.filter(n => known[n]).flatMap(n => materials[n]()));
       for (const m of [...plain.keys()]) if (!keep.has(m)) undress(m);
       for (const n of names) if (known[n]) materials[n]().forEach(m => dress(n, m));
     }
   };
 })();
-/* ?hi=1, or ?hi=ground,brick for some of them. For trying them out. */
-const hiAsked = new URLSearchParams(location.search).get('hi');
-if (hiAsked) modelLoads.push(Promise.all(modelLoads.slice()).then(() => HIGH.use(hiAsked==='1' ? HIGH.NAMES : hiAsked.split(','))));
+/* ?hi=ground,brick shows only some of them, for comparing. */
+{
+  const only = new URLSearchParams(location.search).get('hi');
+  let on = false;
+  chooseSurfaces = ready => {
+    if (!isGL2 || on===(graphics.pictures===2)) return;
+    on = !on;
+    return HIGH.use(on ? HIGH.NAMES.filter(n => !only || only.split(',').includes(n)) : [], ready);
+  };
+  modelLoads.push(chooseSurfaces(Promise.all(modelLoads.slice())));
+}
 
 spawnEnemies();
 UI.slots.forEach((el, slot) => { el.lastElementChild.textContent = WEAPONS[slot].name; });

@@ -2,7 +2,6 @@
    Placed by world position, so no two barriers or columns match, and told apart by which way a face looks:
    board-marked sides with run-off, rust and ground dirt; damp undersides; floated, worn, puddle-stained tops. */
 HIGH.add('concrete', (() => {
-  let turn = 0;
   const raw = {repeat:[1,1], srgb:false};
   /* The yard joins its concrete into one mesh, so each corner is told the middle of the piece it came from.
      The pieces themselves are still in the scene, hidden. The ramp is the only one that isn't a box: note
@@ -35,14 +34,11 @@ HIGH.add('concrete', (() => {
     pictures:{
       concrete:{repeat:[1,1], flat:'#726e67'}, concrete_n:{...raw, aniso:2, flat:'#8080ff'},
       concrete_top:{repeat:[1,1], aniso:8, flat:'#726e67'}, concrete_top_n:{...raw, aniso:2, flat:'#8080ff'},
-      concrete_marks:{...raw, aniso:4, flat:'#800080'}
+      concrete_marks:{...raw, aniso:2, flat:'#800080'}
     },
     look(m, t){
       findPieces(m);
       return {
-        /* three r128 keeps a material's old program but not the uniforms that went with it, so ask for a
-           new one each time this look is put back on */
-        key:'-'+turn++,
         map:t.concrete, normalMap:t.concrete_n, normalScale:1, roughness:.95,
         /* every corner of a box knows its half size, so a face knows how far its edges are */
         vertexHead:'attribute vec3 hiMid; varying vec3 vCPos; varying vec3 vCHalf;\n',

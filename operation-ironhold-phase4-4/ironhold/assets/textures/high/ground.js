@@ -6,10 +6,10 @@
 HIGH.add('ground', {
   pictures:{
     ground:      {repeat:[9,9], flat:'#646259'},
-    ground_n:    {repeat:[9,9], srgb:false, aniso:4, flat:'#8080ff'},
-    ground_grit: {srgb:false, aniso:4, flat:'#808080'},
-    ground_yard: {srgb:false, aniso:4, flat:'#d9001a'},
-    ground_marks:{srgb:false, aniso:4, flat:'#00ff00'}
+    ground_n:    {repeat:[9,9], srgb:false, aniso:2, flat:'#8080ff'},
+    ground_grit: {srgb:false, aniso:2, flat:'#808080'},
+    ground_yard: {srgb:false, aniso:2, flat:'#d9001a'},
+    ground_marks:{srgb:false, aniso:2, flat:'#00ff00'}
   },
   look:(m, t) => ({
     map:t.ground, normalMap:t.ground_n, replacesPatch:true,
@@ -19,7 +19,7 @@ HIGH.add('ground', {
       const put = (chunk, code) => { sh.fragmentShader = sh.fragmentShader.replace(`#include <${chunk}>`, code); };
       put('common', `#include <common>
         uniform sampler2D tMarks, tGrit, tYard, tSpots;
-        float gWater, gDamp, gStone, gPatch, gShow; vec2 gFlip, gBay; float gTurn; vec4 gGrit;`);
+        float gWater, gDamp, gStone, gPatch, gShow; vec2 gFlip, gBay; float gTurn; bool gSeam; vec4 gGrit;`);
       put('map_fragment', `
         /* this bay's picture, and which way round it lies */
         vec2 gAt = vUv*2.0, gCell = floor(gAt), gIn = gAt - gCell - 0.5, gDx = dFdx(vUv), gDy = dFdy(vUv);
@@ -29,7 +29,13 @@ HIGH.add('ground', {
         vec2 gQuad = vec2(mod(gCell.x + gCell.y, 2.0), mod(gCell.y + step(0.5, hiHash(floor(gCell*0.5)+3.1)), 2.0));
         gBay = (gQuad + 0.5 + mix(gIn, gIn.yx, gTurn)*gFlip)*0.5;
         gDx = mix(gDx, gDx.yx, gTurn)*gFlip; gDy = mix(gDy, gDy.yx, gTurn)*gFlip;
-        vec3 gCol = mapTexelToLinear(texture2DGradEXT(map, gBay, gDx, gDy)).rgb;
+        /* The place in the picture jumps at a joint, which would fetch a blur there. Only dots
+           that touch a joint are told the true size to fetch, as that is slow. */
+        vec2 gSize = max(abs(dFdx(gAt)), abs(dFdy(gAt)));
+        gSeam = 0.5-max(abs(gIn.x), abs(gIn.y)) < 1.5*max(gSize.x, gSize.y);
+        vec4 gTexel = texture2D(map, gBay);
+        if (gSeam) gTexel = texture2DGradEXT(map, gBay, gDx, gDy);
+        vec3 gCol = mapTexelToLinear(gTexel).rgb;
         vec2 gP = vec2(vHiPos.x, -vHiPos.z);
         gGrit = texture2D(tGrit, mat2(0.8, 0.6, -0.6, 0.8)*gP/1.7);
         vec4 gYard = texture2D(tYard, vUv/9.0), gSpot = texture2D(tSpots, vUv/9.0), marks = texture2D(tMarks, vUv/9.0);
@@ -74,7 +80,9 @@ HIGH.add('ground', {
         { vec2 gS = (gGrit.rg*2.0 - 1.004)*mix(0.45, 1.0, gStone);
           gS = vec2(0.8*gS.x + 0.6*gS.y, -0.6*gS.x + 0.8*gS.y);
           #ifdef USE_NORMALMAP
-            vec2 gT = (texture2DGradEXT(normalMap, gBay, gDx, gDy).xy*2.0 - 1.004)*gFlip;
+            vec2 gT = texture2D(normalMap, gBay).xy;
+            if (gSeam) gT = texture2DGradEXT(normalMap, gBay, gDx, gDy).xy;
+            gT = (gT*2.0 - 1.004)*gFlip;
             gS += mix(gT, gT.yx, gTurn)*(1.0-0.8*gPatch);
           #endif
           gS *= 1.0 - gWater;
