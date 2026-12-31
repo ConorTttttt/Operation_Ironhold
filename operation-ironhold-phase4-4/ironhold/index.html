@@ -2489,6 +2489,7 @@ function box(w,h,d,x,y,z,mat,opt){
   const MPIPE = new THREE.MeshStandardMaterial({ color:sRGB(0x4d5257), roughness:.66, metalness:.16 });
   const MTRIM = new THREE.MeshStandardMaterial({ color:sRGB(0x3a3f44), roughness:.70, metalness:.14 });
   const MVENT = new THREE.MeshStandardMaterial({ color:sRGB(0x8b8d8a), roughness:.58, metalness:.20 });
+  for (const m of [MSHUT,MPIPE,MTRIM,MVENT]) m.name = 'metal';          // for impact sounds
 
   /* roller shutter, north wall, facing the yard */
   {
@@ -2868,6 +2869,7 @@ if (window.IronholdMapSeed) rng = window.IronholdMapSeed.mapRandom(location.sear
   const PAINT = new THREE.MeshStandardMaterial({ map:TEX.paint, color:sRGB(0x6d6a5e), roughness:.88, metalness:.10 });
   const SOOT  = new THREE.MeshStandardMaterial({ map:TEX.paint, color:sRGB(0x4b4741), roughness:.97, metalness:.03 });
   const FRAME = new THREE.MeshStandardMaterial({ map:TEX.paint, color:sRGB(0x574c42), roughness:.92, metalness:.08 });
+  for (const m of [PAINT,SOOT,FRAME]) m.name = 'metal';                 // for impact sounds
   const GLASSX= new THREE.MeshStandardMaterial({ color:sRGB(0x76837f), roughness:.32, metalness:.10,
                                                  transparent:true, opacity:.30, side:THREE.DoubleSide });
 
@@ -3027,6 +3029,8 @@ if (window.IronholdMapSeed) rng = window.IronholdMapSeed.mapRandom(location.sear
   /* every clutter material is vertex-coloured so merged props still vary:
      one flat tint across forty crates is what makes filler look procedural */
   for (const k in MC) MC[k].vertexColors = true;
+  /* bullets and footsteps sound like what they hit, going by these names */
+  for (const k in MC) MC[k].name = {woodDk:'wood', card:'crate', dark:'steel', yellow:'steel', green:'steel', rusty:'rust'}[k] || k;
   const bucket = new Map();                        // material -> geometry list
   const V = new THREE.Vector3(), Q = new THREE.Quaternion(), E = new THREE.Euler();
   function put(geo, mat, x,y,z, rx,ry,rz, sx,sy,sz){
@@ -4784,6 +4788,7 @@ loadModel('assets/weapons/m4_carbine_fp.glb', gltf => {
   for (const o of vm.group.children.slice()) vm.group.remove(o);
   vm.group.add(gltf.scene);
   vm.muzzle = at('Socket_Muzzle');
+  vm.reloadCues = [.12, .61, .85];
   vm.basePos.set(0.150, -0.170, -0.560); vm.baseRot.set(-0.030, 0.150, 0.060);
   vm.adsPos.set(0, -at('Socket_ADS').position.y*VM_SCALE, -0.50);
   vm.adsRef = 0.50 - at('Socket_ADS').position.z*VM_SCALE;
@@ -5181,7 +5186,7 @@ const player = {
   recoilPitch:0, recoilYaw:0, recoilVelP:0, recoilVelY:0,
   burstCount:0, burstIdle:0, fovKick:0,
   weapon:0, switching:0, switchTo:-1,
-  reloadT:0, pumpT:0, boltT:0, boltPhase:0, fireCooldown:0,
+  reloadT:0, reloadCue:3, pumpT:0, boltT:0, boltPhase:0, fireCooldown:0,
   triggerHeld:false, triggerReleased:true, clickBuf:0,
   ads:false, adsK:0, adsEase:0,
   breath:0, breathHeld:false, breathLock:false, swayT:0,
@@ -5734,6 +5739,8 @@ function switchWeapon(i){
   player.holsterAt = 0.22;
   SFX.draw(WEAPONS[i].sound);
 }
+/* magazine out, magazine in, bolt home: how far through the reload, 0 to 1 */
+const RELOAD_CUES = [0, .38, .78];
 function startReload(){
   if(localMP && !localMP.isPlaying())return;
   const w = WEAPONS[player.weapon];
@@ -5747,7 +5754,7 @@ function startReload(){
   }
   player.reloadT = w.reloadTime;
   player.reloadPhase = 0;
-  SFX.magOut();
+  player.reloadCue = 0;
 }
 function finishReload(){
   const w = WEAPONS[player.weapon];
@@ -6975,12 +6982,13 @@ function updatePlayer(dt){
 
   /* ---- reload ---- */
   if (player.reloadT>0){
-    const before = player.reloadT;
     player.reloadT -= dt;
     const total = w.reloadTime;
     const prog = 1 - player.reloadT/total;
-    if (before/total > 0.62 && player.reloadT/total <= 0.62) SFX.magIn();
-    if (before/total > 0.22 && player.reloadT/total <= 0.22) SFX.boltClick();
+    /* each sound once, when the hands reach it; the M4's clip has its own times */
+    const cues = w.vm.reloadCues || RELOAD_CUES;
+    while (player.reloadCue<3 && prog>=cues[player.reloadCue])
+      [SFX.magOut, SFX.magIn, SFX.boltClick][player.reloadCue++]();
     if (player.reloadT<=0){ player.reloadT=0; if(!localMP) finishReload(); }
   }
   /* ---- pump ---- */
@@ -7637,7 +7645,7 @@ const localMP = (() => {
     // The renderer must not complete a refill independently.
     const tick=prediction?prediction.tick+hostTickOffset:hostCore.tick;
     const remaining=p.reloadUntil>tick?(p.reloadUntil-tick)*coreAPI.DT:0;
-    if(remaining>0&&player.reloadT<=0)SFX.magOut();
+    if(remaining>player.reloadT+.5)player.reloadCue=0;   // a new reload, not a small correction
     player.reloadT=remaining;
     // Phase 4.6 life notices use the authoritative state in refreshLifeNotice(),
     // not prediction or the pause menu's visibility.
