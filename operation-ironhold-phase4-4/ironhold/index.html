@@ -9825,6 +9825,97 @@ function keepStillShadows(still){
   });
 }
 
+/* =========================================================================
+   HIGH SURFACES
+   Better ground, brick, cast concrete and container surfaces for the higher
+   graphics levels. Each is a small script beside its pictures in
+   assets/textures/high/, fetched the first time a level asks for it. Only looks
+   change: nothing here moves a surface, so cover and bullets are the same as ever.
+   ========================================================================= */
+const HIGH = (() => {
+  const NAMES = ['ground', 'brick', 'concrete', 'containers'], known = {}, plain = new Map();
+  let wanted = [], fetched = {};
+  /* world position and direction, and the shared helpers, for a surface's own GLSL */
+  const HEAD = '\nvarying vec3 vHiPos;\nvarying vec3 vHiDir;\n', COMMON = `
+    float hiHash(vec2 p){ vec3 q = fract(vec3(p.xyx)*0.1031); q += dot(q, q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+    float hiNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+      return mix(mix(hiHash(i),hiHash(i+vec2(1,0)),f.x), mix(hiHash(i+vec2(0,1)),hiHash(i+vec2(1,1)),f.x), f.y); }\n`;
+  const picture = (name, {repeat=[1,1], aniso=MAXANISO, srgb=true, flat='#808080'}) => {
+    const t = loadPicture(plainTex(flat, srgb), 'high/'+name);
+    t.repeat.set(...repeat); t.anisotropy = Math.min(aniso, MAXANISO);
+    return [t, modelLoads[modelLoads.length-1]];
+  };
+  const fetchOne = name => fetched[name] || (fetched[name] = new Promise((ok, no) => {
+    const s = document.createElement('script');
+    s.src = 'assets/textures/high/'+name+'.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s);
+  }).then(() => {
+    const h = known[name], loads = [];
+    h.tex = {};
+    for (const k in h.pictures){ const [t, done] = picture(k, h.pictures[k]); h.tex[k] = t; loads.push(done); }
+    return Promise.all(loads);
+  }).catch(() => { console.warn('High surface not used: '+name); delete known[name]; }));
+  const bumps = (m, map) => {
+    const r = relief.find(r => r[0]===m);
+    if (r) r[1] = map;
+    if (m.normalMap) m.normalMap = map;
+  };
+  const dress = (name, m) => {
+    const h = known[name], r = relief.find(r => r[0]===m);
+    if (plain.has(m)) return;
+    const was = {map:m.map, normal:r && r[1], scale:m.normalScale.clone(), roughness:m.roughness, color:m.color.clone(),
+                 patch:m.onBeforeCompile, key:m.customProgramCacheKey};
+    plain.set(m, was);
+    const look = h.look(m, h.tex);
+    if (look.map) m.map = look.map;
+    if (look.normalMap) bumps(m, look.normalMap);
+    if (look.normalScale) m.normalScale.setScalar(look.normalScale);
+    if (look.roughness !== undefined) m.roughness = look.roughness;
+    if (look.color) m.color.copy(look.color);
+    m.onBeforeCompile = sh => {
+      if (!look.replacesPatch) was.patch.call(m, sh);
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>'+HEAD+(look.vertexHead||''))
+        .replace('#include <project_vertex>', `#include <project_vertex>
+          { vec4 hiP = vec4(transformed, 1.0); vec3 hiN = objectNormal;
+            #ifdef USE_INSTANCING
+              hiP = instanceMatrix*hiP; hiN = mat3(instanceMatrix)*hiN;
+            #endif
+            vHiPos = (modelMatrix*hiP).xyz; vHiDir = normalize(mat3(modelMatrix)*hiN); }
+          ${look.vertex||''}`);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>'+HEAD+COMMON);
+      if (look.patch) look.patch(sh, h.tex);
+    };
+    m.customProgramCacheKey = () => 'high-'+name+(look.key||'');
+    m.needsUpdate = true;
+  };
+  const undress = m => {
+    const was = plain.get(m); plain.delete(m);
+    m.map = was.map; if (was.normal) bumps(m, was.normal);
+    m.normalScale.copy(was.scale); m.roughness = was.roughness; m.color.copy(was.color);
+    m.onBeforeCompile = was.patch; m.customProgramCacheKey = was.key; m.needsUpdate = true;
+  };
+  const materials = {
+    ground:() => [MAT.floor], brick:() => [MAT.wall], concrete:() => [MAT.concrete],
+    containers:() => relief.map(r => r[0]).filter(m => /^container_/.test(m.name))
+  };
+  return {
+    NAMES,
+    /** Called by a surface's script. */
+    add(name, surface){ known[name] = surface; },
+    /** Shows these surfaces' high versions, and today's for the rest. Ready once the promise is. */
+    async use(names){
+      wanted = names;
+      await Promise.all(names.map(fetchOne));
+      if (wanted !== names) return;
+      const keep = new Set(names.filter(n => known[n]).flatMap(n => materials[n]()));
+      for (const m of [...plain.keys()]) if (!keep.has(m)) undress(m);
+      for (const n of names) if (known[n]) materials[n]().forEach(m => dress(n, m));
+    }
+  };
+})();
+/* ?hi=1, or ?hi=ground,brick for some of them. For trying them out. */
+const hiAsked = new URLSearchParams(location.search).get('hi');
+if (hiAsked) modelLoads.push(Promise.all(modelLoads.slice()).then(() => HIGH.use(hiAsked==='1' ? HIGH.NAMES : hiAsked.split(','))));
+
 spawnEnemies();
 UI.slots.forEach((el, slot) => { el.lastElementChild.textContent = WEAPONS[slot].name; });
 WEAPONS[0].vm.group.visible = true;
