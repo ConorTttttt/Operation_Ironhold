@@ -159,3 +159,12 @@ test('short reload press survives superseding Latest input and deduplicates',()=
  h.accept(cmd(3,{reload:false,reloadPress:1,jumpPress:0}),'p2');
  h.step();assert.equal(h.players.p2.reloadUntil,until);
 });
+test('aiming slows movement by 40% and stops a sprint, without a jolt',()=>{
+ const run=(p,o,n)=>{let drop=0;for(let i=0;i<n;i++){const v=Math.hypot(p.vx,p.vz);movePlayer(p,cmd(i,{forward:1,...o}),env);
+  drop=Math.max(drop,v-Math.hypot(p.vx,p.vz));}return {v:Math.hypot(p.vx,p.vz),drop};};
+ for(const [o,full] of [[{},4.9],[{crouch:true},2.35]]){const p=createPlayer(0,0);
+  assert.ok(Math.abs(run(p,o,30).v-full)<1e-6);assert.ok(Math.abs(run(p,{...o,ads:true},30).v-full*.6)<1e-6);}
+ const p=createPlayer(0,0);assert.ok(Math.abs(run(p,{sprint:true},30).v-7.9)<1e-6);
+ const r=run(p,{sprint:true,ads:true},30);assert.ok(Math.abs(r.v-2.94)<1e-6);assert.equal(p.sprint,false);assert.ok(r.drop<.5);
+ assert.ok(Math.abs(run(p,{sprint:true},30).v-7.9)<1e-6);
+});
