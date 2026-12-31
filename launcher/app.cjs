@@ -110,6 +110,7 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
     });
     if(run.cancelled)return;
     const q=new URLSearchParams({localmp:role,mode:session.mode,room:session.room,transport:'moq',moqToken:token});
+    if(session.rules==='gungame')q.set('rules','gungame');
     if(sidecarPort!==9564)q.set('sidecar',`ws://127.0.0.1:${sidecarPort}/game`);
     if(group){q.set('players',group.players.length);q.set('you',group.you);
       if(group.teams)q.set('teams',group.players.map(id=>group.teams[id]).join(''));}
@@ -128,13 +129,15 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
       if(!e.friendly)note(e.stack||e.message);
       stop();state={phase:'error',message:e.message};});
   }
-  const host=mode=>begin(async run=>{
+  const host=choice=>begin(async run=>{
     state={phase:'starting'};
     const ips=await addresses();
+    // Gun game is a 1v1 match with its own rules; the network only knows 1v1 and co-op.
+    const mode=choice==='coop'?'coop':'pvp',rules=choice==='gungame'?'gungame':'duel';
     if(!ips.length)throw Error('This PC is not connected to a network.');
     const me=await identity(await udpPort()),secret=pairing.newSecret();
     const session={id:crypto.randomBytes(12).toString('hex'),room:'match-'+crypto.randomBytes(4).toString('hex'),
-      mode,expires:Math.floor(Date.now()/1000)+HOURS*3600};
+      mode,rules,expires:Math.floor(Date.now()/1000)+HOURS*3600};
     if(run.cancelled)return;
     run.pair=pairing.hostPairing({secret,build,session,mine:me.mine,port:pairPort});
     await run.pair.listening.catch(e=>{throw e.code==='EADDRINUSE'?Error('Another copy of Ironhold is already hosting on this PC.'):e;});
@@ -200,7 +203,7 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
       let body='';req.setEncoding('utf8');
       req.on('data',d=>{body+=d;if(body.length>1000)req.destroy();});
       req.on('end',()=>{let v;try{v=JSON.parse(body||'{}');}catch{json(400,{});return;}
-        if(pathname==='/api/host'&&['pvp','coop'].includes(v.mode))host(v.mode);
+        if(pathname==='/api/host'&&['pvp','coop','gungame'].includes(v.mode))host(v.mode);
         else if(pathname==='/api/lobby'&&groups&&['teams','ffa'].includes(v.game))hostGroup(v.game);
         else if(pathname==='/api/partner')current?.lobby?.setPartner(v.id);
         else if(pathname==='/api/start')current?.go?.();

@@ -124,14 +124,14 @@ function hostLobby({secret,build,room,expires,game,mine,changed=()=>{},port=PORT
       if(over||members.length+1<GAMES[game].least)return null;
       over=true;clearInterval(beat);
       const {players}=view(),sides=teams(),links=members.map((m,i)=>({id:players[i+1],mine:mine[i],peer:m.peer,
-        session:{id:crypto.randomBytes(12).toString('hex'),room,mode:'pvp',expires}}));
+        session:{id:crypto.randomBytes(12).toString('hex'),room,mode:'pvp',rules:'duel',expires}}));
       members.forEach((m,i)=>m.say({start:{session:links[i].session,...mine[i],you:links[i].id,players,teams:sides}},true));
       pair.stop();return {players,teams:sides,links};
     }};
 }
 const goodPlayers=(a,least)=>Array.isArray(a)&&a.length>=least&&a.length<=4&&a.every((id,i)=>id==='p'+(i+1));
 const goodTeams=(t,players)=>t===null||!!t&&typeof t==='object'&&Object.keys(t).length===players.length&&players.every(id=>t[id]===0||t[id]===1);
-const goodSession=v=>!!v&&SAFE.test(v.id)&&SAFE.test(v.room)&&['pvp','coop'].includes(v.mode)&&Number.isInteger(v.expires);
+const goodSession=v=>!!v&&SAFE.test(v.id)&&SAFE.test(v.room)&&['pvp','coop'].includes(v.mode)&&['duel','gungame'].includes(v.rules)&&Number.isInteger(v.expires);
 
 /** Join with a code. Resolves to {ip, endpointId, udpPort, session} of the host.
  *  For three or four players `onLobby` first gets each lobby change, and the
@@ -172,7 +172,7 @@ function joinPairing({code,build,mine,port=PORT,timeout=8000,signal,onLobby=()=>
       if(m.body){inLobby(m);return;}
       const reply={session:m.session,endpointId:m.endpointId,udpPort:m.udpPort},v=m.session;
       if(!same(m.mac,mac(key,'host',...nonces,reply))||!HEX64.test(m.endpointId)||!validPort(m.udpPort)
-        ||!v||!SAFE.test(v.id)||!SAFE.test(v.room)||!['pvp','coop'].includes(v.mode)||!Number.isInteger(v.expires)){
+        ||!v||!SAFE.test(v.id)||!SAFE.test(v.room)||!['pvp','coop'].includes(v.mode)||!['duel','gungame'].includes(v.rules)||!Number.isInteger(v.expires)){
         end(friendly('The host sent details that could not be verified.'));return;
       }
       s.removeAllListeners('close');s.destroy();

@@ -40,8 +40,8 @@
    * bullet, then is off the field until their messages come back.                 */
   const AWAY_MS=3000,MAX_SHOTS=8; // the newest shots in one snapshot, so it fits a packet
   class HostMatch{
-    constructor({mode,env,weapons,worldRayDistance,send,hooks={},bufferHost=false,ids=['p1','p2'],teams=null}){
-      Object.assign(this,{bufferHost,mode,env,weapons,worldRayDistance,send,hooks,ids,teams});
+    constructor({mode,rules='duel',env,weapons,worldRayDistance,send,hooks={},bufferHost=false,ids=['p1','p2'],teams=null}){
+      Object.assign(this,{bufferHost,mode,rules,env,weapons,worldRayDistance,send,hooks,ids,teams});
       this.clients=ids.slice(1);this.peers=Object.fromEntries(this.clients.map(id=>[id,newPeer()]));
       this.many=this.clients.length>1;this.playOn=this.many&&mode==='pvp';
       this.reset({matchId:null,matchRevision:0,announce:false});this.ready=false;
@@ -62,7 +62,7 @@
       for(const id of this.clients)this.peers[id].link.clear();
       this.ready=true;this.connected=false;this.ended=false;this.lastState='lobby';this.localSeq=0;
       this.shotQueue=[];this.shotInbox={};this.recentShots={};this.localShotSeq=0;this.matchId=matchId;this.matchRevision=matchRevision;
-      this.core=new Duo.DuoHost({mode:this.mode,bufferInputs:true,bufferHost:this.bufferHost,ids:this.ids,teams:this.teams,...this.env});
+      this.core=new Duo.DuoHost({mode:this.mode,bufferInputs:true,rules:this.rules,bufferHost:this.bufferHost,ids:this.ids,teams:this.teams,...this.env});
       this.history=new Hits.HitHistory({maxHistoryTicks:LAG.maxHistoryTicks});
       this.shots=new Hits.ShotAuthority({history:this.history,mode:this.mode,tickRate:60,maxRewindTicks:LAG.maxRewindTicks,
         weapons:this.weapons.map(w=>({id:w.id,rpm:w.rpm,range:w.range,damage:w.damage,
@@ -156,12 +156,12 @@
         this.history.record(core.tick,[...this.ids.map(id=>playerActor(id,core.players[id],
           mode==='coop'?'allies':'side-'+(core.teams?core.teams[id]:id))),...(hooks.actors?.()||[])]);
         for(const id of this.ids){
-          const peer=shots.peers.get('local-'+id),p=core.players[id],weapon=this.weapons[p.weapon].id;
-          if(peer.weaponId!==weapon||(!p.reloadUntil&&p.mag>peer.mag))shots.hostEquip('local-'+id,weapon,p.mag);
-          this.accuracy[id].step(p,core.lastCommand[id]?.ads,core.tick,Duo.DT);
+          this.matchGun(id);
+          this.accuracy[id].step(core.players[id],core.lastCommand[id]?.ads,core.tick,Duo.DT);
         }
         this.resolveShots();
         for(const id of this.ids){
+          this.matchGun(id); // a kill can bring a new gun
           const p=core.players[id];p.mag=shots.peers.get('local-'+id).mag;p.inventory[p.weapon].mag=p.mag;
         }
       }else if(this.shotQueue.length&&core.state==='finished')this.shotQueue=[];
@@ -170,6 +170,11 @@
       if(core.tick%LAG.snapshotTicks===0||changed)this.sendSnapshots();
       if(changed){this.lastState=core.state;hooks.state?.(core);}
       if(core.state==='finished'&&!this.ended){this.ended=true;hooks.finished?.(core);}
+    }
+    /** Tell the shot rules about a new gun, a refill or a new life. */
+    matchGun(id){
+      const peer=this.shots.peers.get('local-'+id),p=this.core.players[id],weapon=this.weapons[p.weapon].id;
+      if(peer.weaponId!==weapon||(!p.reloadUntil&&p.mag>peer.mag))this.shots.hostEquip('local-'+id,weapon,p.mag);
     }
     resolveShots(){
       // Consume bounded, authenticated-intent *test* queue. In real MoQ the peer id
@@ -233,7 +238,7 @@
         .sort((a,b)=>a.tick-b.tick).slice(-MAX_SHOTS);
       return NetSnapshot.compact({...world,ackSeq:core.lastConsumedSeq[to],matchRevision:this.matchRevision,
         time:core.matchTicks/60,kills:0,ai:[],matchId:this.matchId,over:core.state==='finished',
-        win:this.mode==='pvp'&&this.ids.every(id=>!core.areEnemies('p1',id)||core.sideScore('p1')>core.sideScore(id)),...(shots.length?{shots}:{}),...this.hooks.world?.(core)},{exactPlayer:to});
+        win:this.mode==='pvp'&&core.leaders().includes('p1'),...(shots.length?{shots}:{}),...this.hooks.world?.(core)},{exactPlayer:to});
     }
   }
   return Object.freeze({HostMatch,playerActor});

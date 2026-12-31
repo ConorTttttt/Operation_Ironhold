@@ -1,6 +1,6 @@
 'use strict';
 /* Plays a short match between two running copies, through the real pages.
- *   node two-player.cjs <host page> <join page> <chrome or edge> [pvp|coop]
+ *   node two-player.cjs <host page> <join page> <chrome or edge> [pvp|gungame|coop]
  * Needs playwright-core. Start the copies with --no-browser first.
  */
 const {chromium}=require('playwright-core');
@@ -48,12 +48,12 @@ let timeline=async()=>{},shown=[];
     setInterval(()=>{if(!G.over){G.running=true;G.paused=false;}},50);
     let i=0;setInterval(()=>{i++;keys.KeyW=i%4<2;keys.KeyS=i%4>=2;keys.KeyD=i%2;keys.KeyA=!(i%2);},400);});
   const look=()=>Promise.all(both.map(p=>p.evaluate(()=>{const s=localMP.stats(),r=v=>v&&Math.round(v*10)/10;
-    return {state:s.state,connected:s.connected,tick:s.hostTick??s.snapshotTick,frameP95:r(s.frameP95Ms),rtt:r(s.rttMs),updateP95:r(s.snapshotIntervalP95Ms)};})));
+    return {state:s.state,gunGame:localMP.gunGame,connected:s.connected,tick:s.hostTick??s.snapshotTick,frameP95:r(s.frameP95Ms),rtt:r(s.rttMs),updateP95:r(s.snapshotIntervalP95Ms)};})));
   // A match runs at 60 ticks a second. The joining player should keep getting
   // new ones, and still be close to the host at the end.
   const seen=[];for(const ms of [8000,8000,8000]){await sleep(ms);seen.push(await look());}
   const [a,b]=seen[2],behind=seen.map(([h,c])=>h.tick-c.tick);
-  const ok=seen.every(s=>s.every(x=>x.state==='playing'&&x.connected))&&b.tick>seen[1][1].tick&&seen[1][1].tick>seen[0][1].tick&&behind[2]<60&&!errs.length;
+  const ok=seen.every(s=>s.every(x=>x.state==='playing'&&x.connected&&x.gunGame===(mode==='gungame')))&&b.tick>seen[1][1].tick&&seen[1][1].tick>seen[0][1].tick&&behind[2]<60&&!errs.length;
   console.log(`${ok?'PASS':'FAIL'} ${mode} load ${load.join(' / ')} linked ${linked}s playing ${playing}s ticks behind ${behind} host ${JSON.stringify(a)} client ${JSON.stringify(b)} errors ${JSON.stringify(errs)}`);
   if(!ok)await timeline(both);
   process.exit(ok?0:1);

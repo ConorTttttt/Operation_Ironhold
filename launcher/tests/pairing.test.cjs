@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),net=require('node:net');
 const p=require('../pairing.cjs');
-const ID=c=>c.repeat(64),session={id:'abc',room:'match-1',mode:'pvp',expires:2000000000};
+const ID=c=>c.repeat(64),session={id:'abc',room:'match-1',mode:'pvp',rules:'gungame',expires:2000000000};
 const setup=async(over={})=>{const secret=p.newSecret();
   const h=p.hostPairing({secret,build:'b1',session,mine:{endpointId:ID('a'),udpPort:47443},port:0,bind:'127.0.0.1',...over});
   return {h,secret,port:await h.listening,code:p.makeCode('127.0.0.1',secret)};};

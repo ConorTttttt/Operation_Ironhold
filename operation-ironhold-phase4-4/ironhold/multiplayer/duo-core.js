@@ -21,6 +21,17 @@
     Object.freeze({id:'pistol',magSize:15,reserve:90,reloadTicks:93,drawTicks:32}),
     Object.freeze({id:'sniper',magSize:5,reserve:25,reloadTicks:186,drawTicks:65})
   ]);
+  /* Gun game: every player climbs the same ladder of guns, a few kills on each.
+   * A player's gun follows from their kills alone, so nothing extra is sent. */
+  const LADDER=Object.freeze([0,1,2,3]),KILLS_PER_GUN=2; // easiest gun to hardest, as WEAPON_LOADOUT indexes
+  const RULES=Object.freeze({
+    duel:Object.freeze({winKills:10,matchTicks:cfg.matchTicks,respawnTicks:cfg.respawnTicks,overtimeTicks:0,ladder:null}),
+    gungame:Object.freeze({winKills:LADDER.length*KILLS_PER_GUN,matchTicks:18000,respawnTicks:120,overtimeTicks:3600,
+      ladder:LADDER,killsPerGun:KILLS_PER_GUN})
+  });
+  /** The gun a player with this many kills carries, as a WEAPON_LOADOUT index. */
+  function ladderGun(kills,rules=RULES.gungame){
+    return rules.ladder[Math.min(rules.ladder.length-1,Math.floor(kills/rules.killsPerGun))];}
   const allowed=['seq','forward','strafe','yaw','pitch','sprint','crouch','jump','reload','weapon','jumpPress','reloadPress','ads'];
   function validateInput(c){
     if(!c||typeof c!=='object'||Array.isArray(c)||Object.keys(c).some(k=>!allowed.includes(k)))return false;
@@ -43,6 +54,12 @@
     saveAmmo(p);p.reloadUntil=0;p.reloadWeapon=-1;p.weapon=weapon;
     const slot=p.inventory[weapon];p.mag=slot.mag;p.reserve=slot.reserve;
     p.switchUntil=tick+WEAPON_LOADOUT[weapon].drawTicks;return true;
+  }
+  /** Hands over a full gun that wasn't chosen. It still takes time to draw. */
+  function giveGun(p,weapon,tick,drawn=false){
+    const w=WEAPON_LOADOUT[weapon];
+    p.reloadUntil=0;p.reloadWeapon=-1;p.weapon=weapon;p.mag=w.magSize;p.reserve=w.reserve;saveAmmo(p);
+    p.switchUntil=drawn?0:tick+w.drawTicks;
   }
   function angleDelta(a,b){return Math.atan2(Math.sin(a-b),Math.cos(a-b));}
   function movePlayer(p,c,env,dt=DT){
@@ -162,10 +179,10 @@
     clear(){const c=this.queue.at(-1)||null;this.queue=[];if(c)this.last=c;this.resetCheck();return c;}
   }
   class DuoHost{
-    constructor({mode='coop',bufferInputs=false,bufferHost=false,move,ground,ceiling=null,mantle=null,
+    constructor({mode='coop',rules='duel',bufferInputs=false,bufferHost=false,move,ground,ceiling=null,mantle=null,
       spawnPoints=[],canSee=()=>false,protectTicks=0,random=Math.random,
       ids=['p1','p2'],teams=null,scoreLimit=null,spawns=null}={}){
-      if(!['coop','pvp'].includes(mode)||typeof move!=='function'||typeof ground!=='function'||
+      if(!['coop','pvp'].includes(mode)||!Object.hasOwn(RULES,rules)||(mode==='coop'&&rules!=='duel')||typeof move!=='function'||typeof ground!=='function'||
           (ceiling!==null&&typeof ceiling!=='function')||
           (mantle!==null&&typeof mantle!=='function'))throw Error('invalid host options');
       if(!Array.isArray(ids)||ids.length<2||ids.length>MAX_PLAYERS||ids.some((id,i)=>id!=='p'+(i+1))||
@@ -174,7 +191,9 @@
       // p1 is always the host. teams is null when everyone in a PvP match is an enemy.
       this.ids=Object.freeze([...ids]);this.teams=teams?Object.freeze(Object.fromEntries(ids.map(id=>[id,teams[id]]))):null;
       const each=make=>Object.fromEntries(ids.map((id,i)=>[id,make(id,i)]));
-      this.scoreLimit=scoreLimit??10*(teams?Math.ceil(ids.length/2):1);
+      this.rules=RULES[rules];this.overtime=false;
+      // A side of two needs twice the kills.
+      this.scoreLimit=scoreLimit??this.rules.winKills*(teams?Math.ceil(ids.length/2):1);
       this.mode=mode;this.env={move,ground,ceiling,mantle};
       // PvP picks a place for every life. Co-op, or a yard with too few, keeps the fixed row.
       this.spawnPoints=mode==='pvp'&&spawnPoints.length>1?spawnPoints:null;
@@ -196,13 +215,18 @@
       // The host player is only buffered when their page predicts movement too.
       if(bufferHost)this.inputBuffer.p1=new InputBuffer();
       this.tick=0;this.score=each(()=>0);this.state='lobby';this.away=new Set();
-      this.ready=each(()=>false);this.countdownTicks=0;this.matchTicks=cfg.matchTicks;
+      this.ready=each(()=>false);this.countdownTicks=0;this.matchTicks=this.rules.matchTicks;
     }
     pickFrom(list){return list[Math.min(list.length-1,Math.floor(this.random()*list.length))];}
     /** Whether two different players can hurt each other. */
     areEnemies(a,b){return a!==b&&this.mode==='pvp'&&(!this.teams||this.teams[a]!==this.teams[b]);}
     /** A side's kills: a team's together, or one player's. */
     sideScore(id){return this.teams?this.ids.reduce((n,o)=>n+(this.teams[o]===this.teams[id]?this.score[o]:0),0):this.score[id];}
+    /** The players of the one side that is ahead, or nobody when the lead is shared. */
+    leaders(){
+      const best=Math.max(...this.ids.map(id=>this.sideScore(id))),top=this.ids.filter(id=>this.sideScore(id)===best);
+      return top.some(id=>this.areEnemies(id,top[0]))?[]:top;
+    }
     /** Far from every enemy and out of their sight. Any of the better ones, so it can't be predicted.
         `taken` are places where someone already stands. */
     chooseSpawn(enemies,taken=[]){
@@ -270,13 +294,14 @@
           }
           const next=createPlayer(this.spawns[id].x,this.spawns[id].z);
           Object.assign(p,next,{y:this.spawns[id].y||0,yaw:this.spawns[id].yaw||0,lifeId:p.lifeId+1,kills:p.kills,deaths:p.deaths});
+          if(this.rules.ladder)giveGun(p,ladderGun(p.kills,this.rules),this.tick,true);
           this.protect(id);
         }continue;}
         if(p.shield&&this.tick>=p.shield.until)this.endProtection(id);
         if(p.reloadUntil&&this.tick>=p.reloadUntil){
           if(p.reloadWeapon===p.weapon){
             const n=Math.min(WEAPON_LOADOUT[p.weapon].magSize-p.mag,p.reserve);
-            p.mag+=n;p.reserve-=n;saveAmmo(p);
+            p.mag+=n;if(!this.rules.ladder)p.reserve-=n;saveAmmo(p); // one gun only, so it never runs dry
           }
           p.reloadUntil=0;p.reloadWeapon=-1;
         }
@@ -293,7 +318,13 @@
       }
       if(this.mode==='coop'&&this.ids.every(id=>!this.players[id].alive))this.finish('squad-eliminated');
       else if(this.mode==='pvp'&&this.ids.some(id=>this.sideScore(id)>=this.scoreLimit))this.finish('score-limit');
-      else if(this.matchTicks===0)this.finish('timeout');
+      else if(this.overtime&&this.leaders().length)this.finish('next-kill');
+      else if(this.matchTicks===0){
+        // Level on time: the next kill wins, and it is a draw if nobody gets one.
+        if(this.rules.overtimeTicks&&!this.overtime&&!this.leaders().length){
+          this.overtime=true;this.matchTicks=this.rules.overtimeTicks;
+        }else this.finish('timeout');
+      }
     }
     /** One movement step from the current command, or coasting to a stop once it is too old. */
     playCommand(id){
@@ -311,7 +342,7 @@
           this.pendingActions[id]={jump:false,reload:false};
           this.lastConsumedSeq[id]=c.seq;
           movePlayer(p,command,this.env);
-          if(command.weapon!==undefined&&c.weapon!==p.weapon)equip(p,c.weapon,this.tick);
+          if(!this.rules.ladder&&command.weapon!==undefined&&c.weapon!==p.weapon)equip(p,c.weapon,this.tick);
           const w=WEAPON_LOADOUT[p.weapon];
           if(command.reload&&!p.reloadUntil&&this.tick>=p.switchUntil&&p.mag<w.magSize&&p.reserve>0){
             p.reloadUntil=this.tick+w.reloadTicks;p.reloadWeapon=p.weapon;
@@ -323,16 +354,17 @@
         (attacker!==id&&this.players[attacker]&&!this.areEnemies(attacker,id)))return false;
       const absorbed=Math.min(p.armor,damage*.5);p.armor-=absorbed;p.hp=Math.max(0,p.hp-(damage-absorbed));
       if(p.hp===0){p.alive=false;p.deaths++;if(attacker!==id&&this.players[attacker]){
-        this.score[attacker]++;this.players[attacker].kills++;}
-        p.respawnAt=this.mode==='pvp'?this.tick+cfg.respawnTicks:0;}
+        this.score[attacker]++;const killer=this.players[attacker];killer.kills++;
+        if(this.rules.ladder&&ladderGun(killer.kills,this.rules)!==killer.weapon)giveGun(killer,ladderGun(killer.kills,this.rules),this.tick);}
+        p.respawnAt=this.mode==='pvp'?this.tick+this.rules.respawnTicks:0;}
       return true;
     }
     damageRemote(dmg,attacker='p1'){return this.damage('p2',dmg,attacker);}
     snapshot(){return {tick:this.tick,mode:this.mode,state:this.state,remainingTicks:this.matchTicks,
       countdownTicks:this.countdownTicks,players:Object.fromEntries(this.ids.map(id=>[id,{...this.players[id]}])),
-      remote:{...this.players.p2},score:{...this.score},
+      remote:{...this.players.p2},score:{...this.score},...(this.overtime?{overtime:true}:{}),
       ...(this.teams?{teams:{...this.teams}}:{}),...(this.away.size?{away:this.ids.filter(id=>this.away.has(id))}:{}),
       ...(this.state==='finished'?{reason:this.reason||'complete'}:{})};}
   }
-  return Object.freeze({DuoHost,FixedClock,movePlayer,createPlayer,validateInput,WEAPON_LOADOUT,DT,RATE,MAX_PLAYERS,config:cfg});
+  return Object.freeze({DuoHost,FixedClock,movePlayer,createPlayer,validateInput,WEAPON_LOADOUT,RULES,ladderGun,DT,RATE,MAX_PLAYERS,config:cfg});
 });
