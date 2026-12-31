@@ -103,6 +103,10 @@ grenades and one kit for the whole round. Gun game has neither.
 
 The rules are in `multiplayer/items.js`; the smoke is drawn by `multiplayer/smoke-shader.js`.
 
+Muzzle flashes, sparks, dust and blasts are drawn by `multiplayer/effects.js`; what each surface throws off when
+it is hit is the `HITS` table in `index.html`. The haze that drifts through the yard is part of the fog, in
+`smoke-shader.js`. All of it is the same at every graphics level, because dust and haze can hide a player.
+
 ## The round
 
 Eliminate all ten hostiles inside 3:00. You start with 100 health and 50 armor, where armor
