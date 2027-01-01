@@ -10,11 +10,17 @@
 })(typeof globalThis!=='undefined'?globalThis:this,function(Arsenal,Items,Skins,Drops,Modes,Survival){
   'use strict';
   const DT=1/60, RATE=60, MAX_PLAYERS=4;
+  /* How long anyone can sprint, in steps: 6 s from fresh, back in 5 s of not sprinting. Run
+   * right out of breath and there is no sprinting for 1.25 s, which still leaves 1.5 s' worth.
+   * p.wind is what is left. Out of breath it counts up from -TIRED, so one number holds both. */
+  const WIND=Object.freeze({MAX:1800,RUN:5,REST:6,TIRED:450});
+  const windLeft=p=>(p.wind<0?p.wind+WIND.TIRED:p.wind)/WIND.MAX;
   const finite=Number.isFinite, clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
   const PI=Math.PI;
-  const cfg=Object.freeze({walk:4.9,sprint:7.9,crouch:2.35,aimSpeed:.6,aimBrake:25,accel:64,airAccel:11,
-    friction:11.5,gravity:-19.5,jump:6.95,doubleJump:6.05,
+  const cfg=Object.freeze({walk:4.9,sprint:7.9,crouch:2.35,aimSpeed:.6,accel:64,airAccel:11,
+    brake:25,friction:11.5,gravity:-19.5,jump:6.95,doubleJump:6.05,
     radius:.36,standHeight:1.72,crouchHeight:1.08,edge:.8, // edge: how near the end of the map anyone gets
+    vault:1.4,stepDown:.4,landingPress:.15,
     inputTimeout:15,respawnTicks:180,matchTicks:10800});
   const WEAPON_LOADOUT=Object.freeze([
     Object.freeze({id:'rifle',magSize:30,reserve:210,reloadTicks:129,drawTicks:47}),
@@ -56,7 +62,7 @@
   /** guns: the four this player chose, by number. Left out for the standard four.
    *  kit: what is fitted to each. Left out when nothing is. */
   function createPlayer(x,z,guns=null,kit=null){const four=(guns||Arsenal.DEFAULT).map((n,i)=>fit(n,kit?kit[i]:0));return {x,y:0,z,yaw:0,pitch:0,vx:0,vy:0,vz:0,grounded:true,
-    crouch:false,sprint:false,height:cfg.standHeight,jumpsLeft:1,prevJump:false,
+    crouch:false,sprint:false,height:cfg.standHeight,jumpsLeft:1,prevJump:false,wind:WIND.MAX,
     mantleT:0,mantleDur:0,mantleFrom:null,mantleTo:null,
     hp:100,armor:50,alive:true,lifeId:0,kills:0,deaths:0,weapon:0,
     inventory:four.map(w=>({mag:w.magSize,reserve:w.reserve})),
@@ -76,6 +82,32 @@
     p.switchUntil=drawn?0:tick+w.drawTicks;
   }
   function angleDelta(a,b){return Math.atan2(Math.sin(a-b),Math.cos(a-b));}
+  /** Start climbing onto a ledge, if env.mantle finds one. dir: which way the player is pushing, or null. */
+  function startClimb(p,env,dir,most){
+    const ledge=env.mantle?.(p,dir,most);
+    if(!ledge||![ledge.x,ledge.y,ledge.z].every(finite))return false;
+    const rise=ledge.y-p.y;
+    if(rise<.45||rise>most)return false;
+    p.mantleFrom={x:p.x,y:p.y,z:p.z};p.mantleTo={x:ledge.x,y:ledge.y,z:ledge.z};
+    // The speed stays in vx and vz through the climb: whoever keeps pushing runs on from the top.
+    const along=dir?Math.max(0,p.vx*dir.x+p.vz*dir.z):0;
+    p.vx=dir?dir.x*along:0;p.vz=dir?dir.z*along:0;p.vy=0;
+    p.mantleDur=clamp(.26+rise*.13,.28,.55)*(1-.25*clamp(along/cfg.sprint,0,1));
+    p.mantleT=Number.EPSILON;p.jumpsLeft=0;p.grounded=false;
+    return true;
+  }
+  /** One step of a climb: up quickly, and forward without losing the run-up. */
+  function climb(p,dt,pushing){
+    p.mantleT+=dt;
+    const t=clamp(p.mantleT/p.mantleDur,0,1),a=p.mantleFrom,b=p.mantleTo,X=b.x-a.x,Z=b.z-a.z,rise=b.y-a.y;
+    const up=1-Math.pow(1-clamp(t*1.42,0,1),2),far=Math.hypot(X,Z)||1e-6;
+    // Up to head height the body goes over as it rises. Anything taller is pulled up onto first.
+    const wait=.3*clamp((rise-1)/.6,0,1),s=clamp((t-wait)/(1-wait),0,1);
+    const pace=Math.min(2.4,Math.max(0,p.vx*X+p.vz*Z)/far*p.mantleDur/far),first=wait?0:pace;
+    const on=s*s*(3-2*s)+first*s*(1-s)*(1-s)+pace*s*s*(s-1);
+    p.x=a.x+X*on;p.z=a.z+Z*on;p.y=a.y+rise*up;
+    if(t>=1){p.mantleT=0;p.grounded=true;p.jumpsLeft=1;if(!pushing)p.vx=p.vz=0;}
+  }
   function movePlayer(p,c,env,dt=DT){
     if(!p.alive)return;
     // Follow the mouse exactly. The camera copies this yaw back, so limiting the
@@ -87,14 +119,21 @@
     p.crouch=wantsCrouch || (p.crouch && ceiling-p.y <=cfg.standHeight+.1);
     p.height=p.crouch?cfg.crouchHeight:cfg.standHeight;
     const slowed=c.ads||c.heal; // hands on the sights, or on a medical kit
-    p.sprint=!!(c.sprint&&!p.crouch&&!slowed&&c.forward>0);
+    p.sprint=!!(c.sprint&&!p.crouch&&!slowed&&c.forward>0&&p.wind>0);
+    if(p.sprint){p.wind-=WIND.RUN;if(p.wind<=0)p.wind=-WIND.TIRED;}
+    else if(p.wind<0){p.wind+=WIND.REST;if(p.wind>=0)p.wind=WIND.TIRED;}
+    else p.wind=Math.min(WIND.MAX,p.wind+WIND.REST);
     const f=c.forward,s=c.strafe,sy=Math.sin(p.yaw),cy=Math.cos(p.yaw);
     let wx=-sy*f+cy*s,wz=-cy*f-sy*s;
     const len=Math.hypot(wx,wz);if(len){wx/=len;wz/=len;}
+    const pressed=!!c.jump&&!p.prevJump;
+    p.prevJump=!!c.jump;
+    if(p.mantleT)return climb(p,dt,len>0);
     let speed=p.crouch?cfg.crouch:(p.sprint?cfg.sprint:cfg.walk);
-    // Aiming slows every gun. Brake into it, so raising the sights isn't a jolt.
     speed*=p.pace||1; // a mode can make someone faster or slower
-    if(slowed)speed=Math.max(speed*cfg.aimSpeed,Math.hypot(p.vx,p.vz)-cfg.aimBrake*dt);
+    if(slowed)speed*=cfg.aimSpeed;
+    // Brake into a slower pace, so letting go of sprint or raising the sights isn't a jolt.
+    speed=Math.max(speed,Math.hypot(p.vx,p.vz)-cfg.brake*dt);
     const accel=p.grounded?cfg.accel:cfg.airAccel;
     if(len){p.vx+=wx*accel*dt;p.vz+=wz*accel*dt;}
     if(p.grounded){const v=Math.hypot(p.vx,p.vz);if(v){
@@ -102,31 +141,20 @@
       p.vx*=Math.max(0,v-drop)/v;p.vz*=Math.max(0,v-drop)/v;
     }}
     const v=Math.hypot(p.vx,p.vz);if(v>speed){p.vx*=speed/v;p.vz*=speed/v;}
-    const pressed=!!c.jump&&!p.prevJump;
-    p.prevJump=!!c.jump;
+    const push=len?{x:wx,z:wz}:null,walked=p.grounded;
+    let jumped=false;
     if(p.grounded){p.jumpsLeft=1;
-      if(pressed&&!p.crouch){p.vy=cfg.jump;p.grounded=false;}
-    }else if(p.mantleT===0){
-      let ledge=null;
-      if(c.jump&&p.vy<2.6&&env.mantle)ledge=env.mantle(p);
-      if(ledge&&[ledge.x,ledge.y,ledge.z].every(finite)){
-        const rise=ledge.y-p.y;
-        if(rise>=.45&&rise<=1.95){p.mantleFrom={x:p.x,y:p.y,z:p.z};
-          p.mantleTo={x:ledge.x,y:ledge.y,z:ledge.z};
-          p.mantleDur=clamp(.26+rise*.13,.28,.55);p.mantleT=Number.EPSILON;
-          p.vx=p.vz=p.vy=0;p.jumpsLeft=0;
-        }
-      }else if(pressed&&p.jumpsLeft>0){p.jumpsLeft--;p.vy=cfg.doubleJump;}
-    }
-    if(p.mantleT){p.mantleT+=dt;
-      const t=clamp(p.mantleT/p.mantleDur,0,1);
-      const up=1-Math.pow(1-clamp(t*1.42,0,1),3);
-      const slide=clamp((t-.30)/.70,0,1);const smooth=slide*slide*(3-2*slide);
-      p.x=p.mantleFrom.x+(p.mantleTo.x-p.mantleFrom.x)*smooth;
-      p.z=p.mantleFrom.z+(p.mantleTo.z-p.mantleFrom.z)*smooth;
-      p.y=p.mantleFrom.y+(p.mantleTo.y-p.mantleFrom.y)*up;
-      if(t>=1){p.mantleT=0;p.grounded=true;p.jumpsLeft=1;}
-      return;
+      if(pressed&&!p.crouch){
+        // Running at something low enough to clear: go straight over it instead of jumping into it.
+        if(push&&startClimb(p,env,push,cfg.vault))return climb(p,dt,true);
+        p.vy=cfg.jump;p.grounded=false;jumped=true;
+      }
+    }else if(c.jump&&p.vy<2.6&&startClimb(p,env,push,1.95))return climb(p,dt,len>0);
+    else if(pressed&&p.jumpsLeft>0){p.jumpsLeft--;p.vy=cfg.doubleJump;}
+    else if(pressed&&p.vy<0){
+      // Pressed just before landing: keep the press, and the jump comes on the ground.
+      const below=env.ground(p.x,p.z,p.y);
+      if(p.y-(finite(below)?below:0)<-p.vy*cfg.landingPress)p.prevJump=false;
     }
     p.vy=Math.max(-46,p.vy+cfg.gravity*dt);
     const m=env.move({x:p.x,y:p.y,z:p.z},p.vx*dt,p.vz*dt,p.height);
@@ -140,7 +168,8 @@
     const ground=env.ground(p.x,p.z,Math.max(oldY,p.y)+(p.grounded?.62:0));
     if(ground!==null&&ground!==undefined&&!finite(ground))throw Error('invalid ground');
     const floor=ground==null?0:ground;
-    if(p.y<=floor+.02){p.y=floor;p.vy=0;p.grounded=true;p.jumpsLeft=Math.max(p.jumpsLeft,1);}
+    // Feet stay on the ground down slopes, steps and kerbs, instead of a small fall off each one.
+    if(p.y<=floor+(walked&&!jumped?cfg.stepDown:.02)){p.y=floor;p.vy=0;p.grounded=true;p.jumpsLeft=Math.max(p.jumpsLeft,1);}
     else p.grounded=false;
   }
   class FixedClock{
@@ -522,5 +551,5 @@
       ...(this.teams?{teams:{...this.teams}}:{}),...(this.away.size?{away:this.ids.filter(id=>this.away.has(id))}:{}),
       ...(this.state==='finished'?{reason:this.reason||'complete'}:{})};}
   }
-  return Object.freeze({DuoHost,FixedClock,movePlayer,createPlayer,validateInput,WEAPON_LOADOUT,GUNS,gunOf,RULES,scoreLimitOf,ladderGun,DT,RATE,MAX_PLAYERS,config:cfg});
+  return Object.freeze({DuoHost,FixedClock,WIND,windLeft,movePlayer,createPlayer,validateInput,WEAPON_LOADOUT,GUNS,gunOf,RULES,scoreLimitOf,ladderGun,DT,RATE,MAX_PLAYERS,config:cfg});
 });
