@@ -10,6 +10,7 @@ test('dying in the mission is shown before its report',()=>{
 test('a death that ends a match is shown before the end screen, and a new match clears it',()=>{
  a.match(body('endGame'),/if \(localMP\) ownDeath\.thenReport\(show\); else show\(\);/);
  a.match(body('resetWorldState'),/ownDeath\.clear\(\)/);
+ a.match(html,/card\(report \? null : life\);/,'no countdown to a life that will not come');
 });
 test('losing the connection keeps its own notice, apart from the death card',()=>{
  a.match(html,/dead=ns\.code==='respawning'\|\|ns\.code==='eliminated'/);
