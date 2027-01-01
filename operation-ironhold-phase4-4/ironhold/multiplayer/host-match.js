@@ -20,10 +20,10 @@
   /* hooks, all optional:
    *   stepWorld()               advance the enemies, once per tick
    *   actors()                  enemies' hitboxes
-   *   hitActor(id,pellet,aim,by) damage an enemy; true if it counted
+   *   hitActor(id,pellet,aim,by,gun) damage an enemy; true if it counted
    *   hit({part,seq,killed,target}) the host player's shot landed
    *   hurt({part,seq,killed,from,by}) the host player was hit, from that spot
-   *   news({shooter,target,part}) one joining player killed another
+   *   news({shooter,target,part,gun}) one joining player killed another
    *   shot(shot)                a joining player fired; see remote-shots.js
    *   blast(item)               a frag went off: hurt the enemies near it, and return
    *                             [{target,killed}] for the ones it hurt
@@ -307,16 +307,17 @@
           const target=pellet.targetId;let hit=false,killed=false;
           if(mode==='pvp'&&this.ids.includes(target)){
             hit=core.damage(target,pellet.damage,id);killed=hit&&!core.players[target].alive;
-            if(hit&&target===this.host)hooks.hurt?.({part:pellet.part,seq:req.seq,killed,from,...(this.many?{by:id}:{})});
+            if(hit&&target===this.host)hooks.hurt?.({part:pellet.part,seq:req.seq,killed,from,...(killed?{gun:req.weapon}:{}),...(this.many?{by:id}:{})});
           }else if(mode==='coop'&&target.startsWith('ai-')){
-            const result=hooks.hitActor?.(target,pellet,aim,id);hit=!!result;killed=!!result?.killed;if(killed)core.creditKill(id);
+            const result=hooks.hitActor?.(target,pellet,aim,id,req.weapon);hit=!!result;killed=!!result?.killed;if(killed)core.creditKill(id);
           }
           if(!hit)continue;
+          const how=killed?{gun:req.weapon}:{}; // for the list of kills
           // Everyone hears of a kill; a hit concerns only the two players in it.
           for(const to of this.clients)if(!this.many||killed||to===id||to===target)
-            this.send('hit-confirmed',{seq:req.seq,shooter:id,part:pellet.part,target,killed},to);
-          if(killed&&id!==this.host&&target!==this.host)hooks.news?.({shooter:id,target,part:pellet.part});
-          if(id===this.host)hooks.hit?.({part:pellet.part,seq:req.seq,killed,target});
+            this.send('hit-confirmed',{seq:req.seq,shooter:id,part:pellet.part,target,killed,...how},to);
+          if(killed&&id!==this.host&&target!==this.host)hooks.news?.({shooter:id,target,part:pellet.part,...how});
+          if(id===this.host)hooks.hit?.({part:pellet.part,seq:req.seq,killed,target,...how});
         }
       }
     }
