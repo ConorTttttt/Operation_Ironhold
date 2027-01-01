@@ -32,7 +32,7 @@ async function link(base,url,links){
     await h.call('lobby',{game});const {codes}=await h.until(s=>s.phase==='lobby','the lobby');
     for(const [i,j] of js.entries()){await j.call('join',{code:codes[0].code});await j.until(s=>s.phase==='lobby'&&s.you==='p'+(i+2),'joining');}
     if(game==='teams'){await h.call('partner',{id:'p2'});await js[2].until(s=>s.teams.p2===0,'the teams');}
-    await h.call('start',{});
+    await h.until(s=>s.set,'everyone being ready to connect');await h.call('start',{});
     const urls=[];for(const a of [h,...js])urls.push((await a.until(s=>s.phase==='ready','the match')).url);
     const T=Date.now(),[host,...joins]=await Promise.all(urls.map((u,i)=>link([h,...js][i].base,u,count-1)));
     const linked=Date.now()-T,ids=urls.map((_,i)=>'p'+(i+1)),t=host.q.get('teams');
