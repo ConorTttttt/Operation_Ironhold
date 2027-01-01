@@ -122,7 +122,7 @@
       this.sees=false;this.onTarget=0;this.unseen=Infinity;this.known=null;this.way=[];this.goal=null;this.thinkAt=0;
       this.trail=[];this.off={x:0,y:0,goalX:0,goalY:0,until:0};
       this.side=this.random()<.5?1:-1;this.sideFor=0;this.pause=0;this.left=0;this.nextShot=0;this.stuck=0;this.was=null;this.stale=0;this.foeHealth=0;this.duck=false;this.wishFor=0;this.heal=false;this.tossUntil=0;
-      if(p?.guns)this.weapons=p.guns.map(n=>this.all[n]);
+      if(p)this.weapons=(p.guns||[0,1,2,3]).map(n=>this.all[n]);
       const guns=this.weapons.map((w,i)=>[i,GUNS[KINDS[i]].pick]);
       let n=this.random()*guns.reduce((t,g)=>t+g[1],0);
       this.gun=(guns.find(g=>(n-=g[1])<0)||[0])[0];

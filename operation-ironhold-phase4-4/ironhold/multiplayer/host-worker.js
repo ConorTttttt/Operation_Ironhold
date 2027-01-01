@@ -11,7 +11,7 @@ const post=(type,data)=>self.postMessage({type,...data});
 function start({three,config,weapons,map,body}){
   importScripts(three);
   self.window=self; // the shared modules publish themselves on window
-  importScripts('arsenal.js','gun-skins.js','items.js','duo-core.js','hit-authority.js','weapon-accuracy.js','net-snapshot.js','shot-repeat.js','link-health.js','remote-shots.js',
+  importScripts('arsenal.js','gun-skins.js','items.js','drops.js','duo-core.js','hit-authority.js','weapon-accuracy.js','net-snapshot.js','shot-repeat.js','link-health.js','remote-shots.js',
     'map-collision.js','spawn-points.js','host-match.js','host-handover.js','ws-bridge.js','moq-bridge.js','group-tabs.js',
     ...(config.transport==='bot'||config.bots.length||config.standIns?['bot-player.js']:[]));
   const {role,mode,rules,ids,me,bots,standIns,teams,room,transport}=config,many=ids.length>2,people=ids.filter(id=>!bots.includes(id));
@@ -55,7 +55,7 @@ function publish(){
   const c=match.core;
   post('tick',{at:tickAt,stepMs,link:{waiting:match.link.waiting,leftMs:match.link.leftMs},dropped,connected:match.connected,rtt:match.rtt,shotSeq:match.localShotSeq,
     matchId:match.matchId,core:{tick:c.tick,state:c.state,reason:c.reason,countdownTicks:c.countdownTicks,
-      matchTicks:c.matchTicks,overtime:c.overtime,score:c.score,away:c.ids.filter(id=>c.away.has(id)),standIns:[...match.stood],players:c.players,items:match.items.list(),ackSeq:c.lastConsumedSeq[match.host]}});
+      matchTicks:c.matchTicks,overtime:c.overtime,score:c.score,away:c.ids.filter(id=>c.away.has(id)),standIns:[...match.stood],players:c.players,items:match.items.list(),drops:c.drops,ackSeq:c.lastConsumedSeq[match.host]}});
 }
 function loop(){
   if(!running||paused)return;
