@@ -21,7 +21,7 @@ test('both sides end up with the other one\'s details',async()=>{
   assert.deepEqual(await h.done,{ip:'127.0.0.1',local:'127.0.0.1',...mine});
 });
 test('a code never holds an internet address, and one that does is refused',()=>{
-  for(const ip of ['192.168.0.9','10.1.2.3','172.31.0.1','100.100.1.1'])assert.equal(p.readCode(p.makeCode(ip,p.newSecret())).ip,ip);
+  for(const ip of ['192.168.0.9','10.1.2.3','172.31.0.1','100.100.1.1','25.3.4.5','26.3.4.5'])assert.equal(p.readCode(p.makeCode(ip,p.newSecret())).ip,ip);
   for(const ip of ['8.8.8.8','172.32.0.1','100.128.0.1','192.169.0.1','2001:db8::1'])assert.equal(isLocal(ip),false,ip);
   assert.throws(()=>p.makeCode('8.8.8.8',p.newSecret()),/internet address/);
   const crypto=require('node:crypto'),body=Buffer.from([8,8,8,8,1,2,3,4,5]);let bits=0n,code='';

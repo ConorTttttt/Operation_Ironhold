@@ -34,12 +34,12 @@ struct Config {
     either: bool,
 }
 
-/// The ranges that the internet never carries. iroh tells the other player every address
+/// The ranges that the internet never carries, and those of Hamachi (25) and Radmin VPN (26). iroh tells the other player every address
 /// it is bound to, so nothing else may be bound.
 fn is_local(ip: IpAddr) -> bool {
     let IpAddr::V4(ip) = ip else { return false };
     let [a, b, ..] = ip.octets();
-    ip.is_private() || ip.is_loopback() || ip.is_link_local() || ip.is_documentation() || (a == 100 && (64..128).contains(&b))
+    ip.is_private() || ip.is_loopback() || ip.is_link_local() || ip.is_documentation() || (a == 100 && (64..128).contains(&b)) || a == 25 || a == 26
 }
 fn now_secs() -> Result<u64> { Ok(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs()) }
 fn valid_id(s: &str, max: usize) -> bool {
@@ -339,7 +339,7 @@ mod tests {
     #[test]
     fn only_specific_home_addresses() {
         let with=|peer:&str,bind:&str|{let mut c=config();c.peer_ip=peer.parse().unwrap();c.bind_ip=bind.parse().unwrap();validate_config(&c)};
-        for ip in ["192.168.1.5","10.0.0.2","172.20.0.9","100.101.1.1"] { assert!(with(&format!("{ip}:47443"),&format!("{ip}:47444")).is_ok(),"{ip}"); }
+        for ip in ["192.168.1.5","10.0.0.2","172.20.0.9","100.101.1.1","25.3.4.5","26.3.4.5"] { assert!(with(&format!("{ip}:47443"),&format!("{ip}:47444")).is_ok(),"{ip}"); }
         assert!(with("8.8.8.8:47443","192.168.1.5:47443").is_err());
         assert!(with("192.168.1.5:47443","8.8.8.8:47443").is_err());
         assert!(with("192.168.1.5:47443","0.0.0.0:47443").is_err());
