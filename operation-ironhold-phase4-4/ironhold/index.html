@@ -10290,8 +10290,8 @@ const localMP = (() => {
       tick:latestTick,reason:isHost?hostCore?.reason:snap?.reason,
       connected,hadSnapshot:!!snap,snapshotAgeMs:snap?now-snap.arrival:0});
     if(ns.code==='eliminated'&&own)Object.assign(ns,{title:modeUI.shown?.life?.[0]||'ELIMINATED',detail:modeUI.shown?.life?.[1]||''});
-    if(link.waiting)Object.assign(ns,{code:'disconnected',title:many?'CONNECTION LOST':'CONNECTION LOST — MATCH PAUSED',
-      detail:many?`Reconnecting, or moving to a new host. ${Math.ceil(link.leftMs/1000)}s left.`:`Reconnecting to the other player. ${Math.ceil(link.leftMs/1000)}s left.`});
+    if(link.waiting)Object.assign(ns,{code:'disconnected',title:many&&count>2?'CONNECTION LOST':'CONNECTION LOST — MATCH PAUSED',
+      detail:many&&count>2?`Reconnecting, or moving to a new host. ${Math.ceil(link.leftMs/1000)}s left.`:`Reconnecting to the other player. ${Math.ceil(link.leftMs/1000)}s left.`});
     // The host took this player off the field after losing contact.
     else if(isClient&&missing(snap).includes(me)&&state==='playing')Object.assign(ns,{code:'disconnected',title:'CONNECTION LOST',detail:'You are off the field. Rejoining the match…'});
     const ui=document.getElementById('mpLife');

@@ -70,4 +70,7 @@ These get `play` and what is in a snapshot, so they work for the host and everyo
 ## Together against the computer
 
 `sides:'squad'` makes it a co-op match (`mode` is `'coop'`), which the lobby lets one to four people into without bots.
-The soldiers live in the page (`enemyHooks` in `index.html`), and that part still only expects two players.
+The soldiers live in the page, so the page of whoever hosts runs the match, not a worker. Survival does this: its rules
+are in `survival.js`, and what the soldiers do is the SURVIVAL block in `index.html`. `waves:true` in its line of
+`modes.js` is what switches on the parts of `duo-core.js` and `host-match.js` that only it needs: one life a wave, guns
+from the soldiers, and a match that goes on while anyone is left. Its state goes out as `survival` in a snapshot.
