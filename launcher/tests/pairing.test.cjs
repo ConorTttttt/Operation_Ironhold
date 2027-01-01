@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),net=require('node:net');
-const p=require('../pairing.cjs');
+const p=require('../pairing.cjs'),{isLocal,withoutAddresses}=require('../home-network.cjs');
 const ID=c=>c.repeat(64),session={id:'abc',room:'match-1',mode:'pvp',rules:'gungame',expires:2000000000};
 const setup=async(over={})=>{const secret=p.newSecret();
   const h=p.hostPairing({secret,build:'b1',session,mine:{endpointId:ID('a'),udpPort:47443},port:0,bind:'127.0.0.1',...over});
@@ -17,8 +17,21 @@ test('a code survives being typed carelessly, and a typo is caught',()=>{
 test('both sides end up with the other one\'s details',async()=>{
   const {h,port,code}=await setup();
   const got=await p.joinPairing({code,build:'b1',mine,port});
-  assert.deepEqual(got,{ip:'127.0.0.1',session,endpointId:ID('a'),udpPort:47443});
-  assert.deepEqual(await h.done,{ip:'127.0.0.1',...mine});
+  assert.deepEqual(got,{ip:'127.0.0.1',local:'127.0.0.1',session,endpointId:ID('a'),udpPort:47443});
+  assert.deepEqual(await h.done,{ip:'127.0.0.1',local:'127.0.0.1',...mine});
+});
+test('a code never holds an internet address, and one that does is refused',()=>{
+  for(const ip of ['192.168.0.9','10.1.2.3','172.31.0.1','100.100.1.1'])assert.equal(p.readCode(p.makeCode(ip,p.newSecret())).ip,ip);
+  for(const ip of ['8.8.8.8','172.32.0.1','100.128.0.1','192.169.0.1','2001:db8::1'])assert.equal(isLocal(ip),false,ip);
+  assert.throws(()=>p.makeCode('8.8.8.8',p.newSecret()),/internet address/);
+  const crypto=require('node:crypto'),body=Buffer.from([8,8,8,8,1,2,3,4,5]);let bits=0n,code='';
+  for(const b of [...body,crypto.createHash('sha256').update(body).digest()[0]])bits=bits<<8n|BigInt(b);
+  for(let i=0;i<16;i++){code='0123456789ABCDEFGHJKMNPQRSTVWXYZ'[Number(bits&31n)]+code;bits>>=5n;}
+  assert.throws(()=>p.readCode(code),/same home network/);
+});
+test('the log says nothing about where the players are',()=>{
+  assert.equal(withoutAddresses('dial 192.168.1.20:47443 and [2001:db8::1]:5000 failed'),'dial (address) and (address) failed');
+  assert.equal(withoutAddresses('ws://127.0.0.1:9564/game on win32 10.0.22631, peers [0], 12:30:45'),'ws://127.0.0.1:9564/game on win32 10.0.22631, peers [0], 12:30:45');
 });
 test('a wrong secret and a different version are refused, and the right code still works',async()=>{
   const {h,port,code}=await setup();
@@ -67,7 +80,7 @@ test('four players join with one code, and each gets their own link to the host'
   const all=[{you:'p1',...go},...got],sessions=new Set();
   for(const a of all){assert.deepEqual([a.players,a.teams,a.order],[go.players,go.teams,go.players]);assert.equal(a.links.length,3);
     for(const l of a.links){const back=all.find(b=>b.you===l.id).links.find(x=>x.id===a.you);sessions.add(l.session.id);
-      assert.deepEqual(l.session,back.session);assert.deepEqual(l.peer,{ip:'127.0.0.1',...back.mine});assert.notEqual(l.role,back.role);}}
+      assert.deepEqual(l.session,back.session);assert.deepEqual(l.peer,{ip:'127.0.0.1',...back.mine});assert.notEqual(l.role,back.role);assert.equal(l.local,'127.0.0.1');}}
   assert.equal(sessions.size,6);
   assert.equal(l.h.start(),null);
 });

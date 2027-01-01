@@ -130,12 +130,12 @@ def main():
     commands=p.add_subparsers(dest='cmd',required=True)
     h=commands.add_parser('host',help='create public session and host offer')
     h.add_argument('--dir',required=True);h.add_argument('--ip',required=True);h.add_argument('--port',type=int,default=47443)
-    h.add_argument('--bind-ip',default='0.0.0.0');h.add_argument('--room',default='ironhold45')
+    h.add_argument('--bind-ip',help='default: --ip');h.add_argument('--room',default='ironhold45')
     h.add_argument('--mode',choices=('coop','pvp'),default='coop');h.add_argument('--minutes',type=int,default=60)
     c=commands.add_parser('client',help='use host public session, generate independent client identity')
     c.add_argument('--dir',required=True);c.add_argument('--session',required=True)
     c.add_argument('--ip',required=True);c.add_argument('--port',type=int,default=47444)
-    c.add_argument('--bind-ip',default='0.0.0.0')
+    c.add_argument('--bind-ip',help='default: --ip')
     f=commands.add_parser('finish',help='pin other participant public offer')
     f.add_argument('--dir',required=True);f.add_argument('--peer-offer',required=True)
     a=p.parse_args()
@@ -145,8 +145,8 @@ def main():
                  'session_id':secrets.token_hex(12),
                  'content_sha256':hashlib.sha256(INDEX.read_bytes()).hexdigest(),
                  'expires_unix':int(time.time())+a.minutes*60}
-        new_local(a.dir,session,'host',ipv4(a.ip),a.port,a.bind_ip)
-    elif a.cmd=='client':new_local(a.dir,load(a.session),'client',ipv4(a.ip),a.port,a.bind_ip)
+        new_local(a.dir,session,'host',ipv4(a.ip),a.port,a.bind_ip or a.ip)
+    elif a.cmd=='client':new_local(a.dir,load(a.session),'client',ipv4(a.ip),a.port,a.bind_ip or a.ip)
     else:finish(a.dir,a.peer_offer)
 
 if __name__=='__main__':

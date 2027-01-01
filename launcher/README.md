@@ -23,9 +23,10 @@ Someone who leaves a match, or is out of contact for six seconds, is replaced by
 
 - `main.cjs` unpacks the game, launcher and network driver to the player's app data folder and starts `app.cjs`.
 - `app.cjs` serves the game to this PC only, and runs the existing sidecar and native driver unchanged.
-- `pairing.cjs` replaces swapping session and offer files. The code holds the host's address and a one-off 40-bit secret. Both sides prove they know it before exchanging public keys. Private keys never leave a PC. Codes work for one match, and 10 wrong tries cancel one.
+- `pairing.cjs` replaces swapping session and offer files. The code holds the host's address on the home network and a one-off 40-bit secret. Both sides prove they know it before exchanging public keys. Private keys never leave a PC. Codes work for one match, and 10 wrong tries cancel one.
 - Both PCs must have the same build. The app compares versions and says so if they differ.
 - A connection lasts up to 4 hours. Only for a home network: there is no relay and no Holochain admission.
+- No internet address is shown or sent (`home-network.cjs`). Codes hold only addresses that the internet doesn't route, and only PCs with such an address can connect or be connected to. The network driver uses just the one address a match needs, because it tells the other player every address it has, and it never asks the router to open a port. The page shows no addresses and the log leaves them out. A private network such as Tailscale counts as a home network. To play with someone elsewhere without that, use Game Hub, which has a relay.
 
 Network use: TCP 47445 on the host while it waits for a player, and UDP from 47443 up on both PCs for the match. With three or four players every PC uses one UDP port per other player, 47443, 47453 and 47463, and 47473 to measure connections in the lobby.
 

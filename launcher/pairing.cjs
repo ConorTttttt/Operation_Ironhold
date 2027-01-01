@@ -5,7 +5,7 @@
  * what it sent. Only public details cross: private keys never leave a PC.
  */
 const crypto=require('node:crypto'),net=require('node:net'),fs=require('node:fs'),path=require('node:path');
-const {rank}=require('./quality.cjs');
+const {rank}=require('./quality.cjs'),{isLocal}=require('./home-network.cjs');
 // The game is beside this folder in the app, and further away in the repository.
 const shared=f=>require(['../game','../operation-ironhold-phase4-4/ironhold'].map(d=>path.join(__dirname,d,'multiplayer',f)).find(f=>fs.existsSync(f)));
 const Modes=shared('modes.js'),Maps=shared('maps.js');
@@ -17,6 +17,7 @@ const checksum=b=>crypto.createHash('sha256').update(b).digest()[0];
 function parseIp(ip){
   const p=String(ip).split('.');
   if(p.length!==4||p.some(x=>!/^\d{1,3}$/.test(x)||+x>255))throw Error('IPv4 address required');
+  if(!isLocal(p.map(Number).join('.')))throw Error('A join code never holds an internet address');
   return Buffer.from(p.map(Number));
 }
 function makeCode(ip,secret){
@@ -33,7 +34,9 @@ function readCode(text){
   const all=Buffer.alloc(10);for(let i=9;i>=0;i--){all[i]=Number(bits&255n);bits>>=8n;}
   const body=all.subarray(0,9);
   if(checksum(body)!==all[9])throw bad();
-  return {ip:[...body.subarray(0,4)].join('.'),secret:Buffer.from(body.subarray(4))};
+  const ip=[...body.subarray(0,4)].join('.');
+  if(!isLocal(ip))throw Object.assign(Error('That code is for a PC on the internet. Ironhold only connects PCs on the same home network.'),{friendly:true});
+  return {ip,secret:Buffer.from(body.subarray(4))};
 }
 const newSecret=()=>crypto.randomBytes(5);
 // Slow on purpose: the secret is short enough to type.
@@ -63,11 +66,14 @@ function lines(socket,onLine){
 const send=(s,v)=>s.write(JSON.stringify(v)+'\n');
 
 /** Wait for the joining player. `mine` is {endpointId, udpPort}; resolves to
- *  their {ip, endpointId, udpPort} once they have proved they know the code. */
+ *  their {ip, endpointId, udpPort}, and the address of this PC they reached as `local`,
+ *  once they have proved they know the code. */
 function hostPairing({secret,build,session,mine,port=PORT,bind='0.0.0.0',admit=null}){
   const key=stretch(secret),open=new Set();let wrong=0,settle,fail;
   const done=new Promise((a,b)=>{settle=a;fail=b;});done.catch(()=>{});
   const server=net.createServer(s=>{
+    // Somebody on the internet learns nothing, not even that this is Ironhold.
+    if(!isLocal(plainIp(s.remoteAddress))){s.destroy();return;}
     open.add(s);s.on('close',()=>open.delete(s));s.on('error',()=>{});
     if(open.size>8){s.destroy();return;}
     s.setTimeout(10000,()=>s.destroy());
@@ -82,10 +88,10 @@ function hostPairing({secret,build,session,mine,port=PORT,bind='0.0.0.0',admit=n
         return;
       }
       if(!HEX64.test(m.endpointId)||!validPort(m.udpPort)||m.endpointId===mine?.endpointId){s.destroy();return;}
-      if(admit){admit(s,{ip:plainIp(s.remoteAddress),endpointId:m.endpointId,udpPort:m.udpPort},(...parts)=>mac(key,...parts,nonce,m.nonce));return;}
+      if(admit){admit(s,{ip:plainIp(s.remoteAddress),local:plainIp(s.localAddress),endpointId:m.endpointId,udpPort:m.udpPort},(...parts)=>mac(key,...parts,nonce,m.nonce));return;}
       const reply={session,...mine};
       s.end(JSON.stringify({...reply,mac:mac(key,'host',nonce,m.nonce,reply)})+'\n');
-      settle({ip:plainIp(s.remoteAddress),endpointId:m.endpointId,udpPort:m.udpPort});
+      settle({ip:plainIp(s.remoteAddress),local:plainIp(s.localAddress),endpointId:m.endpointId,udpPort:m.udpPort});
       server.close();
     });
   });
@@ -130,7 +136,7 @@ function hostLobby({secret,build,room,expires,game,mine,bots:skill=null,probe=nu
   const peers=()=>[{key:mine[0].endpointId,ip:null,port:probe},...members.map(m=>({key:m.peer.endpointId,ip:m.peer.ip,port:m.probe}))].filter(p=>p.port);
   const set=()=>members.length+1>=least()&&members.every(m=>m.places);
   const view=()=>({game,map,order:ranked().order,measured:!!ranked().average,set:set(),peers:peers(),most:mine.length+1,least:least(),players:people(),bots:botIds(),skill,teams:teams()});
-  const update=()=>{for(const m of members)m.say({lobby:{...view(),you:idOf(m)}});changed({...view(),ips:members.map(m=>m.peer.ip)});};
+  const update=()=>{for(const m of members)m.say({lobby:{...view(),you:idOf(m)}});changed(view());};
   const pair=hostPairing({secret,build,port,bind,admit(s,peer,sign){
     if(over||members.length>=mine.length||members.some(m=>m.peer.endpointId===peer.endpointId)){s.end(JSON.stringify({error:'full'})+'\n');return;}
     let out=0,back=0;
@@ -150,7 +156,7 @@ function hostLobby({secret,build,room,expires,game,mine,bots:skill=null,probe=nu
   const beat=setInterval(update,BEAT_MS);
   const close=()=>{over=true;clearInterval(beat);pair.close();};
   pair.done.catch(()=>{over=true;clearInterval(beat);});
-  return {listening:pair.listening,failed:pair.done,close,view:()=>({...view(),ips:members.map(m=>m.peer.ip)}),
+  return {listening:pair.listening,failed:pair.done,close,view,
     setBots(to){if(!over&&playing.bots!==false&&(to===null||SKILLS.includes(to))){skill=to;update();}},
     setPartner(id){const m=id==='bot'?id:members.find(x=>idOf(x)===id);if(m&&!over){partner=m;update();}},
     start(){
@@ -164,7 +170,7 @@ function hostLobby({secret,build,room,expires,game,mine,bots:skill=null,probe=nu
         for(const [x,y] of [[a,b],[b,a]])links[x].push({id:players[y],role:x<y?'host':'client',place:place(x,y),session,peer:{ip:all[y].ip,...all[y].places[place(y,x)]}});
       }
       members.forEach((m,i)=>m.say({start:{game,you:players[i+1],players,bots,skill,teams:sides,order,links:links[i+1]}},true));
-      pair.stop();return {game,players,bots,skill,teams:sides,order,links:links[0].map(({place,...l})=>({...l,mine:mine[place]}))};
+      pair.stop();return {game,players,bots,skill,teams:sides,order,links:links[0].map(({place,...l},i)=>({...l,mine:mine[place],...(members[i]&&{local:members[i].peer.local})}))};
     }};
 }
 const goodPlayers=(a,least)=>Array.isArray(a)&&a.length>=least&&a.length<=4&&a.every((id,i)=>id==='p'+(i+1));
@@ -173,19 +179,20 @@ const goodBots=(g,all)=>Array.isArray(g.bots)&&g.bots.length<=all.length-2&&g.bo
   &&(g.skill===null?!g.bots.length:SKILLS.includes(g.skill));
 const goodTeams=(t,players)=>t===null||!!t&&typeof t==='object'&&Object.keys(t).length===players.length&&players.every(id=>t[id]===0||t[id]===1);
 const goodOrder=(o,players)=>Array.isArray(o)&&o.length===players.length&&players.every(id=>o.includes(id));
-const goodPeers=a=>Array.isArray(a)&&a.length<=4&&a.every(p=>!!p&&HEX64.test(p.key)&&validPort(p.port)&&(p.ip===null||net.isIPv4(p.ip)));
+const goodPeers=a=>Array.isArray(a)&&a.length<=4&&a.every(p=>!!p&&HEX64.test(p.key)&&validPort(p.port)&&(p.ip===null||isLocal(p.ip)));
 const goodLinks=(a,g)=>Array.isArray(a)&&a.length===g.players.length-g.bots.length-1&&a.every((l,i)=>!!l&&l.id===g.players.filter(id=>id!==g.you)[i]&&l.role===(g.you<l.id?'host':'client')
-  &&l.place===i&&goodSession(l.session)&&goodPlace(l.peer)&&(l.peer.ip===null?l.id==='p1':net.isIPv4(l.peer.ip)));
+  &&l.place===i&&goodSession(l.session)&&goodPlace(l.peer)&&(l.peer.ip===null?l.id==='p1':isLocal(l.peer.ip)));
 const goodSession=v=>!!v&&SAFE.test(v.id)&&SAFE.test(v.room)&&['pvp','coop'].includes(v.mode)&&Modes.RULE_NAMES.includes(v.rules)&&Number.isInteger(v.expires);
 
-/** Join with a code. Resolves to {ip, endpointId, udpPort, session} of the host.
+/** Join with a code. Resolves to {ip, endpointId, udpPort, session} of the host, and the
+ *  address this PC reached it from as `local`.
  *  With three or four players `onLobby` first gets each lobby change and the lobby's
  *  key, `details` is asked once for {places, probe}, `results` for what was measured, and
  *  the result is {ip, you, players, bots, skill, teams, order, links:[{id, role, mine, peer, session}]}. */
 function joinPairing({code,build,mine,port=PORT,timeout=8000,signal,onLobby=()=>{},details=async()=>({}),results=()=>({})}){
   const {ip,secret}=readCode(code),key=stretch(secret);
   return new Promise((resolve,reject)=>{
-    const s=net.connect({host:ip,port});let nonces=null,count=0,beat=null,places=null;
+    const s=net.connect({host:ip,port});let local=null;s.on('connect',()=>{local=plainIp(s.localAddress);});let nonces=null,count=0,beat=null,places=null;
     const end=e=>{clearInterval(beat);s.destroy();reject(count?friendly(e.message==='Cancelled.'?e.message:'The host closed the match, or the connection to it was lost.'):e);};
     const inLobby=m=>{
       const {body}=m,bad=()=>end(friendly('The host sent details that could not be verified.'));
@@ -202,13 +209,13 @@ function joinPairing({code,build,mine,port=PORT,timeout=8000,signal,onLobby=()=>
       if(!g||!lobbyMode(g.game)||!goodPlayers(g.players,lobbyMode(g.game).sides==='squad'?2:3)||!g.players.includes(g.you)||g.you==='p1'||!goodBots(g,g.players)||!goodTeams(g.teams,g.players)
         ||!goodOrder(g.order,g.players.filter(id=>!g.bots.includes(id)))||!goodLinks(g.links,g)||!places||places.length<g.links.length){bad();return;}
       clearInterval(beat);s.removeAllListeners('close');s.destroy();
-      resolve({ip,...g,links:g.links.map(({place,...l})=>({...l,mine:places[place],peer:{...l.peer,ip:l.peer.ip??ip}}))});
+      resolve({ip,...g,links:g.links.map(({place,...l})=>({...l,mine:places[place],local,peer:{...l.peer,ip:l.peer.ip??ip}}))});
     };
     signal?.addEventListener('abort',()=>end(friendly('Cancelled.')),{once:true});
-    s.setTimeout(timeout,()=>end(friendly(`Could not reach the host at ${ip}. Check that both PCs are on the same network, and that the host allowed Ironhold through its firewall.`)));
+    s.setTimeout(timeout,()=>end(friendly(`Could not reach the host. Check that both PCs are on the same network, and that the host allowed Ironhold through its firewall.`)));
     s.on('error',e=>end(friendly(e.code==='ECONNREFUSED'
-      ?`The PC at ${ip} is not waiting for a player. Ask the host for a new code.`
-      :`Could not reach the host at ${ip} (${e.code||e.message}). Check that both PCs are on the same network.`)));
+      ?'That PC is not waiting for a player. Ask the host for a new code.'
+      :`Could not reach the host (${e.code||'no answer'}). Check that both PCs are on the same network.`)));
     s.on('close',()=>end(friendly('The host closed the connection. Ask for a new code.')));
     lines(s,m=>{
       if(!nonces){
@@ -225,7 +232,7 @@ function joinPairing({code,build,mine,port=PORT,timeout=8000,signal,onLobby=()=>
         end(friendly('The host sent details that could not be verified.'));return;
       }
       s.removeAllListeners('close');s.destroy();
-      resolve({ip,...reply});
+      resolve({ip,local,...reply});
     });
   });
 }
