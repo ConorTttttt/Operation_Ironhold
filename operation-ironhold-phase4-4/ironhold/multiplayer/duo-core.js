@@ -365,6 +365,7 @@
     setGuns(id,guns,kit=null){
       const p=this.players[id];
       if(!p||this.rules.ladder||!['lobby','countdown'].includes(this.state)||!Arsenal.validPick(guns)||kit&&!Arsenal.validKit(kit,guns))return false;
+      if(this.rules.quiet)({guns,kit}=Arsenal.quiet(guns,kit));
       const {inventory,mag,reserve,guns:own,kit:fitted}=createPlayer(0,0,Arsenal.isDefault(guns)?null:guns,kit?.some(Boolean)?kit:null);
       delete p.guns;delete p.kit;Object.assign(p,{inventory,mag,reserve,weapon:0},own&&{guns:own},fitted&&{kit:fitted});return true;
     }
@@ -453,7 +454,7 @@
       this.logic?.step?.(this);
       const ended=this.logic?.over?.(this);
       if(ended)this.finish(ended);
-      else if(this.mode==='coop'&&this.ids.every(id=>!this.players[id].alive))this.finish('squad-eliminated');
+      else if(this.mode==='coop'&&this.ids.every(id=>!this.players[id].alive)&&!this.logic?.allDown?.(this))this.finish('squad-eliminated');
       else if(this.mode==='pvp'&&this.ids.some(id=>this.sideScore(id)>=this.scoreLimit))this.finish('score-limit');
       else if(this.overtime&&this.leaders().length)this.finish('next-kill');
       else if(this.matchTicks===0&&!this.logic?.timeUp?.(this)){

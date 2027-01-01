@@ -60,7 +60,7 @@ function openBrowser(url){
 /* ---- the app ------------------------------------------------------------- */
 async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairing.PORT}){
   const maps=require(path.join(game,'multiplayer/maps.js'));
-  const {Modes}=pairing,offered=Modes.LIST.filter(m=>!m.hidden).map(({id,name,group,sides,note,bots})=>({id,name,group,sides,note,bots:bots!==false}));
+  const {Modes}=pairing,offered=Modes.LIST.filter(m=>!m.hidden).map(({id,name,group,sides,note,bots,map})=>({id,name,group,sides,note,bots:bots!==false,map}));
   const page=fs.readFileSync(path.join(__dirname,'page.html'),'utf8')
     .replace('__MODES__',JSON.stringify(offered))
     .replace('__MAPS__',JSON.stringify(maps.LIST.map(({id,name,note,about,views})=>({id,name,note,about,views}))));
@@ -178,7 +178,7 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
     state={phase:'starting'};
     const ips=await addresses();
     if(!ips.length)throw Error('This PC is not connected to a network.');
-    const places=await identities(),secret=pairing.newSecret(),playing=pairing.lobbyMode(game),mode=playing.sides==='squad'?'coop':'pvp',session={room:roomOn(map),mode,rules:playing.rules};
+    const places=await identities(),secret=pairing.newSecret(),playing=pairing.lobbyMode(game),mode=playing.sides==='squad'?'coop':'pvp',session={room:roomOn(playing.map||map),mode,rules:playing.rules};
     if(run.cancelled)return;
     const codes=ips.map(a=>({...a,code:pairing.makeCode(a.ip,secret)}));
     const probe=await measure(run,places[0],pairing.stretch(secret));

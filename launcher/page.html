@@ -82,6 +82,7 @@ const MODES=__MODES__,modeOf=id=>MODES.find(m=>m.id===id);let mode=MODES[0];
 function pick(id){
   mode=modeOf(id)||MODES[0];$(mode.id).checked=true;
   $('modeNote').textContent=mode.note+(mode.sides==='pair'?'':mode.sides==='squad'?' One to four players.':mode.bots?' Up to four players, and bots can fill in.':' Up to four players.');
+  drawMap({phase:'idle'});
 }
 for(const group of new Set(MODES.map(m=>m.group))){
   const set=document.createElement('fieldset'),legend=document.createElement('legend'),row=document.createElement('div');legend.textContent=group;row.className='picks';
@@ -91,11 +92,10 @@ for(const group of new Set(MODES.map(m=>m.group))){
   }
   set.append(legend,row);$('modes').append(set);
 }
-{let was='';try{was=localStorage.getItem('ironhold-mode');}catch{}pick(was);}
 $('hostGo').onclick=()=>mode.sides==='pair'?call('host',{mode:mode.id,map:map()}):call('lobby',{game:mode.id,bots:mode.bots&&fill||null,map:map()});
 /* The maps, from multiplayer/maps.js, each with its pictures. The one chosen last is offered again, and hosting and practice share the choice. */
 const MAPS=__MAPS__,picture=(m,n)=>`/assets/maps/pictures/${m.id}-${n}.jpg`,loaded={};let chosen=MAPS[0],on=null,shown=null;
-const map=()=>chosen.id;
+const here=()=>MAPS.find(m=>m.id===mode.map)||chosen,map=()=>here().id; // some modes are made for one map
 function look(m,n){
   const src=picture(m,n),img=loaded[src]??=Object.assign(new Image(),{src,alt:'',className:n==='plan'?'plan':''});shown=img;$('place').classList.toggle('plan',n==='plan');
   img.decode().then(()=>{if(shown===img)$('view').replaceChildren(img);}).catch(()=>{if(shown===img)$('view').replaceChildren();});
@@ -112,7 +112,7 @@ for(const m of MAPS){
   name.textContent=m.name;note.textContent=m.note;card.append(Object.assign(new Image(),{src:picture(m,'small'),alt:''}),name,note);label.append(input,card);$('maps').append(label);
 }
 try{chosen=MAPS.find(m=>m.id===localStorage.getItem('ironhold-map'))||chosen;}catch{}
-$('map-'+chosen.id).checked=true;show(chosen);
+$('map-'+chosen.id).checked=true;{let was='';try{was=localStorage.getItem('ironhold-mode');}catch{}pick(was);}
 // Practice needs no connection, so it is only a page to open. Each room name makes a different yard; its first word can name another map.
 try{$('skill').value=localStorage.getItem('ironhold-bot')||'easy';}catch{}
 $('bot').onclick=()=>{const bot=$('skill').value;try{localStorage.setItem('ironhold-bot',bot);}catch{}
@@ -150,8 +150,8 @@ function drawGroup(s){
 }
 /* Once a match is being set up its map is settled. Whoever joins sees the host's. */
 function drawMap(s){
-  if(leaving)return;const open=['idle','error'].includes(s.phase),m=s.phase==='lobby'&&MAPS.find(m=>m.id===s.map)||chosen;
-  $('mapPick').hidden=!open;if(on!==m)show(m);
+  if(leaving)return;const open=['idle','error'].includes(s.phase),m=s.phase==='lobby'&&MAPS.find(m=>m.id===s.map)||here();
+  $('mapPick').hidden=!open||!!mode.map;if(on!==m)show(m);
 }
 {const drawPair=draw;draw=s=>{drawPair(s);drawGroup(s);drawMap(s);};}
 $('groupNet').onchange=()=>$('groupShow').textContent=$('groupNet').value;

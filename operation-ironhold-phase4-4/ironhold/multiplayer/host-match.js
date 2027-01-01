@@ -25,6 +25,7 @@
    *   hit({part,seq,killed,target}) the host player's shot landed
    *   hurt({part,seq,killed,from,by}) the host player was hit, from that spot
    *   news({shooter,target,part,gun}) one joining player killed another
+   *   fired(id,p)               anyone fired, with what they have in hand
    *   shot(shot)                a joining player fired; see remote-shots.js
    *   blast(item)               a frag went off: hurt the enemies near it, and return
    *                             [{target,killed}] for the ones it hurt
@@ -299,7 +300,7 @@
             spreadRadians:this.accuracy[id].spread(p)});
         if(shot.status!=='fired')continue;
         const spread=this.accuracy[id].spread(p);
-        this.accuracy[id].fired(p);core.endProtection(id);
+        this.accuracy[id].fired(p);core.endProtection(id);hooks.fired?.(id,p);
         p.mag=shot.remainingMag;p.inventory[p.weapon].mag=p.mag;
         const from=playerActor(id,p).eye;
         const seen=RemoteShots.describe({tick:core.tick,seq:req.seq,weapon:req.weapon,from,aim,spread,pellets:shot.pellets});

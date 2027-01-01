@@ -74,3 +74,8 @@ The soldiers live in the page, so the page of whoever hosts runs the match, not 
 are in `survival.js`, and what the soldiers do is the SURVIVAL block in `index.html`. `waves:true` in its line of
 `modes.js` is what switches on the parts of `duo-core.js` and `host-match.js` that only it needs: one life a wave, guns
 from the soldiers, and a match that goes on while anyone is left. Its state goes out as `survival` in a snapshot.
+
+The stealth mission uses the same parts, and adds its own. `mode-stealth.js` has the charges, checkpoints and way out,
+`stealth.js` has what guards see and hear and where they walk, and the STEALTH block in `index.html` puts both to work on
+the soldiers. Its line in `modes.js` has `quiet:true`, which fits everyone's guns with suppressors, and `map:'night'`,
+which makes the launcher offer that map only. `allDown(core)` in its rules returns true to go on when nobody is standing.
