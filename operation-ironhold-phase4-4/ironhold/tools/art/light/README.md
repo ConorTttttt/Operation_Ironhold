@@ -11,6 +11,8 @@ pillow, Playwright, and three.js r128 at /tmp/three.min.js, and takes about two 
     ./bake scene.bin light.txt yard 144 160
     python3 pack.py yard light.json ../../../assets/light/yard.bin
 
+The depot has 67 lamps: `40 24` already looks clean there, and takes about a minute.
+
 The grid and the file's name are each map's `light` in `multiplayer/maps.js`. It can also say `floor`, `bounce` and `sky` (see below).
 The sun and the `lamps` are in the map's own file. Lamps are all in the baked light, with their shadows; sun is only bounced, as the
 game draws it live. Fewer rays (the last two numbers of `bake`) give a quick, grainy look.
