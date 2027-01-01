@@ -244,6 +244,19 @@
   @keyframes killmsg{0%{opacity:0;transform:translateX(-50%) scale(1.3)}8%{opacity:1;transform:translateX(-50%)}
     75%{opacity:1}100%{opacity:0;transform:translateX(-50%)}}
 
+  /* this player's own death: see OWN DEATH */
+  #deathCard{position:absolute;left:0;right:0;top:23%;padding:20px 0 22px;text-align:center;opacity:0;
+    background:linear-gradient(90deg,rgba(8,3,4,0),rgba(8,3,4,.80) 30%,rgba(8,3,4,.80) 70%,rgba(8,3,4,0));text-shadow:0 2px 9px #000;}
+  #deathCard.on{opacity:1;animation:died .38s cubic-bezier(.2,.9,.3,1);}
+  #deathTitle{font-size:54px;line-height:1;font-weight:900;letter-spacing:.2em;padding-left:.2em;color:#ff4d42;}
+  #deathBy{margin-top:13px;font-size:15px;font-weight:700;letter-spacing:.14em;color:#fff;} #deathBy:empty{display:none;}
+  #deathNext{margin-top:11px;font-size:13px;font-weight:600;letter-spacing:.08em;color:#dfe6ec;} #deathNext:empty{display:none;}
+  #deathBar{display:none;width:230px;height:4px;margin:10px auto 0;background:rgba(255,255,255,.2);} #deathBar.on{display:block;}
+  #deathBar span{display:block;height:100%;background:#fff;transform-origin:left;}
+  #hud.dead #gunMsg{top:64%;}
+  @keyframes died{from{opacity:0;transform:scale(1.25)}to{opacity:1;transform:none}}
+  #hud.dead :is(#cross,#dmgDirs,#killMsg,#vitals,#slots,#ammo,#healBar,#takeBar,#ammoGot,#fragWarn){visibility:hidden;}
+
   /* damage direction */
   #dmgDirs{position:absolute;left:50%;top:50%;width:0;height:0;}
   .dmgArc{position:absolute;left:-160px;top:-160px;width:320px;height:320px;opacity:0;}
@@ -547,6 +560,7 @@
   <div id="feed"></div>
   <div id="killMsg"></div>
   <div id="gunMsg"></div>
+  <div id="deathCard" role="status" aria-live="polite"><div id="deathTitle">YOU DIED</div><div id="deathBy"></div><div id="deathNext"></div><div id="deathBar"><span></span></div></div>
   <div id="comms"></div>
 
   <div id="vitals">
@@ -869,7 +883,7 @@ function mergeGeoms(list){
    for any that can't be loaded (for example when opened straight from disk)
    ========================================================================= */
 const SFX = (function(){
-  let ctx=null, master=null, output=null, noiseBuf=null, ready=false, ambNodes=[];
+  let ctx=null, master=null, output=null, ears=null, noiseBuf=null, ready=false, ambNodes=[];
   let verbSend=null, volume=1;
   const LOUDNESS = 0.85;
   const SOUNDS = {                          // name: how many recordings there are of it
@@ -919,7 +933,9 @@ const SFX = (function(){
     /* volume comes after it, so turning the game down doesn't change its character */
     output = ctx.createGain(); output.gain.value = LOUDNESS*volume;
     master = ctx.createGain();
-    master.connect(comp); comp.connect(output); output.connect(ctx.destination);
+    /* wide open, except while this player is dead */
+    ears = ctx.createBiquadFilter(); ears.type='lowpass'; ears.Q.value=.5; ears.frequency.value=ctx.sampleRate/2;
+    master.connect(comp); comp.connect(ears); ears.connect(output); output.connect(ctx.destination);
 
     const len = ctx.sampleRate*2;
     noiseBuf = ctx.createBuffer(1,len,ctx.sampleRate);
@@ -1355,6 +1371,14 @@ const SFX = (function(){
     play('land', {gain:.8, delay:.12, rate:.85});
     tone({type:'sine',f0:190,f1:38,dur:.9,gain:.34,lp:400});
     noise({type:'lowpass',freq:900,sweep:120,gain:.22,dur:.8,atk:.01});
+    tone({type:'triangle',f0:294,f1:277,dur:.5,gain:.16,delay:.10});
+    tone({type:'triangle',f0:196,f1:147,dur:1.1,gain:.18,delay:.42});
+  }
+  /** The world goes dull while this player is dead. */
+  function muffle(on){
+    if (!ears) return;
+    const f = ears.frequency, t = ctx.currentTime;
+    f.cancelScheduledValues(t); f.setValueAtTime(f.value, t); f.exponentialRampToValueAtTime(on?480:ctx.sampleRate/2, t+(on?.5:.2));
   }
   function heartbeat(){
     tone({type:'sine',f0:62,f1:34,dur:.16,gain:.42,lp:180});
@@ -1376,7 +1400,7 @@ const SFX = (function(){
 
   return { init, setVolume, notice, listen, useGun, gunshot, whizz, radio, dryFire, magOut, magIn, boltClick, draw, select,
            pumpSound, boltCycle, caseLand, caseSettle, caseEject, gunDrop, footstep, jumpSound, landSound, impactWall, impactFlesh, hitBeep, pin, blast, bounce, hiss, kit, ammo,
-           killChime, enemyDeath, death, heartbeat, damageTaken, alarm, suspend, resume,
+           killChime, enemyDeath, death, muffle, heartbeat, damageTaken, alarm, suspend, resume,
            get state(){ return {context:ctx&&ctx.state, voices, missing:Object.entries(SOUNDS)
              .filter(([n,c])=>(buffers[n]||[]).length!==(c||1)).map(([n])=>n)}; },
            get tap(){ return {ctx, master:output}; } };
@@ -1389,7 +1413,7 @@ const SFX = (function(){
                      bullets:[{end:Vector3, kind:'wall'|'body'|'miss'}], hitMe}
      'hurt'         you were hit, once a shot however many pellets: {from:{x,y,z}}
      'kill'         you killed someone: {victim, head}
-     'death'        someone killed you: {killer, head}
+     'death'        someone killed you: {killer, head, how}; OWN DEATH shows and sounds it
    The effects themselves (fxImpactWall, fxImpactFlesh) already make impact sounds. */
 const combatListeners = { 'remote-shot':[], hurt:[], kill:[], death:[] };
 function onCombat(type, fn){ combatListeners[type].push(fn); }
@@ -1400,7 +1424,6 @@ onCombat('remote-shot', e => {
 });
 onCombat('hurt', () => SFX.damageTaken());
 onCombat('kill', e => SFX.killChime(e.head));
-onCombat('death', () => SFX.death());
 
 /** The crack of the closest bullet, if any passed within 3 m of this player's head. */
 function bulletsPast(from, ends){
@@ -1957,7 +1980,7 @@ function shadeCorners(){
 const compMat = postMat(`
   uniform sampler2D tScene, tBloom;
   uniform vec2  res;
-  uniform float time, bloom, vig, dmg, low, ab, flash, scope;
+  uniform float time, bloom, vig, dmg, low, ab, flash, scope, dead;
   uniform float grade, exposure, contrast, grainAmount;
   varying vec2 vUv;
   vec3 aces(vec3 x){
@@ -2013,6 +2036,9 @@ const compMat = postMat(`
       col = mix(col, g, scope);
     }
 
+    /* dead: the colour drains away and the edges close in */
+    col = mix(col, vec3(dot(col, vec3(0.2126,0.7152,0.0722)))*vec3(0.80,0.70,0.70), dead*0.90);
+    col = mix(col, vec3(0.10,0.0,0.0), dead*0.75*smoothstep(0.04, 0.42, r2));
     col = mix(col, vec3(0.52,0.02,0.02), dmg*0.42);
     float edge = smoothstep(0.05, 0.30, r2);
     col = mix(col, mix(col, vec3(0.42,0.0,0.0), 0.8), low*edge);
@@ -2025,7 +2051,7 @@ const compMat = postMat(`
   }`, {
     tScene:{value:null}, tBloom:{value:null}, res:{value:new THREE.Vector2()},
     time:{value:0}, bloom:{value:0.49}, vig:{value:0.43}, dmg:{value:0}, low:{value:0},
-    ab:{value:0.5}, flash:{value:0}, scope:{value:0},
+    ab:{value:0.5}, flash:{value:0}, scope:{value:0}, dead:{value:0},
     grade:{value:0.9}, exposure:{value:MAP.exposure}, contrast:{value:1.055}, grainAmount:{value:0.009}
   });
 
@@ -6815,6 +6841,7 @@ let dmgHead=0;
 function damageIndicator(worldPos){
   const a = DMG_ARCS[dmgHead]; dmgHead=(dmgHead+1)%DMG_ARCS.length;
   a.x = worldPos.x; a.z = worldPos.z;
+  ownDeath.hitFrom(worldPos);
   a.t = 1.35;
   aimDmgArc(a);
 }
@@ -6832,6 +6859,89 @@ function updateDmgArcs(dt){
     a.el.style.opacity = clamp(a.t/1.35,0,1)*0.95;
   }
 }
+
+/* =========================================================================
+   OWN DEATH — what this player sees and hears on dying, in every mode: the view
+   drops to the ground and turns to where the shot came from, the gun falls away,
+   the colour drains, and a card says who did it and what happens next. It only
+   shows the match; nothing here changes it.
+   ========================================================================= */
+const ownDeath = (() => {
+  const REPORT = 2.6;                     // seconds before the report, when this death ends the match
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  let on = false, t = 0, grey = 0, yaw = 0, pitch = 0, eye = 0, floor = 0, side = 1, whole = 0;
+  let from = null, by = null;             // the last hit, and the last killer named, with when
+  let report = null;                      // shows the end screen of a match that is over
+  const fresh = x => x && perfNow-x.at<1500 ? x : null;
+  const text = (id, s) => { const el = $(id); if (el.textContent!==s) el.textContent = s; };
+  function start(){
+    on = true; t = 0; whole = 0;
+    yaw = camera.rotation.y; pitch = camera.rotation.x; eye = camera.position.y; side = Math.random()<.5 ? -1 : 1;
+    floor = groundAt(player.pos.x, player.pos.z, player.pos.y+.3) ?? 0;
+    from = fresh(from); by = fresh(by);
+    G.dmgFlash = .72; player.shake = 0;
+    SFX.death(); SFX.muffle(true);
+    UI.hud.classList.add('dead'); $('deathCard').classList.add('on');
+  }
+  /** Standing again, or a new match. */
+  function stop(){
+    report = null; if (!on) return;
+    on = false; from = by = null; vmRoot.visible = true;
+    SFX.muffle(false);
+    UI.hud.classList.remove('dead'); $('deathCard').classList.remove('on');
+  }
+  /** life: what a multiplayer match says about this player's death, or null. See localMP.life(). */
+  function card(life){
+    const shown = !localMP || !!life || !!report;     // losing the connection has its own notice
+    $('deathCard').classList.toggle('on', shown); if (!shown) return;
+    text('deathBy', by ? by.text : localMP && localMP.mode!=='coop' ? '' : 'KILLED BY A SOLDIER');
+    const left = life ? life.left : 0; whole = Math.max(whole, left);
+    text('deathNext', !life ? '' : left>0 ? 'Back in '+Math.max(1, Math.ceil(left)) : life.detail);
+    $('deathBar').classList.toggle('on', left>0);
+    if (left>0) $('deathBar').firstChild.style.transform = `scaleX(${clamp(1-left/whole,0,1)})`;
+  }
+  return {
+    hitFrom(p){ if (!on) from = {x:p.x, y:p.y||0, z:p.z, at:perfNow}; },
+    /** Who did it, which may be known just before or just after the death is. */
+    killedBy(text){ by = {text, at:perfNow}; },
+    frame(dt){
+      const life = localMP ? localMP.life() : null;
+      if (!on && player.dead && G.running && !G.over && (!localMP || life)) start();
+      else if (on && !player.dead && !report) stop();
+      if (on && (report || !G.over)){
+        if (report || G.running) t += dt;
+        card(life);
+        if (report) lay(player.pos);       // the player no longer moves the camera
+        if (t>=REPORT){ if (report){ const show = report; report = null; show(); } else if (!localMP) endGame(false); }
+      }
+      if (on && t>.32) vmRoot.visible = false;
+      grey = damp(grey, on ? 1 : 0, on ? 9 : 5, dt);
+      compMat.uniforms.dead.value = grey<.002 ? 0 : grey;
+    },
+    /** The gun on its way out of the hands, 0 to 1. */
+    get drop(){ return on ? clamp(t/.32, 0, 1) : 0; },
+    lay, clear:stop,
+    /** The match is over: show() now, or once this player has seen that they died in its last moment. */
+    thenReport(show){
+      if (!on && !fresh(by) && !localMP?.fell()) return show();
+      if (!on) start(); report = show;
+    }
+  };
+  /** Puts the camera where the body lies. */
+  function lay(at){
+    if (!on || calm.matches) return;
+    const k = clamp(t/.55, 0, 1), fall = k*k, bump = k<1 ? 0 : Math.sin(clamp((t-.55)/.22, 0, 1)*PI)*.05;
+    camera.position.set(at.x, lerp(eye, floor+.34, fall)+bump, at.z);
+    let y = yaw, p = lerp(pitch, 0, fall);
+    const dx = from ? from.x-at.x : 0, dz = from ? from.z-at.z : 0, far = Math.hypot(dx, dz);
+    if (far>1.5){                       // not for a grenade at your own feet
+      const turn = easeInOutCubic(clamp((t-.45)/.8, 0, 1)), to = Math.atan2(-dx, -dz)-yaw;
+      y += Math.atan2(Math.sin(to), Math.cos(to))*turn;
+      p = lerp(p, clamp(Math.atan2(from.y+1.1-floor-.34, far)+.19, -.5, .9), turn); // a little high, so that they are below the card
+    }
+    camera.rotation.set(p, y, side*.42*fall);
+  }
+})();
 
 /* =========================================================================
    Crosshair — four inner marks that carry the spread, four outer marks that
@@ -7087,7 +7197,7 @@ function press(code){
   keys[code]=true;
   const action = actionOf(code);
   if (action==='jump') player.spaceEdge = true;       // consumed by the jump/mantle step
-  if (!action || !G.running || (localMP&&G.paused)) return;
+  if (!action || !G.running || player.dead || (localMP&&G.paused)) return;
   if (action==='jump') localMP?.requestJump();
   else if (action==='reload') startReload();
   else if (action==='aim'){ items.stopHealing(); toggleADS(); }
@@ -7838,7 +7948,7 @@ function killEnemy(e, head, dir, by){
   alertSquad(30 + G.kills*7, 5,
              ex => pick([e.name+' IS DOWN — '+bearingWord(ex), 'MAN DOWN, CONVERGE',
                          'WE LOST '+e.name+', PUSH IN']), 0.85);
-  if (G.kills>=10) endGame(true);
+  if (G.kills>=10 && !player.dead) endGame(true);
 }
 
 /* viewmodel recoil impulse */
@@ -7854,7 +7964,8 @@ function vmKick(w){
 /* =========================================================================
    15. PLAYER DAMAGE
    ========================================================================= */
-function damagePlayer(amount, fromPos){
+/** how: what to say if this kills. */
+function damagePlayer(amount, fromPos, how='KILLED BY A SOLDIER'){
   if(localMP?.isHost){
     if(localMP.damageHostFromAI(amount)){
       G.dmgFlash=Math.min(.72,G.dmgFlash+clamp(amount/30,.22,.55));
@@ -7881,7 +7992,7 @@ function damagePlayer(amount, fromPos){
     player.hp=0; player.dead=true;
     setADS(false);
     updateVitalsUI();
-    endGame(false);
+    player.reloadT=0; ownDeath.killedBy(how);      // which brings up the report when it has been seen
   }
 }
 
@@ -8021,7 +8132,7 @@ function enemyShoot(e, atPoint){
   if (clearPath){
     const dmg = survival.on ? survival.damage(e, dist) : e.gun ? missionGuns.damage(e, dist) : rand(5.5, 9.0) * clamp(1 - Math.max(0,dist-25)/55, 0.5, 1);
     if(remote && localMP?.isHost) localMP.damageRemoteFromAI(dmg, e);
-    else damagePlayer(dmg, e.obj.position);
+    else damagePlayer(dmg, e.obj.position, `KILLED BY ${e.name}${GUNS[e.gun]?' — '+GUNS[e.gun].name:''}`);
   } else if (hits.length){
     bulletsPast(muzzle, [end]);
     const n = hits[0].face ? hits[0].face.normal.clone().transformDirection(hits[0].object.matrixWorld)
@@ -8126,6 +8237,7 @@ function updateCombatDirector(){
   }
 
   if (G.grace > 0) return;      // spotted and closing, but holding fire
+  if (!localMP && player.dead) return;
   if (survival.on) return survival.chooseShooters(_active);
   _active.sort((a,b)=> a.obj.position.distanceToSquared(camera.position)
                      - b.obj.position.distanceToSquared(camera.position));
@@ -8611,7 +8723,7 @@ function updatePlayer(dt){
 
   /* scope sway: two slow sines at different rates so the drift never repeats
      on an obvious beat. holding shift settles it for three seconds. */
-  const shiftDown = wantsSprint(), push = wish();
+  const shiftDown = wantsSprint(), push = player.dead ? {forward:0, strafe:0} : wish();
   if (scoped && shiftDown && !player.breathLock && player.breath<=0){
     player.breath = BREATH_TIME; player.breathHeld = true;
   }
@@ -8681,10 +8793,10 @@ function updatePlayer(dt){
   }
 
   /* ---- jump / double jump / mantle ---- */
-  const spacePressed = player.spaceEdge; player.spaceEdge = false;
+  const spacePressed = player.spaceEdge && !player.dead; player.spaceEdge = false;
   if (player.onGround) player.jumpsLeft = 1;               // the air hop
   let jumpedNow = false;
-  if (held('jump') && player.onGround && !player.crouch){
+  if (held('jump') && player.onGround && !player.crouch && !player.dead){
     player.vel.y = JUMP_V;
     player.onGround = false;
     player.jumpsLeft = 1;
@@ -8694,7 +8806,7 @@ function updatePlayer(dt){
   if (!jumpedNow && !player.onGround && player.mantleT<=0){
     /* holding space into a ledge climbs it; a fresh tap does too, so the
        double jump is only spent when there's nothing to grab */
-    if (held('jump') && player.vel.y < 2.6){
+    if (held('jump') && player.vel.y < 2.6 && !player.dead){
       const led = findMantle();
       if (led) startMantle(led);
     }
@@ -8818,6 +8930,7 @@ function updatePlayer(dt){
     player.yaw + player.recoilYaw + scopeSwayX,
     (bobR + sR)*steady + push.strafe*-0.014*steady
   );
+  ownDeath.lay(viewPos);
 
   /* ---- fov ---- */
   const hipFov = BASE_FOV + (player.sprint&&hSpeed>4.5 ? 7.5 : 0) + clamp(hSpeed-5,0,3)*0.6;
@@ -9006,6 +9119,10 @@ function updateViewmodel(dt, mdx, mdy){
   const busyK = items.lift;
   px += busyK*0.050; py -= busyK*0.150; pz += busyK*0.050;
   rx += busyK*0.16;  ry -= busyK*0.10;  rz += busyK*0.30;
+
+  /* and falls out of dead hands */
+  const dropK = ownDeath.drop;
+  py -= dropK*dropK*0.55; rx -= dropK*0.50; rz += dropK*0.70;
 
   /* reload: dip out of frame and back, unless the model shows it */
   if (player.reloadT>0 && !vm.animate){
@@ -9246,7 +9363,7 @@ const items = (() => {
   function missionBlast(item){
     const hit = hurtSquad(item), mine = Items.blastDamage(item, player.pos, player.height, clearLine);
     if (hit.length){ SFX.hitBeep(false); showHitmark(hit.some(h => h.killed)); }
-    if (mine>=1) damagePlayer(mine, new THREE.Vector3(item.x,item.y,item.z));
+    if (mine>=1) damagePlayer(mine, new THREE.Vector3(item.x,item.y,item.z), 'KILLED BY YOUR OWN GRENADE');
   }
   function stepMission(dt){
     mission.spare = Math.min(mission.spare+dt*60, 5);
@@ -9718,6 +9835,7 @@ const survival = (() => {
    19. GAME FLOW
    ========================================================================= */
 function resetWorldState(){
+  ownDeath.clear();
   if (localMP) localMP.returnGuns(); else missionGuns.clear();
   ground.clear();
   for (const w of WEAPONS){ w.mag=w.magSize; w.res=w.reserve; w.spread=w.spreadBase; w.semi=false;
@@ -10017,7 +10135,6 @@ function endGame(win){
   player.ads=false; player.adsK=0; player.adsEase=0;
   UI._scopeK=-1; UI.scope.style.opacity=0; compMat.uniforms.scope.value=0;
   UI.cross.classList.remove('hidden'); vmRoot.visible=true;
-  UI.hud.classList.remove('on');
   UI.pause.classList.remove('on');
   /* enemies stop ticking here, so their nameplates have to be cleared by hand
      or they float over the debrief */
@@ -10027,7 +10144,7 @@ function endGame(win){
   const draw = !!localMP?.isDraw(), gg = !!localMP?.gunGame, group = localMP?.group;
   if (group) showStandings(localMP.standings());
   if (gg){ const s = localMP.scores(); gunGame.update(s.us, s.them); gunGame.report(); }
-  es.classList.remove('hide','win','lose','draw');
+  es.classList.remove('win','lose','draw');
   es.classList.add(draw?'draw':win?'win':'lose');
   $('endTitle').textContent = result ? result.title : localMP?.mode==='pvp' ? (draw?'DRAW':gg||group?(win?'VICTORY':'DEFEAT'):win?'DUEL WON':'DUEL ENDED') :
     (win ? 'SECTOR CLEARED' : (localMP?.matchReason?.()==='squad-eliminated'?'SQUAD ELIMINATED':
@@ -10042,7 +10159,8 @@ function endGame(win){
   $('sAcc').innerHTML = acc + '<span>%</span>';
   const secs = Math.floor(G.elapsed);
   $('sTime').textContent = Math.floor(secs/60)+':'+String(secs%60).padStart(2,'0');
-  SFX.alarm(win);
+  const show = () => { UI.hud.classList.remove('on'); es.classList.remove('hide'); SFX.muffle(false); SFX.alarm(win); };
+  if (localMP) ownDeath.thenReport(show); else show();
   if(localMP?.isHost) localMP.broadcastEnd(win);
   $('skinNews').textContent = '';
   if(localMP && !localMP.solo) skinProgress.afterMatch();
@@ -10316,8 +10434,10 @@ const localMP = (() => {
     }
     if(killed){
       const head=part==='head';
-      killFeed('YOU',head,killer);killMessage(many&&!own?'KILLED BY '+killer:'YOU WERE KILLED',own?'YOUR OWN GRENADE':part==='blast'?'GRENADE':head?'HEADSHOT':'',true);
-      emitCombat('death',{killer,head});
+      const gun=GUNS[others.find(o=>o.id===by)?.seen?.pose?.gun]?.name,how=part==='blast'?'GRENADE':[gun,head&&'HEADSHOT'].filter(Boolean).join(' — ');
+      killFeed('YOU',head,killer);
+      ownDeath.killedBy(own?'KILLED BY YOUR OWN GRENADE':'KILLED BY '+killer+(how?' — '+how:''));
+      emitCombat('death',{killer,head,how});
     }
   }
   /** This player killed someone, as confirmed by the host. */
@@ -10338,7 +10458,7 @@ const localMP = (() => {
   let lastReceived=0,lastPing=0,lastReadyRequest=0,pingSeq=0,rtt=0,lastSnapshotTick=-1;
   let endScore=null;                       // the final score, if it came before the last snapshot
   let ended=false,clientMatchReady=false,lastModeState='lobby',matchId=null,previousLifeId=-1,enteredMatch=false;
-  let lastLifeNotice='';
+  let lastLifeNotice='',lifeNow=null;
   let lastInputAck=-1,unackedInputs=[],facedLife=-1;
   let halted=false;                        // paused, when playing alone
   let matchRevision=0,readyRevision=0,readyAcked=false,hostTickOffset=0;
@@ -10346,7 +10466,7 @@ const localMP = (() => {
   const epochKey='ironhold-host-epoch:'+room+':'+mode;
   if(isHost){try{matchRevision=Number(sessionStorage.getItem(epochKey))||0;}catch{matchRevision=0;}}
   function refreshLifeNotice(now=performance.now()){
-    if(!G.started||G.over){document.getElementById('mpLife').classList.remove('on');return;}
+    if(!G.started||G.over){lifeNow=null;document.getElementById('mpLife').classList.remove('on');return;}
     const p=isHost?hostCore?.players[me]:(snap?.players?.[me]||prediction?.players[me]);
     const state=isHost?hostCore?.state:(snap?.state||'lobby');
     const latestTick=isHost?hostCore?.tick:(snap?.tick??prediction?.tick??0);
@@ -10358,8 +10478,9 @@ const localMP = (() => {
       detail:many&&count>2?`Reconnecting, or moving to a new host. ${Math.ceil(link.leftMs/1000)}s left.`:`Reconnecting to the other player. ${Math.ceil(link.leftMs/1000)}s left.`});
     // The host took this player off the field after losing contact.
     else if(isClient&&missing(snap).includes(me)&&state==='playing')Object.assign(ns,{code:'disconnected',title:'CONNECTION LOST',detail:'You are off the field. Rejoining the match…'});
-    const ui=document.getElementById('mpLife');
-    if(ns.code==='hidden'||ns.code==='finished'){
+    const ui=document.getElementById('mpLife'),dead=ns.code==='respawning'||ns.code==='eliminated';
+    lifeNow=dead?{left:Math.max(0,((p.respawnAt||0)-latestTick)/60),detail:ns.detail}:null; // ownDeath shows it
+    if(dead||ns.code==='hidden'||ns.code==='finished'){
       ui.classList.remove('on');lastLifeNotice='';return;
     }
     const text=ns.title+'\n'+ns.detail;
@@ -11059,7 +11180,7 @@ const localMP = (() => {
     document.querySelector('#startScreen .hint').textContent=survival.goal(count);
   }
   if(gunGameOn)document.querySelector('#startScreen .hint').textContent='TWO KILLS WITH EACH GUN — FIRST TO FINISH THE LADDER WINS';
-  return {get role(){return role;},get hostId(){return hostId;},mode,solo,own,hud:()=>modeUI?.shown,using:()=>usingNow()||wantsUse(),gunGame:gunGameOn,winKills,scores,isDraw,group:many?(survivalOn?'survival':teams?'teams':'ffa'):null,standings,get isHost(){return isHost;},get isClient(){return isClient;},others,laserUsers,step,reset,showLobby,requestReload,requestThrow,requestTake,returnGuns,drops:()=>(isHost?hostCore:snap)?.drops||[],myState:()=>(prediction||hostCore)?.players[me],onClientFired:fire,
+  return {get role(){return role;},life:()=>lifeNow,fell:()=>world()?.players?.[me]?.alive===false,get hostId(){return hostId;},mode,solo,own,hud:()=>modeUI?.shown,using:()=>usingNow()||wantsUse(),gunGame:gunGameOn,winKills,scores,isDraw,group:many?(survivalOn?'survival':teams?'teams':'ffa'):null,standings,get isHost(){return isHost;},get isClient(){return isClient;},others,laserUsers,step,reset,showLobby,requestReload,requestThrow,requestTake,returnGuns,drops:()=>(isHost?hostCore:snap)?.drops||[],myState:()=>(prediction||hostCore)?.players[me],onClientFired:fire,
     onLocalFired:fire,markHit,shown:()=>shown,requestJump,targetForEnemy,presentation,drawMarks,recordFrame:ms=>frameMs.add(ms),recordScript:ms=>scriptMs.add(ms),
     isPlaying,viewPos:()=>localView.sample(fixedClock.alpha),
     remoteState:()=>(isHost?hostCore:snap)?.players[others[0]?.id],nameOf,me,core:()=>hostCore,
@@ -11540,7 +11661,7 @@ function frame(now){
 
   if(localMP && G.started && !G.over){localMP.step(dt);localMP.presentation(now);}
   if (G.running && !G.over){
-    if(!localMP){ G.elapsed += dt;G.time -= dt; }
+    if(!localMP && !player.dead){ G.elapsed += dt;G.time -= dt; }
     if (G.grace > 0) G.grace -= dt;
     updatePlayer(dt);
     if(!localMP){
@@ -11590,6 +11711,7 @@ function frame(now){
   updateLasers();
   FX.update(dt); VMFX.update(dt);
   updateCrosshair(dt);
+  ownDeath.frame(dt);
   updateDmgArcs(dt);
   if (localMP && G.started && !G.over) localMP.drawMarks();
 
