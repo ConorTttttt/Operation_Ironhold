@@ -15,6 +15,7 @@
    * least  how many people it takes without bots
    * rules  whose rules the match is played by: a name in RULES of duo-core.js, or this mode's own (see below)
    * bots   false when bots can't take empty places
+   * map    the one map it is played on, when it can't be just any
    * hidden not offered yet
    *
    * With `play`, the mode has its own rules in mode-<id>.js, and `rules` is its id:
@@ -24,6 +25,7 @@
    *   supply        'pvp' (a grenade and a medical kit for each life, the usual), 'coop' or 'none'
    *   drops         false when the dead leave no guns
    *   waves         true when soldiers come in waves, which survival.js decides
+   *   quiet         true when everyone's guns are fitted with suppressors
    *   goal          the short line between the two scores
    *   hint          the line on the start screen */
   const play=o=>Object.freeze({limit:null,matchTicks:18000,overtimeTicks:0,respawnTicks:180,supply:'pvp',drops:true,goal:'',hint:'',...o});
@@ -47,7 +49,10 @@
     {id:'coop',name:'Co-op',group:'Together against the computer',sides:'pair',rules:'duel',least:2,bots:false,note:'Two of you against 10 soldiers.'},
     {id:'survival',name:'Survival',group:'Together against the computer',sides:'squad',rules:'survival',least:1,bots:false,
       note:'Waves of soldiers that keep getting harder. Take guns and ammo from the bodies. How many waves can you beat?',
-      play:play({waves:true,matchTicks:864000,respawnTicks:0,supply:'coop',goal:'STAY ALIVE',hint:'BEAT AS MANY WAVES AS YOU CAN'})}
+      play:play({waves:true,matchTicks:864000,respawnTicks:0,supply:'coop',goal:'STAY ALIVE',hint:'BEAT AS MANY WAVES AS YOU CAN'})},
+    {id:'stealth',name:'Stealth mission',group:'Together against the computer',sides:'squad',rules:'stealth',least:1,bots:false,map:'night',
+      note:'Sneak through Railhead at night with silenced guns and a knife. Set three charges and get out before the guards raise the alarm.',
+      play:play({waves:true,quiet:true,matchTicks:864000,respawnTicks:0,goal:'STAY UNSEEN',hint:'KEEP TO THE SHADOWS. WAIT UNTIL NO ONE IS LOOKING BEFORE YOU SHOOT'})}
   ].map(Object.freeze));
   const BY_ID=Object.fromEntries(LIST.map(m=>[m.id,m])),PLAY=LIST.filter(m=>m.play);
   const has=id=>typeof id==='string'&&Object.hasOwn(BY_ID,id);

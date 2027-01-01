@@ -78,7 +78,7 @@
    * sets a number or multiplies it, and `up` and `down` are what the choosing screen says.
    * What is fitted to a gun is one number: 1 for the first attachment here, 2 for the
    * second, 4 for the third and so on, added up. Add new ones at the end. */
-  const LIMIT=2,SPOTS=['SIGHT','MUZZLE','UNDER BARREL','MAGAZINE'];
+  const QUIET=16,LIMIT=2,SPOTS=['SIGHT','MUZZLE','UNDER BARREL','MAGAZINE'];
   const times=k=>v=>v*k;
   const LASER=.80;
   const ATTACHMENTS=[
@@ -123,6 +123,17 @@
       if(k in w||f.length===0&&'damage' in w)out[k]=f(k in out?out[k]:w[k],n);
     return out;
   }
+  /** The same four guns made quiet, as {guns, kit}: with a suppressor where one fits, and a standard gun for one that can't be. */
+  function quiet(pick,kit){
+    const guns=[],fits=[],built=n=>{const g=NEW_GUNS[n-SLOTS];return !!g&&(g.suppressed||g.noise<=QUIET);};
+    (pick||DEFAULT).forEach((own,slot)=>{
+      const part=n=>attachmentsFor(n).find(a=>a.id==='suppressor'),n=built(own)||part(own)?own:slot,sup=part(n),had=n===own&&kit?kit[slot]:0;
+      let code=had;
+      if(sup&&!built(n)){code=sup.bit;for(const a of fittedTo(n,had))if(a.spot!==sup.spot&&fittedTo(n,code).length<LIMIT)code|=a.bit;}
+      guns.push(n);fits.push(code);
+    });
+    return {guns,kit:fits};
+  }
   /** A lookup of guns by number and fit, from the list of guns as they come. */
   function fitter(list){
     const made=new Map();
@@ -136,5 +147,5 @@
   /** The number of the gun this player has in hand. Only players who changed a gun carry a list. */
   const inHand=p=>p.guns?p.guns[p.weapon]:p.weapon;
   return Object.freeze({NEW_GUNS,IDS,SLOTS,DEFAULT,slotOf,validPick,isDefault,others,inHand,
-    LIMIT,SPOTS,ATTACHMENTS,attachmentsFor,fittedTo,validFit,validKit,changes,fitter,fitInHand});
+    LIMIT,SPOTS,ATTACHMENTS,attachmentsFor,fittedTo,validFit,validKit,changes,quiet,fitter,fitInHand});
 });
