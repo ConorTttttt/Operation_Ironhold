@@ -1,5 +1,6 @@
-/* Writes scene.bin: every opaque triangle of the yard that is the same in three differently dealt
-   rooms, with its average colour. What differs from room to room is left out. */
+/* node export.cjs [map]   writes what a map's light is worked out from. scene.bin: every opaque triangle that is the
+   same in three differently dealt rooms, with its average colour. What differs from room to room is left out.
+   light.txt: the grid, sun, sky and lamps, for bake.c. light.json: the same settings and what stays put, for pack.py. */
 const {open}=require('./lib.cjs'),fs=require('fs');
 const dump=()=>{
  const out=[],cols=[],names=[],avg=new Map(),v=new THREE.Vector3(),rt=new THREE.WebGLRenderTarget(4,4,{type:THREE.FloatType}),sc=new THREE.Scene(),cam=new THREE.OrthographicCamera(-1,1,1,-1,0,1);
@@ -24,12 +25,15 @@ const dump=()=>{
  });
  const b64=a=>{const u=new Uint8Array(new Float32Array(a).buffer);let s='';for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode(...u.subarray(i,i+32768));return btoa(s)};
  const spots=[...colliders.filter(c=>c.minY<=.22).map(c=>[(c.minX+c.maxX)/2,(c.minZ+c.maxZ)/2]),...extraShadows.map(e=>[e.x,e.z])].map(a=>a.map(v=>Math.round(v*50)).join());
- return {spots,out:b64(out),cols:b64(cols),names:[...new Set(names)]};
+ /* sun that has bounced counts for more than it should, so that its warmth shows; the sky is what open ground gets in the yard */
+ const {light,lamps}=MAP,rgb=c=>[c.r,c.g,c.b];
+ return {light,rows:[[...light.from,...light.cells,light.step,...light.ground,...MAP.sun.dir,...rgb(new THREE.Color(MAP.sun.color)).map(x=>x*MAP.sun.strength*(light.bounce??2.8)),...(light.sky||[.559,.631,.701]),lamps.length],
+   ...lamps.map(l=>[...l.at,...l.color.map(x=>x*l.strength),l.radius??.1,...(l.dir||[0,-1,0]),l.cone??90])],spots,out:b64(out),cols:b64(cols),names:[...new Set(names)]};
 };
-(async()=>{const sets=await Promise.all(['a','b','c'].map(async r=>{const {p,close}=await open({w:320,h:180,room:r,seed:r.charCodeAt(0)*977,start:false});const d=await p.evaluate(dump);await close();
-  const f=s=>new Float32Array(Uint8Array.from(Buffer.from(s,'base64')).buffer);if(r==='a')console.log(d.names.join('\n'));return [f(d.out),f(d.cols),new Set(d.spots)]}));
+(async()=>{const sets=await Promise.all(['a','b','c'].map(async r=>{const {p,close}=await open({w:320,h:180,qs:'?map='+(process.argv[2]||'yard'),room:r,seed:r.charCodeAt(0)*977,start:false});const d=await p.evaluate(dump);await close();
+  const f=s=>new Float32Array(Uint8Array.from(Buffer.from(s,'base64')).buffer);if(r==='a')console.log(d.names.join('\n'));return [f(d.out),f(d.cols),new Set(d.spots),d]}));
  const key=(P,i)=>{let s='';for(let k=0;k<9;k++)s+=Math.round(P[i*9+k]*500)+',';return s};
  const has=sets.slice(1).map(([P])=>{const s=new Set();for(let i=0;i<P.length/9;i++)s.add(key(P,i));return s});
  const [P,C]=sets[0],rows=[];for(let i=0;i<P.length/9;i++){const k=key(P,i);if(has.every(h=>h.has(k)))rows.push(...P.subarray(i*9,i*9+9),...C.subarray(i*3,i*3+3))}
- const still=[...sets[0][2]].filter(k=>sets.every(s=>s[2].has(k)));fs.writeFileSync('still.json',JSON.stringify(still));console.log(still.length,'of',sets[0][2].size,'footprints stay');
+ const still=[...sets[0][2]].filter(k=>sets.every(s=>s[2].has(k)));fs.writeFileSync('light.json',JSON.stringify({...sets[0][3].light,still}));fs.writeFileSync('light.txt',sets[0][3].rows.map(r=>r.join(' ')).join('\n')+'\n');console.log(still.length,'of',sets[0][2].size,'footprints stay');
  fs.writeFileSync('scene.bin',Buffer.from(new Float32Array(rows).buffer));console.log('kept',rows.length/12);})();

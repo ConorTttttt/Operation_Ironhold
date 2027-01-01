@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""Turns what bake.c worked out into assets/light/yard.bin for the game.
-   pack.py OUT X0 Y0 Z0 X Y Z STEP PPM FLOOR STILL.json FILE
-FLOOR is how bright the darkest places stay against open shade (0..1): real light under the
+"""Turns what bake.c worked out into the file in assets/light that the game reads.
+   pack.py OUT light.json FILE
+`floor` in the map's light (.63 if left out) is how bright the darkest places stay against open shade (0..1): real light under the
 warehouse is 30 times weaker than outside, far too dark to fight in, so it is squeezed."""
 import sys, json, struct, numpy as np
 from PIL import Image, ImageFilter
-out, x0, y0, z0, X, Y, Z, step, ppm, low, still, file = sys.argv[1:]
-X, Y, Z, step, ppm, low = int(X), int(Y), int(Z), float(step), float(ppm), float(low)
-OPEN = 0.62                                        # brightness of open shade in the game today
-TOP = 1.6                                          # brightest value kept; the same number is in baked-light.js
+out, light, file = sys.argv[1:]
+light = json.load(open(light))
+(X, Y, Z), (W, H), low = light['cells'], light['ground'], light.get('floor', .63)
+OPEN = light['open']                                        # brightness of open shade in the game today
+TOP = light['top']                                 # brightest value kept
 lum = lambda c: c @ np.array([.2126, .7152, .0722], 'f4')
 lift = lambda c: (low + (1-low)*np.minimum(1, lum(c)/OPEN)**.65) * OPEN / np.maximum(lum(c), 1e-5)
 def squeeze(c):                                    # leaves anything brighter than open shade alone, and pulls faint tints towards grey
@@ -45,7 +46,6 @@ root = lambda x: (np.sqrt(np.clip(x/TOP, 0, 1))*255+.5).astype('u1')
 A = np.concatenate([root(squeeze(c)), b(grey[..., 2:3])], -1)
 B = np.concatenate([b(part[..., 1, :]), b(grey[..., 0:1])], -1)
 
-W, H = round((X-1)*step*ppm), round((Z-1)*step*ppm)
 g = np.fromfile(out+'.gnd', 'f4').reshape(H, W, 4); ok = g[..., 3] > .5; g = g[..., :3].copy()
 def smooth(g, ok, r):                              # calms the grain without mixing in what lies under things
     s, n = np.zeros_like(g), np.zeros(ok.shape)
@@ -60,7 +60,7 @@ for _ in range(80):
     if ok.all(): break
     s, m = smooth(g, ok, 1); new = m & ~ok; g[new] = s[new]; ok = ok | new
 G = np.concatenate([root(squeeze(g)), np.full((H, W, 1), 255, 'u1')], -1)
-head = json.dumps({'from':[float(x0), float(y0), float(z0)], 'cells':[X, Y, Z], 'step':step, 'still':json.load(open(still))}).encode()
+head = json.dumps({k:light[k] for k in ('from', 'cells', 'step', 'still')}).encode()
 head += b' '*(-len(head) % 4)
 with open(file, 'wb') as f: f.write(struct.pack('<I', len(head))+head); f.write(A.tobytes()); f.write(B.tobytes()); f.write(G.tobytes())
 Image.fromarray(G[..., :3]).save(out+'.png')
