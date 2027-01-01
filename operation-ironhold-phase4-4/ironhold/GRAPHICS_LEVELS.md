@@ -29,6 +29,8 @@ only those of the four guns in use are loaded. Keep each surface's average brigh
 **Baked light.** Fine surface detail also lights the yard with bounced light worked out beforehand, instead of a flat fill. See
 `tools/art/light/README.md`; it must be made again when fixed parts of the map move.
 
+**The night map.** Its brick, tarmac, track stone and painted sheet metal are also scans from Poly Haven (CC0), at every level. `tools/art/night/build-textures.py` makes them.
+
 **Scans.** Tyres and rusty steel (pipes, gas bottles, scrap) use scans from [Poly Haven](https://polyhaven.com/license), all CC0: free to use,
 change and pass on, with no credit needed. `tools/art/scans/` fetches them and makes the game's pictures and `assets/props/scanned-props.glb`.
 SCANNED PROPS in the graphics settings turns both on or off at any level, and nothing of them is fetched while it is off. The plain tyres

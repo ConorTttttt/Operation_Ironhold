@@ -91,6 +91,8 @@ function build(kit){
     g.applyMatrix4(new THREE.Matrix4().compose(V3(x,y,z), _q.setFromEuler(_e.set(rx,ry,rz,'YXZ')), V3(1,1,1)));
     const key = cast ? mat : mat.uuid+'-';
     if (!looks.has(key)) looks.set(key, {mat, cast, list:[]});
+    g.computeBoundingBox(); const s = g.boundingBox.getSize(V3()).toArray().sort((a,b) => a-b);
+    g.userData.large = s[1]*s[2] > 1.6;          // worth drawing early, so that what is behind is left out
     looks.get(key).list.push(g); return g;
   }
   const block = (w,h,d,mat) => { const g = new THREE.BoxGeometry(w,h,d); metreUVs(g, w,h,d, TILE.get(mat)||2); return g; };
@@ -177,13 +179,14 @@ function build(kit){
     /* on High and Ultra pools show the station upside down; otherwise only the lamps, worked out in the shader */
     const mirror = window.IronholdMirror, MIRROR = !!mirror.GLSL;
     if (MIRROR){ mirror.water(zones); ground.defines.OWN_MIRROR = ''; }
+    const SHINE = LAMPS.filter(l => !['pendant','tube','signal'].includes(l.kind));      // those out in the open
     ground.onBeforeCompile = sh => {
       Object.assign(sh.uniforms, MIRROR ? mirror.uniforms : {}, {tZones:{value:zones}, tStone:{value:gravel}, tLines:{value:paint},
-        lampAt:{value:LAMPS.map(l => V3(...l.at))}, lampLight:{value:LAMPS.map(l => V3(...l.color).multiplyScalar(l.strength))}});
+        lampAt:{value:SHINE.map(l => V3(...l.at))}, lampLight:{value:SHINE.map(l => V3(...l.color).multiplyScalar(l.strength))}});
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = position;');
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>
-          varying vec3 vAt; uniform sampler2D tZones, tStone, tLines; uniform vec3 lampAt[${LAMPS.length}], lampLight[${LAMPS.length}];
+          varying vec3 vAt; uniform sampler2D tZones, tStone, tLines; uniform vec3 lampAt[${SHINE.length}], lampLight[${SHINE.length}];
           float pool, damp, stone;`)
         .replace('void main() {', MIRROR ? `#if NUM_HEMI_LIGHTS == 2\n${mirror.GLSL}\n#endif\nvoid main() {` : 'void main() {')
         .replace('#include <map_fragment>', `
@@ -206,12 +209,12 @@ function build(kit){
         /* wet ground draws lamps out into long streaks towards you */
         .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
           vec3 wetShine = vec3(0.0);
-          if (damp > 0.02){
+          if (damp > 0.10){
             vec3 way = normalize(vAt-cameraPosition), face = normalize(normal*mat3(viewMatrix));
             vec3 back = reflect(way, normalize(mix(vec3(0.0,1.0,0.0), face, 0.35*(1.0-pool))));
             float tight = mix(26.0, 900.0, pool);
             float skim = 0.03 + 0.97*pow(1.0-max(-way.y, 0.0), 5.0);
-            for (int i=0; i<${LAMPS.length}; i++){
+            for (int i=0; i<${SHINE.length}; i++){
               vec3 to = lampAt[i]-vAt; float d = length(to); to /= d;
               /* measured apart: across the view it is narrow, along it wide */
               vec3 off = to-back; float side = dot(off, normalize(vec3(-way.z,0.0,way.x)));
@@ -222,7 +225,7 @@ function build(kit){
             #if NUM_HEMI_LIGHTS == 2
               wetShine *= smoothstep(0.10, 0.45, max(bakedAll.r, bakedAll.b));
             #endif
-            wetShine *= skim*mix(0.10*damp, 1.0, pool);
+            wetShine *= skim*mix(0.10*(damp-0.10), 1.0, pool);
             vec3 sky = vec3(0.030,0.040,0.060);
             ${MIRROR ? `#if NUM_HEMI_LIGHTS == 2
               float drawn = pool*mirrorPlace[3][3] == 0.0 ? 0.0 : pool*(1.0-smoothstep(24.0, 34.0, distance(vAt.xz, cameraPosition.xz)));
@@ -704,6 +707,7 @@ function build(kit){
   kit.instancedByColor(new THREE.CylinderGeometry(.36,.36,.95,24,1), MAT.barrel, drums);
   for (const {mat, cast, list} of looks.values()){
     const m = new THREE.Mesh(mergeGeoms(list), mat), glows = mat.isMeshBasicMaterial;
+    const large = list.filter(g => g.userData.large); if (large.length) m.userData.hides = mergeGeoms(large);
     m.castShadow = cast && !glows && !mat.transparent; m.receiveShadow = !glows; scene.add(m);
   }
   { /* every sign in one picture */

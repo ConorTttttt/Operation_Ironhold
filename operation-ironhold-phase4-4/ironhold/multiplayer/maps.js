@@ -18,7 +18,7 @@
     {id:'yard',name:'Container yard',note:'Outdoors, daylight',
       light:{file:'yard.bin',from:[-33,0,-33],cells:[177,27,177],step:.375,ground:[792,792],top:1.6,open:.62}},
     {id:'night',name:'Railhead',note:'Freight station at night',
-      light:{file:'night.bin',always:true,from:[-33,0,-33],cells:[177,27,177],step:.375,ground:[792,792],top:3.2,open:.14,floor:.5,bounce:1.5,sky:[.075,.095,.140]}},
+      light:{file:'night.bin',always:true,from:[-33,0,-33],cells:[177,27,177],step:.375,ground:[792,792],top:3.2,open:.14,floor:.5,bounce:1.5,sky:[.100,.122,.168]}},
   ]);
   const has=id=>LIST.some(m=>m.id===id);
 

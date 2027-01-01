@@ -28,7 +28,7 @@ function fixture(saved = {}, MAP = Maps.get('yard')) {
   const context = {MAP, document:doc, canvas, addEventListener:page.addEventListener.bind(page),
     dustField:{points:{visible:false}}, sunShafts:[{visible:false}], relief:[[floor,{id:'floor'}],[crate,{id:'crate'}]], grained:[floor,crate],
     sun:{shadow:{mapSize:{x:2048,y:2048,set(x,y){this.x=x;this.y=y;}},map:null}}, renderer:{shadowMap:{needsUpdate:false}},
-    isGL2:true, IronholdLight:{on:false, use(on){this.on=on;}}, finePictures:[()=>done.push('fine')], PACKED:{resize:()=>done.push('pictures')}, allocTargets:()=>done.push('targets'),
+    isGL2:true, IronholdMirror:{}, IronholdLight:{on:false, use(on){this.on=on;}}, finePictures:[()=>done.push('fine')], PACKED:{resize:()=>done.push('pictures')}, allocTargets:()=>done.push('targets'),
     setTimeout:fn=>{timers.push(fn);return timers.length;}, clearTimeout:id=>{timers[id-1]=()=>{};},
     localStorage:{getItem:k=>storage.has(k)?storage.get(k):null,setItem:(k,v)=>storage.set(k,String(v)),removeItem:k=>storage.delete(k)}};
   runInNewContext(table+`

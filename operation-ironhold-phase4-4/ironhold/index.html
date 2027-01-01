@@ -2575,7 +2575,7 @@ const farOff = [skyDome];           // what surrounds the yard, for reflections
       if (k < 0.16){                                   // chimney stack
         const w = rand(0.30,0.62)*scale, h = rand(1.9,3.2)*scale;
         push(R, az+w*0.5, w, -0.4, h, blend);
-        if (MAP.sky.night) push(R-1, az+w*0.5, .07, h-.12, h-.05, 0, {r:2.2, g:.10, b:.05});      // red warning lamp
+        if (MAP.sky.night) push(R-1, az+w*0.5, .14, h-.20, h-.06, 0, {r:2.2, g:.10, b:.05});      // red warning lamp
         az += w + rand(0.9,3.6)*scale;
       } else if (k < 0.32){                            // gantry crane
         const w = rand(3.2,5.6)*scale, h = rand(1.2,1.9)*scale, leg = 0.26*scale;
@@ -2599,7 +2599,7 @@ const farOff = [skyDome];           // what surrounds the yard, for reflections
         if (Math.random()<0.45) push(R, az+w*0.3, w*0.22, h, h+0.30*scale, blend);
         if (MAP.sky.night) for (let j=rand(-3,w*.9)|0;j>0;j--){    // a window or a lamp here and there, most of them sodium
           const much = rand(.25,1.1)*(1-blend*.6), y = rand(.12,h*.85);
-          push(R-1, az+rand(.2,w-.2), rand(.05,.13), y, y+rand(.04,.08), 0, Math.random()<.7 ? {r:1.5*much, g:.72*much, b:.22*much} : {r:.9*much, g:1.05*much, b:1.15*much});
+          push(R-1, az+rand(.2,w-.2), rand(.10,.26), y, y+rand(.08,.15), 0, Math.random()<.7 ? {r:1.5*much, g:.72*much, b:.22*much} : {r:.9*much, g:1.05*much, b:1.15*much});
         }
         az += w + rand(1.1,5.0)*scale;
       }
@@ -4673,7 +4673,7 @@ function ceilingAt(x, z, headY){
 /* --- particles: see multiplayer/effects.js. FX is the yard's, VMFX the gun's in your hands --- */
 const LOOK = window.IronholdEffects.LOOK;
 /* By night smoke and dust take on the light of the lamps around them, against what they get in the yard by day. */
-const lightAt = MAP.sky.night ? (x,y,z) => (IronholdLight.colour({x,y,z}) || [.16,.19,.24]).map(c => Math.min(1.1, .03+c*.85)) : null;
+const lightAt = MAP.sky.night ? (x,y,z) => (IronholdLight.colour({x,y,z}) || [.16,.19,.24]).map(c => Math.min(.65, .03+c*.7)) : null;
 const [FX, VMFX] = (sheet => [
   window.IronholdEffects.create({THREE, smoke:SMOKE, scene, camera, sunDir:SUN_DIR, sheet, lightAt}),
   window.IronholdEffects.create({THREE, smoke:SMOKE, scene:vmScene, camera:vmCamera, sunDir:new THREE.Vector3(-.4,.75,.6).normalize(), sheet, most:60, yard:false, lightAt:lightAt && (() => lightAt(camera.position.x, camera.position.y, camera.position.z))})
@@ -10748,13 +10748,15 @@ function keepStillShadows(still){
 
   /* Containers hide the most (see their loader), then walls and slabs. Only simple
      shapes are worth a second draw. The merged ones have no transform of their own, so
-     one draw does for all of them on each face side. */
+     one draw does for all of them on each face side. A mesh of many parts says itself which of
+     them are worth it: userData.hides, whose every face must also be one of its own. */
   const flat = new Map(), noMove = new THREE.Matrix4();
   for (const o of scene.children){
     if (!o.isMesh || o.isInstancedMesh || !shown(o) || !isSolid(o.material) || !o.material.isMeshStandardMaterial ||
         o.material===MAT.floor || o.userData.standIn || o.renderOrder!==0 || !o.matrixWorld.equals(noMove)) continue;
     const g = o.geometry;
-    if ((g.index || g.attributes.position).count/3 < 600) put(flat, o.material.side, o);
+    if (o.userData.hides) put(flat, o.material.side, {geometry:o.userData.hides});
+    else if ((g.index || g.attributes.position).count/3 < 600) put(flat, o.material.side, o);
   }
   for (const [side, list] of flat){
     const geo = mergeGeoms(list.map(o => o.geometry));
