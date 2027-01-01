@@ -1866,7 +1866,9 @@ const brightMat = postMat(`
     vec3 c = texture2D(tDiffuse, vUv).rgb;
     float l = max(c.r, max(c.g, c.b));
     float s = smoothstep(threshold, threshold + knee, l);
-    gl_FragColor = vec4(c * s, 1.0);
+    /* one dot that is no number would spread into a large square here */
+    float sum = c.r + c.g + c.b;
+    gl_FragColor = vec4(sum >= 0.0 && sum < 2000.0 ? c * s : vec3(0.0), 1.0);
   }`, { tDiffuse:{value:null}, threshold:{value:0.95}, knee:{value:0.55} });
 
 const blurMat = postMat(`
