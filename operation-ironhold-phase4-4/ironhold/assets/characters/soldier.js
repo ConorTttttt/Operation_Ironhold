@@ -34,6 +34,11 @@ const LIFT=[[0,.05],[1.75,.075],[3.5,.17],[4.9,.24],[7.9,.36]];
    turn: the chest. x, y, z: the hand, from the middle of the shoulders. */
 const TOSS={off:[[0,0],[.10,1],[.42,1],[.62,0]],turn:[[0,0],[.18,.55],[.25,.45],[.36,-.45],[.62,0]],
   x:[[0,-.20],[.18,-.34],[.25,-.32],[.33,-.12],[.62,-.05]],y:[[0,-.15],[.18,.12],[.25,.24],[.33,.16],[.45,-.18],[.62,-.20]],z:[[0,-.25],[.18,.16],[.25,.05],[.33,-.46],[.45,-.46],[.62,-.35]]};
+/* A stab with the left hand by seconds, laid out as TOSS: back, in at .13, and away. */
+const STAB={off:[[0,0],[.06,1],[.34,1],[.56,0]],turn:[[0,0],[.06,.22],[.13,-.50],[.24,-.42],[.50,0]],
+  x:[[0,-.16],[.06,-.27],[.13,.02],[.24,.04],[.50,-.14]],y:[[0,-.18],[.06,-.14],[.13,-.06],[.24,-.10],[.50,-.24]],z:[[0,-.28],[.06,-.06],[.13,-.52],[.24,-.48],[.50,-.30]]};
+/* With only a knife left he keeps it up in front of him. */
+const GUARD=[-.10,-.10,-.34];
 /* Seconds to change guns, and how much of that is left when the new one is taken. */
 const SWAP=.52,TAKEN=.30;
 
@@ -110,11 +115,11 @@ class Soldier{
   }
   reset(){
     Object.assign(this,{fresh:true,dead:false,rag:null,phase:0,moving:false,speed:0,crouchK:0,aimK:1,sprintK:0,airK:0,airT:0,land:0,landV:0,
-      hipYaw:0,yaw:0,pitch:0,kick:0,kickV:0,hurt:0,hurtV:0,hurtTurn:0,hurtSide:0,hurtBack:1,cycleT:-1,throwT:-1,throwArmed:false,healK:0,healT:0,leanF:0,leanS:0,reloadT:-1,time:Math.random()*20,drawnY:0,vy:0,swapT:0});
+      hipYaw:0,yaw:0,pitch:0,kick:0,kickV:0,hurt:0,hurtV:0,hurtTurn:0,hurtSide:0,hurtBack:1,cycleT:-1,throwT:-1,stabT:-1,stabbing:false,bladeK:0,throwArmed:false,healK:0,healT:0,leanF:0,leanS:0,reloadT:-1,time:Math.random()*20,drawnY:0,vy:0,swapT:0});
     this.vel.set(0,0,0);this.acc.set(0,0,0);
     if(this.wanted&&this.wanted!==this.weapon)this.equip(this.wanted);
     if(this.weapon&&this.weapon.object.parent!==this.root)this.root.add(this.weapon.object);
-    this.weapon?.parts?.show(false);
+    this.weapon?.parts?.show(false);this.holdKnife(false);
   }
   /** Takes another gun: the one in his hands goes down first, then the new one comes up. */
   setWeapon(w){
@@ -129,6 +134,14 @@ class Soldier{
     const c=w.close||(w.close={});
     for(const sd of 'lr')c[sd]=c[sd]||closeHand(this.rest,sd,sd==='r'?62:w.hold==='pistol'?58:48,sd==='r'?28:w.hold==='pistol'?58:42,sd==='r'?35:25);
     for(const sd of 'lr')for(const n in c[sd])this.bones[n].quaternion.copy(c[sd][n]);
+  }
+  /** The knife in his left hand, and a fist round it. */
+  holdKnife(yes){
+    if(!!this.fist===yes)return;this.fist=yes;
+    if(!this.knife){this.knife=window.IronholdMelee.model(THREE);this.knife.traverse(o=>{o.castShadow=true;});this.root.add(this.knife);}
+    this.knife.visible=yes;
+    const c=yes?this.rest.fist||(this.rest.fist=closeHand(this.rest,'l',74,66,48)):this.weapon?.close?.l;
+    for(const n in c)this.bones[n].quaternion.copy(c[n]);
   }
   /** A shot: the weapon jumps back into the shoulder, and then a pump or bolt is worked. */
   fire(strength=1){
@@ -146,7 +159,7 @@ class Soldier{
   setLod(i){i=Math.min(i,this.lods.length-1);if(i===this.lod)return;this.lod=i;this.lods.forEach((l,j)=>l.forEach(m=>{m.visible=j===i;}));this.shade.forEach(m=>{m.visible=i===0;});}
   dispose(){this.scene.remove(this.root);if(this.weapon)this.scene.remove(this.weapon.object);this.skeleton.dispose();}
 
-  /** s: {x,y,z,yaw,pitch,crouch,grounded,aim,reloading,throwing,healing}. Call once per drawn frame.
+  /** s: {x,y,z,yaw,pitch,crouch,grounded,aim,reloading,throwing,healing,stabbing,blade}. blade: a knife is all he has. Call once per drawn frame.
       reloading is also true while throwing or healing. */
   update(s,dt){
     if(dt<=0)return;
@@ -175,6 +188,9 @@ class Soldier{
     /* the arm is back while the throw is on its way, and swings through when it goes */
     if(s.throwing){if(this.throwT<0||this.throwT>=.25)this.throwT=0;this.throwT=Math.min(this.throwT+dt,.249);this.throwArmed=true;}
     else if(this.throwT>=0){if(this.throwArmed){this.throwT=.25;this.throwArmed=false;}this.throwT+=dt;if(this.throwT>.62)this.throwT=-1;}
+    if(s.stabbing&&!this.stabbing)this.stabT=0;else if(this.stabT>=0&&(this.stabT+=dt)>.56)this.stabT=-1;
+    this.stabbing=!!s.stabbing;this.bladeK=this.fresh?+!!s.blade:damp(this.bladeK,s.blade?1:0,14,dt);
+    if(this.weapon&&this.swapT<=0)this.weapon.object.visible=!s.blade;
     this.healK=damp(this.healK,s.healing?1:0,9,dt);this.healT=s.healing?this.healT+dt:0;
     /* in the air, and the give in the knees on landing */
     const air=s.grounded===false;
@@ -302,7 +318,7 @@ class Soldier{
     const hipYaw=this.hipYaw+lerp(stock?-.28:-.20,0,go)*(1-air),pelvis=turn(-(leanF*.45+k*lerp(.34,.62,go)+air*.05),hipYaw-stride*.12*fwd,-leanS*.5+swing*.045*(1-k*.5),new Q());
     const hands=1-this.healK,up=this.pitch*this.aimK*(1-this.sprintK)*hands;
     /* standing still he shifts his weight from one leg to the other, and never quite stops moving */
-    const idle=(1-go)*(1-air),shift=Math.sin(this.time*.55)*.6+Math.sin(this.time*.23+1)*.4,toss=this.throwT<0?0:curve(TOSS.turn,this.throwT);
+    const idle=(1-go)*(1-air),shift=Math.sin(this.time*.55)*.6+Math.sin(this.time*.23+1)*.4,toss=this.throwT>=0?curve(TOSS.turn,this.throwT):this.stabT>=0?curve(STAB.turn,this.stabT):0;
     pelvis.multiply(turn(0,shift*.035*idle,shift*.030*idle*(1-k),tq[0]));
     const hurt=this.hurt;
     const chest=turn(-(leanF+k*lerp(.58,.86,go)+air*.12+this.land*1.1)+up*.42+this.kick*.35+hurt*this.hurtBack*.55,-blade*up0+stride*(.07+.11*this.sprintK)+this.sprintK*.05+hurt*this.hurtTurn*.75+toss,-leanS-swing*.02+.02*this.kick-hurt*this.hurtSide*.55-shift*.018*idle,new Q());
@@ -336,7 +352,9 @@ class Soldier{
     /* the weapon: up in the shoulder, carried low, or across the chest at a sprint */
     const w=this.weapon,h=w&&HOLDS[w.hold]||HOLDS.long,cs=tmp[2].copy(wp.spine_03).add(tmp[3].copy(this.model.shoulders).applyQuaternion(chest));
     const reload=this.reloadT>=0?Math.sin(PI*clamp(this.reloadT,0,1))**.5:0;
-    const free=this.throwT<0?this.healK:Math.max(this.healK,curve(TOSS.off,this.throwT)); // the left hand is off the gun
+    const stab=this.stabT>=0?curve(STAB.off,this.stabT):0,knife=Math.max(stab,this.bladeK);
+    const free=Math.max(this.healK,this.throwT<0?0:curve(TOSS.off,this.throwT),knife); // the left hand is off the gun
+    this.holdKnife(knife>.3&&this.throwT<0&&this.healK<.3);
     const g=this.gunAt,gq=this.gunQ,sp=this.sprintK*(1-free),low=Math.max(1-this.aimK,free*.9)*(1-sp);
     /* working the action: a pump goes back and forward, a bolt up, back, forward and down */
     const cy=this.cycleT,part=cy>=0&&w.cycle.part,pump=part==='pump'?smooth((cy-.12)/.26)*(1-smooth((cy-.48)/.28)):0;
@@ -384,6 +402,9 @@ class Soldier{
       if(sd==='l'&&free>.001){ // a throw overarm, or a dressing on the other arm
         const to=tmp[5],f2=tmp[8],k2=tmp[9];
         if(this.throwT>=0){to.set(curve(TOSS.x,this.throwT),curve(TOSS.y,this.throwT),curve(TOSS.z,this.throwT));f2.set(.1,1,-.35);k2.set(-.4,.35,1);}
+        else if(knife>this.healK){
+          to.set(...GUARD);if(this.stabT>=0){const t=this.stabT;to.lerp(tmp[7].set(curve(STAB.x,t),curve(STAB.y,t),curve(STAB.z,t)),this.bladeK>.5?stab:1);}
+          f2.set(.28,-.55,-.80);k2.set(.10,.45,-.85);}
         else{to.set(.045+Math.sin(this.healT*5.2)*.035,-.13+Math.cos(this.healT*5.2)*.03,-.30);f2.set(1,.15,-.35);k2.set(-.2,.6,.8);}
         tq[3].copy(chest).slerp(tq[4].identity(),this.throwT>=0?.2:.5);
         grip.lerp(to.applyQuaternion(tq[3]).add(chestAt),free);fd.normalize().lerp(f2.applyQuaternion(tq[3]),free);kd.normalize().lerp(k2.applyQuaternion(tq[3]),free);
@@ -392,7 +413,12 @@ class Soldier{
       const hq=tq[5].setFromRotationMatrix(frame(fd,kd,tm)).multiply(R.hand[sd]);
       const restPole=R.pole||(R.pole={}),rp=restPole[sd]||(restPole[sd]=(()=>{const a=R.at('upperarm_'+sd),u=R.dir('upperarm_'+sd,'hand_'+sd),e=R.at('lowerarm_'+sd).clone().sub(a);return e.addScaledVector(u,-u.dot(e)).normalize();})());
       this.reach('upperarm_'+sd,'lowerarm_'+sd,'hand_'+sd,grip,pole,rp);
-      this.set('hand_'+sd,hq);this.twist(sd);
+      this.set('hand_'+sd,hq);
+      if(sd==='l'&&this.fist){ // along the knuckles and a little forwards, as a fist holds it
+        frame(fd,kd,tm);const f=fa,t=fb,palm=fc,at=this.knife.position.copy(wp.hand_l).addScaledVector(f,.082).addScaledVector(palm,.030).addScaledVector(t,-.004);
+        const z=tmp[2].copy(t).multiplyScalar(-.82).addScaledVector(f,-.57),y=tmp[3].copy(t).multiplyScalar(.57).addScaledVector(f,-.82),x=tmp[5].crossVectors(y,z);
+        this.knife.quaternion.setFromRotationMatrix(tm2.makeBasis(x,y,z));}
+      this.twist(sd);
     }
     if(w&&w.parts){
       const moving=magMoves||pump>.001||lift>.001||bolt>.001;w.parts.show(moving&&this.lod<2);
@@ -422,7 +448,7 @@ class Soldier{
   /** push: which way the shot was going, in the world. */
   die(push=null,head=false){
     if(this.dead)return;this.dead=true;
-    if(this.wanted&&this.wanted!==this.weapon){this.equip(this.wanted);this.wanted.object.position.copy(this.gunAt);}this.weapon?.parts?.show(false);
+    if(this.wanted&&this.wanted!==this.weapon){this.equip(this.wanted);this.wanted.object.position.copy(this.gunAt);}this.holdKnife(false);this.weapon?.parts?.show(false);
     const p={},w=this.wp,cp=n=>w[n].clone(),mid=this.model.headCentre.clone().applyQuaternion(tq[0].copy(this.wq.head).multiply(this.rest.bones.head.qi)).add(w.head);
     const add=(k,at,r,m)=>{p[k]={at,was:at.clone(),r,m:1/m};};
     add('hl',cp('thigh_l'),.12,6);add('hr',cp('thigh_r'),.12,6);add('sl',cp('upperarm_l'),.09,5);add('sr',cp('upperarm_r'),.09,5);add('hd',mid,.115,3);
