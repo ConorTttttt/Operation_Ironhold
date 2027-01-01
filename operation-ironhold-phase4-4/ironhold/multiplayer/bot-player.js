@@ -346,7 +346,7 @@
       if(here(this.goal)){if(this.goal.known)this.known=null;this.goal=null;}
       const go=task?.go;
       // Set out again when the mode's place has moved, or there was none before.
-      if(go&&this.goal&&(task.rush||!this.goal.known)&&(!this.goal.task||Math.hypot(this.goal.task.x-go.x,this.goal.task.z-go.z)>1.5))this.goal=null;
+      if(go&&this.goal&&(task.rush||!this.goal.known)&&(!this.goal.task||Math.hypot(this.goal.task.x-go.x,this.goal.task.z-go.z)>Math.max(1.5,(task.near||0)*.75)))this.goal=null;
       if(!this.goal){
         this.goal=go&&(task.rush||!this.known)?this.toward(go,task.near||0):this.known?{...this.known,known:true}:this.guess(me,foe);
         this.way=this.goal?this.paths.route(me,this.goal):[];

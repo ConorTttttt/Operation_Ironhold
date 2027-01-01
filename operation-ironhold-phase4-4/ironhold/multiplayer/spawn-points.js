@@ -55,8 +55,22 @@
     }
     return out;
   }
+  /** How far it is to walk from one place to anywhere else on the ground, as a function of the other place. */
+  function walkFrom(from,has){
+    const cost=new Float32Array(SIDE*SIDE).fill(Infinity),rings=[[cell(from.z)*SIDE+cell(from.x)]];cost[rings[0][0]]=0;
+    for(let d=0;d<rings.length;d++)for(const n of rings[d]||[]){ // tenths of a square: 10 straight on, 14 across
+      if(cost[n]<d)continue;
+      const i=n%SIDE,j=(n-i)/SIDE;
+      for(let b=-1;b<=1;b++)for(let a=-1;a<=1;a++){
+        if(!a&&!b||i+a<0||j+b<0||i+a>=SIDE||j+b>=SIDE||!has.has(n+a+b*SIDE)||a&&b&&!(has.has(n+a)&&has.has(n+b*SIDE)))continue;
+        const m=n+a+b*SIDE,c=d+(a&&b?14:10);if(c<cost[m]){cost[m]=c;(rings[c]??=[]).push(m);}
+      }
+    }
+    return p=>cost[cell(p.z)*SIDE+cell(p.x)]/10*STEP;
+  }
   /** Up to `count` open circles of floor for modes that need a place to fight over, the one
-   *  nearest the middle first and then as far from each other as the map allows. */
+   *  nearest the middle first and then as far from each other as the map allows. to(place) is how
+   *  far it is to walk there. */
   const ZONE=Object.freeze({radius:3,count:8,apart:9,open:.72});
   function findZones(world,body,from={x:0,z:24}){
     const floor=reachable(world,body,from),has=new Set(floor.map(p=>cell(p.z)*SIDE+cell(p.x))),r=Math.round(ZONE.radius/STEP),round=[];
@@ -77,7 +91,7 @@
       if(gap[far]<ZONE.apart)break;
       next=good[far];
     }
-    return out;
+    return out.map(z=>({...z,to:walkFrom(z,has)}));
   }
   /** Options for DuoHost: places to appear, whether two of them can see each other, and protection. */
   function duelOptions(world,body,rules='duel'){
