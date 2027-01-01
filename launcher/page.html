@@ -10,13 +10,17 @@ input,select{font:18px system-ui,sans-serif;padding:10px 12px;border-radius:6px;
 #code{width:100%;margin-bottom:12px;font:22px ui-monospace,Consolas,monospace;text-transform:uppercase}
 #groupShow,#show{font:700 clamp(24px,6.5vw,38px) ui-monospace,Consolas,monospace;color:#f0c674;margin:6px 0 14px;white-space:nowrap;user-select:all}
 ul{list-style:none;margin:10px 0 14px;padding:0}li{padding:7px 0;border-top:1px solid #343b40}.row{display:flex;gap:12px;flex-wrap:wrap}small{color:#8d9592;overflow-wrap:anywhere}#error{color:#ff9d8a}[hidden]{display:none!important}
+fieldset{border:0;margin:0 0 4px;padding:0;min-width:0}legend{padding:0;margin-bottom:6px;font-size:14px;color:#8d9592}.picks{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.pick{position:relative}.pick input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}.pick span{display:block;padding:8px 14px;border:1px solid #59636a;border-radius:6px;font-weight:600;font-size:16px}
+.pick input:checked+span{background:#d9a441;border-color:#d9a441;color:#14171a}.pick input:focus-visible+span{outline:3px solid #8fc7ff;outline-offset:2px}.pick input:hover:not(:checked)+span{border-color:#b9bdb9}#modeNote{min-height:3em}
 </style>
 <main><h1>OPERATION IRONHOLD</h1>
 <p id="error" role="alert" hidden></p>
 <div id="idle">
-<section><h2>Host a match</h2><p>You get a code to read out to whoever is joining. 2v2 and free-for-all are for up to four players, and bots can take the empty places.</p>
+<section><h2>Host a match</h2><p>Pick how to play. You then get a code to read out to whoever is joining.</p>
+<div id="modes"></div><p id="modeNote" aria-live="polite"></p>
 <p><label>Map: <select id="map">__MAPS__</select></label></p>
-<div class="row"><button id="pvp">Host 1v1</button><button id="gungame" class="plain">Host gun game</button><button id="teams" class="plain">Host 2v2</button><button id="ffa" class="plain">Host free-for-all</button><button id="coop" class="plain">Host co-op</button></div></section>
+<div class="row"><button id="hostGo">Host match</button></div></section>
 <section><h2>Join a match</h2><p>Type the code from the host's screen.</p>
 <form id="join"><input id="code" aria-label="Join code" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false"><button>Join</button></form></section>
 <section><h2>Practice on your own</h2><p>No second PC or code needed. The bot plays a 1v1 by the same rules as a real opponent. Against the squad, you have one life and three minutes to beat 10 soldiers.</p>
@@ -52,7 +56,22 @@ function draw(s){
     $('nets').hidden=s.codes.length<2;$('show').textContent=s.codes[0].code;}
 }
 $('net').onchange=()=>$('show').textContent=$('net').value;
-$('pvp').onclick=()=>call('host',{mode:'pvp',map:map()});$('gungame').onclick=()=>call('host',{mode:'gungame',map:map()});$('coop').onclick=()=>call('host',{mode:'coop',map:map()});
+/* The modes, from multiplayer/modes.js. The one chosen last is offered again. */
+const MODES=__MODES__,modeOf=id=>MODES.find(m=>m.id===id);let mode=MODES[0];
+function pick(id){
+  mode=modeOf(id)||MODES[0];$(mode.id).checked=true;
+  $('modeNote').textContent=mode.note+(mode.sides==='pair'?'':mode.sides==='squad'?' For one to four players.':mode.bots?' For up to four players, and bots can take the empty places.':' For up to four players.');
+}
+for(const group of new Set(MODES.map(m=>m.group))){
+  const set=document.createElement('fieldset'),legend=document.createElement('legend'),row=document.createElement('div');legend.textContent=group;row.className='picks';
+  for(const m of MODES.filter(m=>m.group===group)){
+    const label=document.createElement('label'),input=document.createElement('input'),name=document.createElement('span');label.className='pick';
+    Object.assign(input,{type:'radio',name:'mode',id:m.id,value:m.id});input.onchange=()=>{pick(m.id);try{localStorage.setItem('ironhold-mode',m.id);}catch{}};name.textContent=m.name;label.append(input,name);row.append(label);
+  }
+  set.append(legend,row);$('modes').append(set);
+}
+{let was='';try{was=localStorage.getItem('ironhold-mode');}catch{}pick(was);}
+$('hostGo').onclick=()=>mode.sides==='pair'?call('host',{mode:mode.id,map:map()}):call('lobby',{game:mode.id,bots:mode.bots&&fill||null,map:map()});
 /* The map chosen last is offered again. Hosting and practice share the choice. */
 const maps=[$('map'),$('botMap')],map=()=>$('map').value;
 for(const m of maps)m.onchange=()=>{for(const o of maps)o.value=m.value;try{localStorage.setItem('ironhold-map',m.value);}catch{}};
@@ -79,17 +98,17 @@ function drawGroup(s){
   if(host&&groupCodes!==JSON.stringify(s.codes)){groupCodes=JSON.stringify(s.codes);
     $('groupNet').replaceChildren(...s.codes.map(c=>new Option(`${c.name} (${c.ip})`,c.code)));
     $('groupNets').hidden=s.codes.length<2;$('groupShow').textContent=s.codes[0].code;}
-  const n=s.players.length,number=id=>'Player '+id.slice(1),all=[...s.players,...s.bots],full=s.teams&&all.length===s.most,rest=s.players.filter(id=>id!==s.you);
-  $('lobbyTitle').textContent=(s.game==='teams'?'2v2':'Free-for-all')+`: ${n} of ${s.most} players`;
+  const n=s.players.length,number=id=>'Player '+id.slice(1),all=[...s.players,...s.bots],full=!!s.teams&&all.length===s.most,rest=s.players.filter(id=>id!==s.you);
+  $('lobbyTitle').textContent=(modeOf(s.game)?.name||'Match')+`: ${n} of ${s.most} players`;
   const named=id=>s.bots.includes(id)?'Bot'+(s.bots.length>1?' '+(s.bots.indexOf(id)+1):''):number(id);
   $('lobbyList').replaceChildren(...all.map((id,i)=>{const li=document.createElement('li');
     li.textContent=named(id)+(id===s.you?' (you)':'')+(id==='p1'&&!host?' (started the lobby)':'')+(s.measured&&id===s.order[0]?', best connection':'')+(host&&i&&i<n?`, ${s.ips[i-1]}`:'')+(s.bots.includes(id)?`, until someone joins`:'')
       +(full&&id!==s.you?s.teams[id]===s.teams[s.you]?', your teammate':', opponent':'');return li;}));
-  $('fills').hidden=!host;$('fillFor').textContent=n<s.most?'Empty places, and anyone who leaves':'If someone leaves';$('fill').value=s.skill||'';
+  $('fills').hidden=!host||modeOf(s.game)?.bots===false;$('fillFor').textContent=n<s.most?'Empty places, and anyone who leaves':'If someone leaves';$('fill').value=s.skill||'';
   $('mates').hidden=!(host&&full&&rest.length);$('mate').replaceChildren(...rest.map(id=>new Option(number(id),id)),...(s.bots.length?[new Option('A bot','bot')]:[]));
   if(full)$('mate').value=rest.find(id=>s.teams[id]===s.teams[s.you])||'bot';
   $('go').hidden=!host;$('go').disabled=!s.set;
-  $('lobbyNote').textContent=host&&n===1&&s.set?'Wait for others to join, or start now to play with the bots alone.':n<s.least?`Waiting for ${s.least-n} more.`:host?(!s.set?'Getting everyone connected…':n<s.most?`You can start now or wait for ${s.most-n>1?'more players':'one more'}.`:'Everyone is in.'):'Waiting for Player 1 to start.';
+  $('lobbyNote').textContent=host&&n===1&&s.set?`Wait for others to join, or start now to play ${s.bots.length?'with the bots ':''}alone.`:n<s.least?`Waiting for ${s.least-n} more.`:host?(!s.set?'Getting everyone connected…':n<s.most?`You can start now or wait for ${s.most-n>1?'more players':'one more'}.`:'Everyone is in.'):'Waiting for Player 1 to start.';
   if(s.measured&&n>1&&n>=s.least)$('lobbyNote').textContent+=s.order[0]===s.you?' You have the best connection, so your PC will run the match.':` ${number(s.order[0])} has the best connection, so their PC will run the match.`;
 }
 {const drawPair=draw;draw=s=>{drawPair(s);drawGroup(s);};}
@@ -98,5 +117,4 @@ $('mate').onchange=()=>call('partner',{id:$('mate').value});$('go').onclick=()=>
 // Who takes the empty places is remembered for next time.
 let fill='regular';try{fill=localStorage.getItem('ironhold-fill')??fill;}catch{}
 $('fill').onchange=()=>{fill=$('fill').value;try{localStorage.setItem('ironhold-fill',fill);}catch{}call('bots',{bots:fill||null});};
-$('teams').onclick=()=>call('lobby',{game:'teams',bots:fill||null,map:map()});$('ffa').onclick=()=>call('lobby',{game:'ffa',bots:fill||null,map:map()});
 </script></html>

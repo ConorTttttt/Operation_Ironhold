@@ -21,7 +21,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms)),check=(ok,what)=>{if(!ok)throw 
     const [h,...js]=pages,all=(f,x)=>Promise.all(pages.map(p=>p.evaluate(f,x)));
     const until=(what,f,ms=90000)=>Promise.all(pages.map(p=>p.waitForFunction(f,null,{timeout:ms,polling:100}).catch(async()=>{
       throw Error(`${what} never happened: ${JSON.stringify(await all(()=>typeof localMP==='undefined'?location.href:{...localMP.stats(),text:document.getElementById('mpLobbyText').textContent}))}`);})));
-    await sleep(500);await h.click('#'+game);await h.waitForFunction(()=>groupShow.textContent.length>10);
+    await sleep(500);await h.check('#'+game);await h.click('#hostGo');await h.waitForFunction(()=>groupShow.textContent.length>10);
     const code=await h.textContent('#groupShow');
     for(const p of js){await p.fill('#code',code);await p.click('#join button');await p.waitForFunction(()=>!lobby.hidden);}
     await h.selectOption('#fill','');await h.waitForFunction(n=>lobbyList.children.length===n,count);await h.click('#go');

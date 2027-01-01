@@ -5,10 +5,10 @@
  * It can only miss, wait or look the wrong way, never cheat on speed, ammo or damage.
  */
 (function(root,factory){
-  const api=factory(typeof module==='object'&&module.exports?require('./items.js'):root.IronholdItems);
+  const api=factory(typeof module==='object'&&module.exports?require('./items.js'):root.IronholdItems,typeof module==='object'&&module.exports?require('./modes.js'):root.IronholdModes);
   if(typeof module==='object'&&module.exports)module.exports=api;
   if(typeof window!=='undefined')window.IronholdBot=api;
-})(typeof globalThis!=='undefined'?globalThis:this,function(Items){
+})(typeof globalThis!=='undefined'?globalThis:this,function(Items,Modes){
   'use strict';
   const TICK=1/60,PI=Math.PI,clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
   const turn=(to,from)=>Math.atan2(Math.sin(to-from),Math.cos(to-from));
@@ -142,17 +142,17 @@
     /** Which of several enemies to fight: the nearest in sight, or else the nearest it can
      *  hear shooting. It stays with the one it has unless another is clearly nearer, and
      *  doesn't look away from a fight for someone it can't see. */
-    choose({me,foes,tick,shots}){
+    choose({me,foes,tick,shots,task}){
       const ids=Object.keys(foes),now=foes[this.foeId];
       if(now?.alive&&tick<this.pickAt)return;
       if(ids.length<2){this.face(ids[0]);return;}
       this.pickAt=tick+12-(tick+this.turnOf)%12;
       const eye=this.eye(me);let best=null,least=Infinity;
-      const away=id=>Math.hypot(foes[id].x-me.x,foes[id].y-me.y,foes[id].z-me.z)-(id===this.foeId?6:0);
+      const away=id=>Math.hypot(foes[id].x-me.x,foes[id].y-me.y,foes[id].z-me.z)-(id===this.foeId?6:0)-(id===task?.foe?12:0);
       for(const id of ids.filter(id=>foes[id].alive).sort((a,b)=>away(a)-away(b))){
         const foe=foes[id],near=away(id),mine=id===this.foeId;
         if(near>=least)break; // even in plain sight it would come second
-        const dist=near+(mine?6:0);
+        const dist=near+(mine?6:0)+(id===task?.foe?12:0);
         const ahead=Math.abs(turn(Math.atan2(me.x-foe.x,me.z-foe.z),this.yaw))<.95;
         const seen=mine&&this.sees||dist<62&&ahead&&this.clear(eye,{x:foe.x,y:foe.y+(foe.crouch?1.08:1.72)*.63,z:foe.z});
         const heard=shots.some(s=>s.by===id&&tick-s.tick<20);
@@ -169,17 +169,19 @@
         return along>0&&along<dist&&Math.hypot(x-aim.x*along,z-aim.z*along)<.55&&Math.abs(y-aim.y*along)<1.05;
       });
     }
-    /** One 60th of a second. me, foes and friends are players from the snapshot, foes by id;
+    /** task: what the mode wants of it, or null (see botTask in MODES.md): {go:{x,y,z}, near, use, foe, rush}.
+     *  One 60th of a second. me, foes and friends are players from the snapshot, foes by id;
      *  shots are everyone else's recent ones. Returns an input, and a shot when it fires. */
-    think({me,foes,friends=[],tick,shots=[],items=[]}){
+    think({me,foes,friends=[],tick,shots=[],items=[],task=null}){
       const s=this.skill;
       if(this.lifeId!==me.lifeId)this.newLife(me);
       if(me.alive)this.smoke=Items.clouds(items,tick);
-      if(me.alive||!foes[this.foeId])this.choose({me,foes,tick,shots});
+      if(me.alive||!foes[this.foeId])this.choose({me,foes,tick,shots,task});
       const foe=foes[this.foeId];shots=shots.filter(x=>!x.by||x.by===this.foeId);
       const idle={seq:++this.seq,forward:0,strafe:0,yaw:this.yaw,pitch:this.pitch,sprint:false,crouch:false,
-        jump:false,reload:false,weapon:this.gun,ads:false,jumpPress:this.jump,reloadPress:this.reload,throwPress:this.toss,heal:false};
+        jump:false,reload:false,weapon:this.gun,ads:false,jumpPress:this.jump,reloadPress:this.reload,throwPress:this.toss,heal:false,use:false};
       if(!me.alive)return {input:idle};
+      if(me.only!==undefined)this.gun=idle.weapon=me.only;
       // The match may choose the gun, as in a mode where it is earned.
       this.wishFor=me.weapon===this.gun?0:this.wishFor+1;if(this.wishFor>45){this.gun=idle.weapon=me.weapon;this.wishFor=0;}
       const gun=this.weapons[me.weapon],kind=KINDS[me.weapon],like=GUNS[kind];
@@ -204,8 +206,13 @@
       }
 
       /* ---- moving ---- */
+      const at=task?.go&&Math.hypot(task.go.x-me.x,task.go.z-me.z)<=(task.near||1.5)&&Math.abs((task.go.y||0)-me.y)<1.5;
+      // Busy with the mode's own action, it only stops for someone who is already shooting at it.
+      const using=!!(task?.use&&at&&me.grounded&&!throwing&&!run&&(!this.sees||task.rush)&&tick>=this.faceUntil);
+      if(task?.go&&!this.sees&&!at&&this.known&&!task.hunt&&this.unseen>1.5)this.known=null; // it has somewhere to be
       let forward=0,strafe=0,sprint=false,walk=null;
-      if(engaged&&this.stale<7){
+      if(using){this.way=[];this.goal=null;
+      }else if(engaged&&this.stale<7&&!(task?.rush&&!at)){
         this.way=[];this.goal=null;
         if(--this.sideFor<=0){
           this.sideFor=Math.round(this.between([.35,1.3])/TICK);
@@ -221,8 +228,12 @@
           else forward=strafe=0;
         }
       }else if(this.heal||throwing){             // stands still for it
-      }else if(!this.sees||dist>keep){
-        walk=this.travel(me,foe,tick);
+      }else if(at&&!this.sees&&!this.known&&!task.roam){ // there: keep watch, turning now and then
+        this.way=[];this.goal=null;
+        if(tick>=(this.watchUntil||0)){this.watchUntil=tick+this.between([50,130]);this.watch=this.yaw+this.between([-2.2,2.2]);}
+        lookYaw=this.watch;
+      }else if(!this.sees||dist>keep||task?.rush){
+        walk=this.travel(me,foe,tick,task);
         if(walk&&!this.sees){lookYaw=walk.yaw;
           // Hit, or nearly there, it looks at where the player should be, not where it is going.
           if(this.known&&(tick<this.faceUntil||(this.unseen<6&&Math.hypot(this.known.x-me.x,this.known.z-me.z)<9)))lookYaw=Math.atan2(me.x-this.known.x,me.z-this.known.z);
@@ -246,9 +257,9 @@
       if(this.gun<0)this.gun=me.weapon;
       const ads=this.sees&&!busy&&(kind==='sniper'||(kind!=='shotgun'&&dist>9));
       const input={...idle,forward,strafe,sprint,yaw:this.yaw,pitch:this.pitch,crouch:engaged&&this.duck&&!forward,ads,
-        weapon:this.gun,reloadPress:this.reload,jumpPress:this.jump,throwPress:this.toss,heal:this.heal};
+        weapon:this.gun,reloadPress:this.reload,jumpPress:this.jump,throwPress:this.toss,heal:this.heal&&!using,use:using};
       let shot=null;
-      if(engaged&&aimed&&!busy&&me.mag>0&&!foe.shield&&foe.alive&&tick>=this.nextShot&&dist<gun.range*.8){
+      if(engaged&&aimed&&!busy&&!using&&me.mag>0&&!foe.shield&&foe.alive&&tick>=this.nextShot&&dist<gun.range*.8){
         const aim={x:-Math.sin(this.yaw)*Math.cos(this.pitch),y:Math.sin(this.pitch),z:-Math.cos(this.yaw)*Math.cos(this.pitch)};
         if(this.friendInWay(eye,aim,dist,friends)){if(!this.side)this.sideFor=0;return {input,shot};}
         shot={seq:++this.shots,after:input.seq,weapon:gun.id,view:tick,aim};
@@ -330,11 +341,14 @@
       return !n||this.paths.straight({x:me.x,y:me.y,z:me.z},{x:me.x+x/n*.9,y:me.y,z:me.z+z/n*.9});
     }
     /** Which way to walk: to where it last knew of the player, or to look around. */
-    travel(me,foe,tick){
+    travel(me,foe,tick,task=null){
       const here=g=>g&&Math.hypot(g.x-me.x,g.z-me.z)<1.2&&Math.abs(g.y-me.y)<1;
       if(here(this.goal)){if(this.goal.known)this.known=null;this.goal=null;}
+      const go=task?.go;
+      // Set out again when the mode's place has moved, or there was none before.
+      if(go&&this.goal&&(task.rush||!this.goal.known)&&(!this.goal.task||Math.hypot(this.goal.task.x-go.x,this.goal.task.z-go.z)>1.5))this.goal=null;
       if(!this.goal){
-        this.goal=this.known?{...this.known,known:true}:this.guess(me,foe);
+        this.goal=go&&(task.rush||!this.known)?this.toward(go,task.near||0):this.known?{...this.known,known:true}:this.guess(me,foe);
         this.way=this.goal?this.paths.route(me,this.goal):[];
         if(!this.way.length){this.goal=null;this.known=null;return null;}
         const end=this.way.at(-1);Object.assign(this.goal,{x:end.x,y:end.y,z:end.z});
@@ -350,6 +364,11 @@
         if(this.paths.straight(me,this.way[i])){this.way.splice(0,i);break;}
       const to=this.way[0];
       return {yaw:Math.atan2(me.x-to.x,me.z-to.z),far:this.way.length>4};
+    }
+    /** A spot in the mode's place, not always the same one. */
+    toward(go,near){
+      const a=this.random()*2*PI,r=Math.sqrt(this.random())*near*.6;
+      return {x:go.x+Math.cos(a)*r,y:go.y||0,z:go.z+Math.sin(a)*r,task:{x:go.x,z:go.z}};
     }
     /** Somewhere to look next. Loosely near the player, so that hiding doesn't end the
      *  practice, but never so exactly that hiding is pointless. */
@@ -367,8 +386,8 @@
 
   /* ---- posing as a connection --------------------------------------------- */
   /** The same shape as the real connections: see link-health.js. me: which player it is. */
-  function connect({room,mode='pvp',me='p2',...options}){
-    const brain=new Brain(options);let matchId=null;
+  function connect({room,mode='pvp',rules='duel',me='p2',...options}){
+    const brain=new Brain(options),logic=Modes.logic(rules);let matchId=null;
     const send=(type,data)=>channel.onmessage?.({data:{type,role:'client',mode,room,...data}});
     const channel={onmessage:null,close(){channel.onmessage=null;},
       /** Tells the match this side is still here, after the player has paused it. */
@@ -377,9 +396,10 @@
         if(m.type==='ack'&&m.matchId!==matchId){matchId=m.matchId;brain.newLife(null);send('ready',{matchId,revision:1});}
         else if(m.type==='ping'){send('pong',{nonce:m.nonce});channel.nudge();}
         else if(m.type==='snapshot'&&m.snapshot.state==='playing'&&m.snapshot.matchId===matchId){
-          const {players,teams,tick,shots,items}=m.snapshot,foes={},friends=[];
+          const {players,teams,tick,shots,items,play,remainingTicks:left}=m.snapshot,foes={},friends=[];
           for(const id in players)if(id!==me){if(teams&&teams[id]===teams[me])friends.push(players[id]);else foes[id]=players[id];}
-          const {input,shot}=brain.think({me:players[me],foes,friends,tick,shots,items});
+          const task=play&&logic?.botTask?.(play,me,{players,teams,tick,left,ids:Object.keys(players)})||null;
+          const {input,shot}=brain.think({me:players[me],foes,friends,tick,shots,items,task});
           send('input',{matchId,input});if(shot)send('shot',{matchId,...shot});
         }
       }};

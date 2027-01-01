@@ -3,7 +3,7 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),zlib=requ
 const {pack,unpack}=require('./compact-wire.cjs'),{seal,unseal}=require('./moq/contract.cjs'),{encode,parse}=require('./game-wire.cjs');
 const {DuoHost}=require('../multiplayer/duo-core.js'),{compact}=require('../multiplayer/net-snapshot.js');
 const json=x=>JSON.parse(JSON.stringify(x)),head=(type,role,mode='coop')=>({type,role,room:'r1',mode});
-const command=(seq,x={})=>({seq,forward:1,strafe:-1,yaw:-12.345678901234,pitch:.123456789,sprint:true,crouch:false,jump:false,reload:false,jumpPress:2,reloadPress:1,throwPress:3,take:seq%3?0:seq,weapon:1,ads:true,heal:true,...x});
+const command=(seq,x={})=>({seq,forward:1,strafe:-1,yaw:-12.345678901234,pitch:.123456789,sprint:true,crouch:false,jump:false,reload:false,jumpPress:2,reloadPress:1,throwPress:3,take:seq%3?0:seq,weapon:1,ads:true,heal:true,use:false,...x});
 function snapshot({mode='coop',enemies=10,change=()=>{},items}={}){
  const h=new DuoHost({mode,move:(p,x,z)=>({x:p.x+x,z:p.z+z}),ground:()=>0});h.startImmediately();
  for(let i=1;i<200;i++){h.accept(command(i,{jump:i%40===0,yaw:i*.013}),'p2');h.accept(command(i,{yaw:-i*.021,crouch:i%50>40}),'p1');h.step();}
