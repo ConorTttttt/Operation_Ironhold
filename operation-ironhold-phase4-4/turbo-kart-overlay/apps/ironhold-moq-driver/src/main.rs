@@ -2,7 +2,7 @@
 //! SECURITY SCOPE: deliberately NOT Holochain membership. A file-pinned peer
 //! endpoint and explicit short-lived permit authorize a private test session.
 //! Keep stdout NDJSON-only: the Ironhold Node sidecar consumes it as IPC.
-use std::{fs, io::{Read, Write}, net::SocketAddr, path::Path, sync::Arc, time::{Duration, SystemTime, UNIX_EPOCH}};
+use std::{fs, io::{Read, Write}, net::{IpAddr, SocketAddr}, path::Path, sync::Arc, time::{Duration, SystemTime, UNIX_EPOCH}};
 use anyhow::{anyhow, bail, Context, Result};
 use futures::StreamExt;
 use holochain_moq_mesh::{DeliveryMode, DialPolicy, MeshConfig, MeshSession, PeerBinding, RaceId, TrackName};
@@ -34,6 +34,13 @@ struct Config {
     either: bool,
 }
 
+/// The ranges that the internet never carries. iroh tells the other player every address
+/// it is bound to, so nothing else may be bound.
+fn is_local(ip: IpAddr) -> bool {
+    let IpAddr::V4(ip) = ip else { return false };
+    let [a, b, ..] = ip.octets();
+    ip.is_private() || ip.is_loopback() || ip.is_link_local() || ip.is_documentation() || (a == 100 && (64..128).contains(&b))
+}
 fn now_secs() -> Result<u64> { Ok(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs()) }
 fn valid_id(s: &str, max: usize) -> bool {
     !s.is_empty() && s.len() <= max && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
@@ -53,6 +60,7 @@ fn validate_config(c: &Config) -> Result<()> {
         bail!("manual LAN permit expired or valid for over 24 hours");
     }
     if c.peer_ip.port() == 0 || c.bind_ip.port() == 0 || c.peer_ip.ip().is_unspecified() { bail!("invalid explicit UDP address"); }
+    if !is_local(c.peer_ip.ip()) || !is_local(c.bind_ip.ip()) { bail!("both addresses must be specific ones on the home network"); }
     Ok(())
 }
 
@@ -177,7 +185,7 @@ async fn main() -> Result<()> {
     conf.bind_addr=Some(c.bind_ip);
     eprintln!("IRONHOLD_MOQ_STAGE bind role={}", c.role);
     let transport=IrohMeshTransport::bind(conf,&c.local_agent).await?;
-    eprintln!("Ironhold MoQ draft16 listening at {:?}; pinned remote {}",transport.addr(Duration::ZERO).await,c.peer_endpoint_id);
+    eprintln!("Ironhold MoQ draft16 listening; pinned remote {}",c.peer_endpoint_id);
     let peer=EndpointAddr::new(peer_id).with_ip_addr(c.peer_ip);
     // Between two joining players, dialing from both ends also opens each one's firewall.
     let dial_policy=if c.either {DialPolicy::BothDial} else {DialPolicy::LowerDials};
@@ -327,6 +335,15 @@ mod tests {
         assert!(validate_config(&c).is_err());
         c.expires_unix=now_secs().unwrap()+25*3600;
         assert!(validate_config(&c).is_err());
+    }
+    #[test]
+    fn only_specific_home_addresses() {
+        let with=|peer:&str,bind:&str|{let mut c=config();c.peer_ip=peer.parse().unwrap();c.bind_ip=bind.parse().unwrap();validate_config(&c)};
+        for ip in ["192.168.1.5","10.0.0.2","172.20.0.9","100.101.1.1"] { assert!(with(&format!("{ip}:47443"),&format!("{ip}:47444")).is_ok(),"{ip}"); }
+        assert!(with("8.8.8.8:47443","192.168.1.5:47443").is_err());
+        assert!(with("192.168.1.5:47443","8.8.8.8:47443").is_err());
+        assert!(with("192.168.1.5:47443","0.0.0.0:47443").is_err());
+        assert!(with("192.168.1.5:47443","[2001:db8::1]:47443").is_err());
     }
     #[test]
     fn rejects_spoofed_snapshot_role() {
