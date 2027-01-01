@@ -13,7 +13,7 @@ function scene({ramp=true,at={x:-16,y:DECK,z:0}}={}){
   const world={blocked:()=>false,groundAt:(x,z,maxY)=>{const y=up(x,z);return y<=maxY+.02?y:0;}};
   let clock=1000;const player={pos:{...at}},ST={PATROL:0,COMBAT:2};
   const enemies=Array.from({length:10},(_,idx)=>({idx,dead:false,state:ST.COMBAT,steps:[],stepsAt:0,upper:false,obj:{position:{x:4+idx%5*4,y:0,z:-16+idx*3.5}}}));
-  const squad=new Function('env','with(env){return '+source+'}')({get perfNow(){return clock;},THREE:{},localMP:null,player,enemies,ST,STAND_H:1.72,MAP:{deck:DECK},
+  const squad=new Function('env','with(env){return '+source+'}')({get perfNow(){return clock;},THREE:{},localMP:null,player,enemies,ST,STAND_H:1.72,HALF:30,MAP:{deck:DECK},
     colliders:[],worldSolid:[],groundMesh:[],ceilMesh:[],groundAt:world.groundAt,rand:(a,b)=>(a+b)/2,_eDir:new V(),_revDir:new V(),
     losRay:{set(){},intersectObjects:()=>[]},window:{IronholdBot:Bot,IronholdMapCollision:{create:()=>world}}});
   /** Nobody ever sees him here, so they only walk. */
