@@ -114,17 +114,22 @@
   /* Draws the local player between its last two fixed ticks, so movement is even
      at any frame rate. Presentation only: at most one tick (17 ms) behind. */
   const EASE=Math.exp(-TICK_MS/80); // corrections fade over about a tenth of a second
+  const STEP=.1; // m in one tick: a kerb or stair, which no slope reaches at a sprint
   const NO_OFFSET=Object.freeze({x:0,y:0,z:0});
   class LocalView{
     constructor({snapDistance=1.5,easeDistance=.3}={}){
       this.snapDistance=snapDistance;this.easeDistance=easeDistance;this.clear();}
-    clear(){this.prev=this.cur=null;this.prevOff=this.off=NO_OFFSET;}
+    clear(){this.prev=this.cur=null;this.prevOff=this.off=NO_OFFSET;this.prevStep=this.step=0;}
     /** A new simulation tick. Respawns and teleports are never blended. */
     tick(p){
-      const next={x:p.x,y:p.y,z:p.z,lifeId:p.lifeId},c=this.cur;
+      const next={x:p.x,y:p.y,z:p.z,lifeId:p.lifeId,grounded:p.grounded},c=this.cur;
       const jump=!c||c.lifeId!==next.lifeId||
         Math.hypot(next.x-c.x,next.y-c.y,next.z-c.z)>this.snapDistance;
       this.prev=jump?next:c;this.cur=next;
+      // The feet go up or down a kerb at once. The eyes follow over about a tenth of a second.
+      const rise=!jump&&c.grounded&&next.grounded?next.y-c.y:0;
+      this.prevStep=jump?0:this.step-(Math.abs(rise)>STEP?rise:0);this.step=this.prevStep*EASE;
+      if(Math.abs(rise)>STEP)this.prev={...c,y:next.y};
       this.prevOff=jump?NO_OFFSET:this.off;
       this.off=jump?NO_OFFSET:{x:this.off.x*EASE,y:this.off.y*EASE,z:this.off.z*EASE};
     }
@@ -135,7 +140,7 @@
       const c=this.cur,a=this.prev;
       if(!c||c.lifeId!==p.lifeId){this.clear();this.tick(p);return;}
       const x=p.x-c.x,y=p.y-c.y,z=p.z-c.z;
-      this.prev={...a,x:a.x+x,y:a.y+y,z:a.z+z};this.cur={x:p.x,y:p.y,z:p.z,lifeId:p.lifeId};
+      this.prev={...a,x:a.x+x,y:a.y+y,z:a.z+z};this.cur={x:p.x,y:p.y,z:p.z,lifeId:p.lifeId,grounded:p.grounded};
       const o=this.off,q=this.prevOff,off={x:o.x-x,y:o.y-y,z:o.z-z};
       if(Math.hypot(off.x,off.y,off.z)>this.easeDistance){this.prevOff=this.off=NO_OFFSET;return;}
       this.off=off;this.prevOff={x:q.x-x,y:q.y-y,z:q.z-z};
@@ -143,7 +148,7 @@
     sample(alpha){
       const a=this.prev,b=this.cur;if(!b)return null;
       const t=clamp(alpha,0,1),o=this.prevOff,q=this.off,at=k=>a[k]+o[k]+(b[k]+q[k]-a[k]-o[k])*t;
-      return {x:at('x'),y:at('y'),z:at('z')};
+      return {x:at('x'),y:at('y')+this.prevStep+(this.step-this.prevStep)*t,z:at('z')};
     }
   }
   function notice({mode='coop',state='playing',alive=true,respawnAt=0,tick=0,
