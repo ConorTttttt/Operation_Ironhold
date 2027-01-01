@@ -231,7 +231,7 @@
     for (const x of [-20,-16,-9.5,-2,4,8,14,20]) block(M.steel,x,6.93,x<-4?8:0,.1,.08,x<-4?40:56,0,.8);
 
     /* dock | middle | north */
-    const S1=[[-16.2,-13.8,0,2.5],[-6,-1,0,4.1],[14,16.5,0,2.5]], S2=[[-20.4,-18,0,2.5],[2.5,7,0,3.8],[14,16.5,0,2.5],[19.8,21.6,DECK,6]];
+    const S1=[[-16.2,-13.8,0,2.5],[-6,-1,0,4.1],[14,16.5,0,2.5]], S2=[[-20.4,-18,0,2.5],[2.5,7,0,3.8],[14,16.5,0,2.5],[19.8,22,DECK,6]];
     wall('x',12,X0,X1,0,2.4,.5,MAT.wall,S1); wall('x',12,X0,X1,2.4,ROOF,.5,clad,S1);
     wall('x',-12,X0,X1,0,DECK,.5,MAT.wall,S2); wall('x',-12,X0,X1,DECK,ROOF,.5,clad,S2);
     for (const g of S1) frame('x',12,g,.5,g[3]>3?M.yellow:M.dark); for (const g of S2) frame('x',-12,g,.5,g[3]===3.8?M.yellow:M.dark);
@@ -289,7 +289,7 @@
       dir==='x'?mapRects.push({x:x+len/2,z,w:len,d:width,c:'#5d666e'}):mapRects.push({x,z:z+len/2,w:width,d:len,c:'#5d666e'});
     }
     stairs('x',.8,10.9,8.15,1.65,[-1]);
-    stairs('z',20.7,-21.5,9.25,1.8,[-1]);
+    stairs('z',20.9,-21.5,9.25,2.2,[-1]);                       // right up to the wall: a gap would swallow people
 
     /* ---- goods ---- */
     /** A pallet, its boards along x. */
@@ -424,7 +424,7 @@
       for (const y of [.17,.9,1.65]) for (let s=-1.45;s<1.6;s+=.72) if (y<1 || dice()<.72){ block(dice()<.6?M.tub:M.white,x,y,z+s,.86,between(.3,.52),.64); }
       stop('crate',x,0,z,1.02,.62,3.8); hit('crate',x,.85,z,1.02,.55,3.8); hit('crate',x,1.6,z,1.02,.45,3.8); addCollider(x,.6,z,1.02,1.55,3.8);
     }
-    for (const [x,z,h,k] of [[-21,-27,1.5,'wrap'],[-19.7,-27,1.2,'tub'],[-5.1,-13.3,1.3,'wrap'],[-5.1,-27,1.4,'tub'],[-13.3,-20.3,1.2,'wrap'],[-13.3,-27,1.3,'wrap'],[-21,-20.6,1.4,'tub'],[-13.5,-13.2,1,'wrap']]) stack(x,z,h,k);
+    for (const [x,z,h,k] of [[-21.3,-27.35,1.5,'wrap'],[-19.7,-27,1.2,'tub'],[-5.1,-13.3,1.3,'wrap'],[-5.1,-27,1.4,'tub'],[-13.3,-20.3,1.2,'wrap'],[-13.3,-27,1.3,'wrap'],[-21,-20.6,1.4,'tub'],[-13.5,-13.2,1,'wrap']]) stack(x,z,h,k);
     for (const x of [-16,-9]){                                // chillers under the ceiling
       block(M.white,x,3.45,-27.4,2.6,.7,.8,0,1); for (const s of [-.65,.65]) put(CYL,M.dark,x+s,3.8,-26.98,.28,.05,.28,PI/2,0,0,1); put(ROD,M.steel,x+1.5,3.8,-27.6,.05,1,.05,0,0,PI/2); }
     /* strips of plastic in the doorway, high enough to walk under */
