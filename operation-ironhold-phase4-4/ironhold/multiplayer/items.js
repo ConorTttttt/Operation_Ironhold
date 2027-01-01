@@ -27,7 +27,7 @@
   const HEAL=Object.freeze({ticks:180,health:60});
   const BLAST=Object.freeze({fuse:150,damage:150,full:1.5,reach:7,raise:.3,shown:20});
   const CLOUD=Object.freeze({fuse:180,least:45,radius:3.6,rise:1.3,grow:70,burn:720,fade:100,density:2.2,hides:2.3,most:6});
-  const BALL=.06,GRAVITY=-16,EDGE=29.5,MAX_ITEMS=12;
+  const BALL=.06,GRAVITY=-16,MAX_ITEMS=12;
 
   /* ---- smoke ---- */
   /** How big and how thick a cloud is, `age` ticks after it went off. */
@@ -68,7 +68,8 @@
   /* ray(origin,dir,range) gives {distance,normal} of the first solid thing, or null.
    * onBlast({id,by,x,y,z}) runs when a frag goes off. */
   class Field{
-    constructor({ray,onBlast=()=>{}}){this.ray=ray;this.onBlast=onBlast;this.nextId=1;this.clear();}
+    /** half: how far the map reaches from its middle, each way. */
+    constructor({ray,onBlast=()=>{},half=30}){this.ray=ray;this.edge=half-.5;this.onBlast=onBlast;this.nextId=1;this.clear();}
     clear(){this.items=[];}
     /** What a new host knows of the old host's: smoke that is burning. Anything still in the air is lost. */
     restore(list){this.items=(list||[]).filter(i=>i.off).map(i=>({...i,rest:true}));this.nextId=Math.max(0,...(list||[]).map(i=>i.id))+1;}
@@ -114,15 +115,15 @@
         let N=hit&&hit.distance<=far+BALL?hit.normal:null;
         // The yard's own floor and edges, wherever there is no wall to hit.
         if(!N&&i.y<=BALL&&i.vy<0)N={x:0,y:1,z:0};
-        else if(!N&&Math.abs(i.x)>=EDGE&&i.x*i.vx>0)N={x:-Math.sign(i.x),y:0,z:0};
-        else if(!N&&Math.abs(i.z)>=EDGE&&i.z*i.vz>0)N={x:0,y:0,z:-Math.sign(i.z)};
+        else if(!N&&Math.abs(i.x)>=this.edge&&i.x*i.vx>0)N={x:-Math.sign(i.x),y:0,z:0};
+        else if(!N&&Math.abs(i.z)>=this.edge&&i.z*i.vz>0)N={x:0,y:0,z:-Math.sign(i.z)};
         if(!N)break;
         const into=i.vx*N.x+i.vy*N.y+i.vz*N.z;if(into>=0)break;
         const keep=N.y>.7?.62:.78,back=-into*(N.y>.7?.36:.45);
         i.vx=(i.vx-N.x*into)*keep+N.x*back;i.vy=(i.vy-N.y*into)*keep+N.y*back;i.vz=(i.vz-N.z*into)*keep+N.z*back;
         if(N.y>.7&&Math.hypot(i.vx,i.vy,i.vz)<.9){i.rest=true;i.vx=i.vy=i.vz=0;break;}
       }
-      i.x=clamp(i.x,-EDGE,EDGE);i.z=clamp(i.z,-EDGE,EDGE);i.y=Math.max(BALL,i.y);
+      i.x=clamp(i.x,-this.edge,this.edge);i.z=clamp(i.z,-this.edge,this.edge);i.y=Math.max(BALL,i.y);
     }
     /** What everyone is sent. `at` is the tick it goes off, or went off. */
     list(){return this.items.map(({id,kind,off,at,x,y,z})=>({id,kind,off,at,x:cm(x),y:cm(y),z:cm(z)}));}

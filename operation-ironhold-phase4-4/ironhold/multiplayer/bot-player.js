@@ -29,13 +29,14 @@
   const GUNS=Object.freeze({rifle:{range:14,pick:5},shotgun:{range:5,pick:2},pistol:{range:11,pick:2},sniper:{range:26,pick:1}});
 
   /* ---- finding its way ---------------------------------------------------- */
-  const EDGE=28,STEP=.5,SIDE=Math.round(EDGE*2/STEP)+1,RISE=.62,DROP=5;
+  const STEP=.5,RISE=.62,DROP=5;
   const AROUND=[[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
   /** Every half metre of floor that can be walked to, up the ramp included. */
   class Paths{
     constructor(world,{radius,standHeight},from={x:0,z:24}){
       Object.assign(this,{world,radius:radius+.05,tall:standHeight-.05});
       this.nodes=[];this.cells=new Map();
+      const EDGE=(world.half||30)-2,SIDE=this.side=Math.round(EDGE*2/STEP)+1; // 2 m short of the map's ends
       const cell=v=>Math.round((v+EDGE)/STEP),at=i=>i*STEP-EDGE;
       this.cell=cell;
       const add=(i,j,y)=>{
@@ -67,7 +68,7 @@
     }
     fits(x,y,z){return !this.world.blocked(x,z,y+.3,y+this.tall,this.radius);}
     nearest(p){
-      const ci=this.cell(p.x),cj=this.cell(p.z);let best=null,least=Infinity;
+      const SIDE=this.side,ci=this.cell(p.x),cj=this.cell(p.z);let best=null,least=Infinity;
       for(let r=0;r<=12&&(!best||r<2);r++)for(let i=ci-r;i<=ci+r;i++)for(let j=cj-r;j<=cj+r;j++){
         if(Math.max(Math.abs(i-ci),Math.abs(j-cj))!==r||i<0||j<0||i>=SIDE||j>=SIDE)continue;
         for(const n of this.cells.get(j*SIDE+i)||[]){
@@ -101,7 +102,7 @@
       for(let i=1;i<=n;i++){
         const x=a.x+(b.x-a.x)*i/n,z=a.z+(b.z-a.z)*i/n;
         // Upstairs, a straight line may also run off the edge.
-        if(!this.fits(x,a.y,z)||(a.y>.5&&!(this.cells.get(this.cell(z)*SIDE+this.cell(x))||[]).some(n=>Math.abs(n.y-a.y)<.3)))return false;
+        if(!this.fits(x,a.y,z)||(a.y>.5&&!(this.cells.get(this.cell(z)*this.side+this.cell(x))||[]).some(n=>Math.abs(n.y-a.y)<.3)))return false;
       }
       return true;
     }

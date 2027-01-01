@@ -20,7 +20,8 @@ groups such as `sun` or `fog` can be given in part. `build(kit)` puts the map to
 - Everything solid needs both parts: `kit.addCollider(x, y, z, w, h, d)` stops players (y is the bottom), and a mesh in
   `kit.worldSolid` stops bullets and grenades. A mesh in `kit.groundMesh` can be stood on, and one in `kit.ceilMesh`
   stops a jump. `kit.box(w, h, d, x, y, z, material, options)` does all of it for a box.
-- Stay within 28 m of the middle each way.
+- Stay within `half` of the middle each way, less 2 m. That is 28 m, unless the map sets a `half` of its own: 30 is the
+  usual size, and the harbour's is 45. Starting places, bots' paths, shadows, grenades and the minimap all follow it.
 - Keep the floor open from (-3, 24) to (6, 24). Co-op starts there, and the places to appear in other modes and the
   bots' paths are worked out by walking outwards from there.
 - Small loose things such as traffic cones and small cardboard boxes are only to look at: a mesh, without a collider and not in `kit.groundMesh`.
@@ -46,3 +47,16 @@ give `IronholdMirror.water()` the picture of it, and High and Ultra mirror the m
 
 Merged meshes all sit at the middle of the map, so nothing hides anything until it is drawn. Put the large faces of one
 in `mesh.userData.hides` and they are drawn first, which took about a sixth off the time for the night map.
+
+## A large map
+
+`harbour.js` is 90 m each way, 2.25 times the floor of the others, and takes about the same time to draw. What makes that work:
+
+- Its merged meshes are split into nine areas and marked `mesh.userData.area`, so that what is behind you isn't drawn.
+- With `half` over 30 there are 22 places to appear instead of 14. With only two players, lives start within 26 m of the
+  middle (`PAIR` in `multiplayer/spawn-points.js`), so that they find each other.
+- Every high place has a second way up, and nothing on the floor is out of sight of cover for more than about 8 m.
+- The floor was checked every 10 cm for spots one can get into and not out of. Do that again after moving something:
+  a gap between two solid things should be either under 0.7 m or over 0.9 m.
+- Keep what stands solid under stairs at least 0.5 m below them, and stairs no steeper than 0.8 m up for each metre along,
+  or bots can't find the way up.

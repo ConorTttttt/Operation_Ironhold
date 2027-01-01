@@ -19,7 +19,7 @@
   const PI=Math.PI;
   const cfg=Object.freeze({walk:4.9,sprint:7.9,crouch:2.35,aimSpeed:.6,accel:64,airAccel:11,
     brake:25,friction:11.5,gravity:-19.5,jump:6.95,doubleJump:6.05,
-    radius:.36,standHeight:1.72,crouchHeight:1.08,maxX:29.2,maxZ:29.2,
+    radius:.36,standHeight:1.72,crouchHeight:1.08,edge:.8, // edge: how near the end of the map anyone gets
     vault:1.4,stepDown:.4,landingPress:.15,
     inputTimeout:15,respawnTicks:180,matchTicks:10800});
   const WEAPON_LOADOUT=Object.freeze([
@@ -159,7 +159,7 @@
     p.vy=Math.max(-46,p.vy+cfg.gravity*dt);
     const m=env.move({x:p.x,y:p.y,z:p.z},p.vx*dt,p.vz*dt,p.height);
     if(!m||!finite(m.x)||!finite(m.z))throw Error('invalid map collision');
-    p.x=clamp(m.x,-cfg.maxX,cfg.maxX);p.z=clamp(m.z,-cfg.maxZ,cfg.maxZ);
+    const most=(env.half||30)-cfg.edge;p.x=clamp(m.x,-most,most);p.z=clamp(m.z,-most,most);
     const oldY=p.y;
     p.y+=p.vy*dt;
     const roof=env.ceiling?env.ceiling(p.x,p.z,p.y+p.height):Infinity;
@@ -224,7 +224,7 @@
     clear(){const c=this.queue.at(-1)||null;this.queue=[];if(c)this.last=c;this.resetCheck();return c;}
   }
   class DuoHost{
-    constructor({mode='coop',rules='duel',bufferInputs=false,bufferHost=false,move,ground,ceiling=null,mantle=null,
+    constructor({mode='coop',rules='duel',bufferInputs=false,bufferHost=false,move,ground,ceiling=null,mantle=null,half=30,
       spawnPoints=[],canSee=()=>false,protectTicks=0,random=Math.random,
       ids=['p1','p2'],host='p1',teams=null,scoreLimit=null,spawns=null,onThrow=null,zones=null}={}){
       if(!['coop','pvp'].includes(mode)||!Object.hasOwn(RULES,rules)||(mode==='coop'&&rules!=='duel'&&!RULES[rules].squad)||(mode==='pvp'&&RULES[rules].squad)||typeof move!=='function'||typeof ground!=='function'||
@@ -243,7 +243,7 @@
       // Gun game stays guns only. onThrow(id,player) puts a grenade in the world. A page that only
       // predicts has none, and leaves the throw and the healing to the host.
       this.supply=Items.SUPPLY[this.rules.ladder?'none':this.rules.supply||mode];this.onThrow=onThrow;
-      this.mode=mode;this.env={move,ground,ceiling,mantle};
+      this.mode=mode;this.env={move,ground,ceiling,mantle,half};
       // PvP picks a place for every life. Co-op, or a yard with too few, keeps the fixed row.
       this.spawnPoints=mode==='pvp'&&spawnPoints.length>1?spawnPoints:null;
       Object.assign(this,{canSee,random,protectTicks:mode==='pvp'?protectTicks:0});

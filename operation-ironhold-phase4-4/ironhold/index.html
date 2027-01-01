@@ -754,6 +754,7 @@
 <script src="multiplayer/maps.js"></script>
 <script src="assets/maps/depot.js"></script>
 <script src="assets/maps/night.js"></script>
+<script src="assets/maps/harbour.js"></script>
 <script src="assets/light/baked-light.js"></script>
 <script src="assets/light/mirror.js"></script>
 <script src="assets/characters/soldier.js"></script>
@@ -1590,7 +1591,7 @@ const DEPTH_FIRST = [THREE.FrontSide, THREE.BackSide, THREE.DoubleSide].map(side
   new THREE.MeshBasicMaterial({ side, colorWrite:false, fog:false }));
 const isSolid = m => !!m && !Array.isArray(m) && !m.transparent && !m.alphaTest && !m.polygonOffset &&
   m.colorWrite && m.depthWrite && m.depthTest;
-const MAXANISO = renderer.capabilities.getMaxAnisotropy();
+const MAXANISO = renderer.capabilities.getMaxAnisotropy(), MAXSHADOW = renderer.capabilities.maxTextureSize;
 
 /* Models load while the page starts. The first frame waits for them, so their
    shaders are built along with everything else, but never more than ten seconds.
@@ -2380,8 +2381,7 @@ sun.castShadow = true;
 sun.shadow.mapSize.set(2048,2048);
 sun.shadow.camera.near = 24;
 sun.shadow.camera.far  = 230;
-sun.shadow.camera.left = -52; sun.shadow.camera.right = 52;
-sun.shadow.camera.top  =  52; sun.shadow.camera.bottom= -52;
+{ const c = sun.shadow.camera, far = 52*MAP.half/30; c.left = c.bottom = -far; c.right = c.top = far; }
 sun.shadow.bias = -0.0008;
 sun.shadow.normalBias = 0.026;
 scene.add(sun); scene.add(sun.target);
@@ -2684,7 +2684,7 @@ const farOff = [skyDome];           // what surrounds the yard, for reflections
 /* =========================================================================
    5. WORLD / MAP  —  abandoned warehouse district, 60x60
    ========================================================================= */
-const HALF = 30;
+const HALF = MAP.half;              // how far the map reaches from its middle, each way
 const colliders  = [];   // AABBs for movement
 const worldSolid = [];   // raycast targets for bullets / LOS
 const groundMesh = [];   // downward raycast (walkable surfaces)
@@ -4499,7 +4499,8 @@ function applyGraphics(){
     if (m.normalMap!==next){m.normalMap=next; m.needsUpdate=true;}
   }
   grainNow();                        // for anything loaded since
-  const [sw,sh]=shadowPart.map(f=>f*(1024<<graphics.shadows));
+  /* a larger map gets a larger picture, so that its shadows are as sharp as the yard's */
+  const [sw,sh]=shadowPart.map(f=>f*Math.min(MAXSHADOW, (1024<<graphics.shadows)*HALF/30));
   if (sun.shadow.mapSize.x!==sw || sun.shadow.mapSize.y!==sh){
     sun.shadow.mapSize.set(sw,sh);
     /* finer points need less of a gap to keep a surface from shading itself */
@@ -8332,7 +8333,7 @@ const squad = (() => {
   const same = (a, b) => Math.abs(a.y-b.y) < LEVEL;
   /** Working these out takes a few tenths of a second, so once for each page and before the fight. */
   const ways = () => paths = paths || new window.IronholdBot.Paths(
-    window.IronholdMapCollision.create({THREE,colliders,worldSolid,groundMesh,ceilMesh}), {radius:.38, standHeight:STAND_H});
+    window.IronholdMapCollision.create({THREE,colliders,worldSolid,groundMesh,ceilMesh,half:HALF}), {radius:.38, standHeight:STAND_H});
   function markOf(e){
     const who = after(e), key = who===player.pos ? 'me' : who.id||'p2';
     let m = marks.get(key);
@@ -9407,7 +9408,7 @@ const items = (() => {
 
   /* ---- the mission, which has no match to run it ---- */
   const mission = {field:null, tick:0, spare:0, throwAt:0, healT:0};
-  const solid = window.IronholdMapCollision.create({THREE, colliders, worldSolid, groundMesh, ceilMesh});
+  const solid = window.IronholdMapCollision.create({THREE, colliders, worldSolid, groundMesh, ceilMesh, half:HALF});
   /** Is there nothing solid between two points? */
   const clearLine = (a, b) => { const d = Math.hypot(b.x-a.x,b.y-a.y,b.z-a.z)||1e-6;
     return solid.worldRayDistance(a, {x:(b.x-a.x)/d,y:(b.y-a.y)/d,z:(b.z-a.z)/d}, d)>=d; };
@@ -9578,7 +9579,7 @@ const items = (() => {
     /** Everything thrown that hasn't gone off, for the squad to run from. */
     live:() => (localMP ? view.frames.at(-1)?.list : mission.field?.items)?.filter(i => i.kind===Items.FRAG && !i.off) || NONE,
     reset(){
-      clear(); Object.assign(mission, {tick:0, spare:0, throwAt:0, healT:0}); mission.field = new Items.Field({ray:solid.surfaceAt, onBlast:missionBlast});
+      clear(); Object.assign(mission, {tick:0, spare:0, throwAt:0, healT:0}); mission.field = new Items.Field({half:HALF, ray:solid.surfaceAt, onBlast:missionBlast});
       player.gear = pickedGear(); Object.assign(player, localMP?.gunGame ? Items.SUPPLY.none : localMP?.mode==='pvp' ? Items.SUPPLY[localMP.own?.play.supply||'pvp'] : Items.SUPPLY.coop);
     },
     frame(dt, now){ stepHands(dt); drawItems(dt, now); drawHud(); }
@@ -9700,7 +9701,7 @@ const missionGuns = (() => {
     arm(e){ e.gun = Arsenal.others(savedPick())[KEYS[e.idx]]; e.rounds = style(e).rounds; needSoldierGun(e.gun); },
     damage:(e, dist) => window.IronholdSurvival.hitDamage(e.gun, dist, WAVE),
     fell(e){
-      env = env || window.IronholdMapCollision.motorEnv(window.IronholdMapCollision.create({THREE, colliders, worldSolid, groundMesh, ceilMesh}), {radius:P_RADIUS, standHeight:STAND_H});
+      env = env || window.IronholdMapCollision.motorEnv(window.IronholdMapCollision.create({THREE, colliders, worldSolid, groundMesh, ceilMesh, half:HALF}), {radius:P_RADIUS, standHeight:STAND_H});
       const gun = GUNS[e.gun].base, {x, y, z} = e.obj.position;
       leave(Drops.beside(env, {x, y, z, yaw:e.yaw}, STAND_H), {gun:e.gun, kit:0, skin:0, mag:clamp(Math.round(e.rounds/style(e).rounds*gun.magSize),1,gun.magSize), reserve:gun.magSize}, true);
       e.p.gun.visible = false;                                 // the simple shape that is thrown from the hands until the real gun has loaded
@@ -9774,7 +9775,7 @@ const survival = (() => {
 
   /* ---- on the host ---- */
   function host({world, body, players}){
-    field = {...window.IronholdSpawns.duelOptions(world, body), players};
+    field = {...window.IronholdSpawns.duelOptions(world, body, 'survival'), players};
     paths = squad.ways();
   }
   const standing = core => core.ids.filter(id => core.players[id].alive);
@@ -10262,7 +10263,7 @@ const localMP = (() => {
      connection. ?worker=0 keeps it in the drawing loop, as co-op always does. */
   let inWorker=isHost&&mode==='pvp'&&q.get('worker')!=='0'&&typeof Worker!=='undefined';
   const coreAPI=window.IronholdDuo,stability=window.IronholdStability;
-  const mapCollision=window.IronholdMapCollision.create({THREE,colliders,worldSolid,groundMesh,ceilMesh});
+  const mapCollision=window.IronholdMapCollision.create({THREE,colliders,worldSolid,groundMesh,ceilMesh,half:HALF});
   const body={radius:P_RADIUS,standHeight:STAND_H};
   const motorEnv=window.IronholdMapCollision.motorEnv(mapCollision,body);
   /* Who is playing. With two, p1 is the host. With three or four, the best connected
@@ -10792,7 +10793,7 @@ const localMP = (() => {
     updateLobby(hostCore.state,hostCore.countdownTicks);
   }
   function startPageHost(){
-    const duel=mode==='pvp'?window.IronholdSpawns.duelOptions(mapCollision,body,rules):{};
+    const duel=mode==='pvp'?window.IronholdSpawns.duelOptions(mapCollision,body,rules,ids.length):{};
     match=new window.IronholdHostMatch.HostMatch({mode,rules,ids,bots,rivals:solo?ids.filter(id=>id!==me):[],standIn:standIns?(id,yes)=>channel.standIn(id,yes):null,host:me,teams,env:{...motorEnv,...duel},weapons:GUNS.map(w=>w.base),send,
       worldRayDistance:mapCollision.worldRayDistance,surfaceAt:mapCollision.surfaceAt,hooks:{...enemyHooks,hit:hostHit,hurt,news,shot:s=>other(s.by||'p2').incoming.add([s]),
         ticked(core){items.push(core.tick,match.items.list());noteAway(core.ids.filter(id=>core.away.has(id)),[...match.stood]);for(const o of others)o.showAvatar(isAway(o.id)?null:{...core.players[o.id],pose:stability.poseOf(core.players[o.id],core.tick)});localView.tick(core.players[me]);showHost(core.players[me]);},
@@ -10806,7 +10807,7 @@ const localMP = (() => {
     const weapons=GUNS.map(w=>Object.fromEntries(Object.entries(w.base).filter(([,v])=>['number','string','boolean'].includes(typeof v))));
     workerLink=window.IronholdWorkerHost.connect({url:'multiplayer/host-worker.js',onmessage:fromWorker,onfail:workerFailed,
       setup:{three:document.querySelector('script[src*="three"]').src,weapons,body,
-        map:window.IronholdMapCollision.describe({THREE,colliders,worldSolid,groundMesh,ceilMesh}),
+        map:window.IronholdMapCollision.describe({THREE,colliders,worldSolid,groundMesh,ceilMesh,half:HALF}),
         config:{role,mode,rules,ids,me,bots,standIns,order:turns,epoch:matchRevision,moving,teams,room,transport,skill,moqToken:q.get('moqToken')||'',sidecar:q.get('sidecar')||'ws://127.0.0.1:9564/game',
           ticket:q.get('ticket')||'',gateway:q.get('gateway')||'wss://127.0.0.1:9443/game'}}});
   }
@@ -11440,7 +11441,8 @@ function keepStillShadows(still){
    1. All static shadow casters become one mesh per face side. Shadows only need
       positions, so materials don't matter. Its draw range is emptied for the
       normal pass, so it is only ever drawn into the shadow map.
-   2. Opaque static meshes sharing a material become one mesh.
+   2. Opaque static meshes sharing a material become one mesh. A large map has already put
+      its own together by area (userData.area), so that what is behind you isn't drawn.
 
    The originals of (2) are hidden, not removed: bullets, sight lines and the
    player's footing all raycast against them, and raycasts ignore visibility. */
@@ -11456,7 +11458,7 @@ function keepStillShadows(still){
     const standIn = o.userData.standIn;
     if (o.castShadow && !m.alphaTest) put(casters, standIn || (m===MAT.wall || m===MAT.concrete ? 'walls' : m.shadowSide===null ? m.side : 's'+m.shadowSide), o);
     if (standIn){ put(standIns, standIn, o); return; }
-    if (m.isMeshStandardMaterial && !m.transparent && !m.alphaTest && !o.isInstancedMesh &&
+    if (m.isMeshStandardMaterial && !m.transparent && !m.alphaTest && !o.isInstancedMesh && !o.userData.area &&
         o.renderOrder===0 && !o.children.length)
       put(solids, m.uuid + (o.receiveShadow ? 'r' : ''), o);
   });
