@@ -10990,6 +10990,7 @@ const localMP = (() => {
   }
   if(survivalOn){
     if(many)lobby.querySelector('strong').textContent='SURVIVAL';
+    Object.assign($('objective').style,{color:'#f2f5f7',fontWeight:700,textShadow:'0 1px 5px #000,0 0 2px #000'}); // the wave, also readable against the sky
     document.querySelector('.slug.br').textContent='SURVIVAL · '+(count>1?count+' PLAYERS':'ALONE');
     document.querySelector('#startScreen .hint').textContent=survival.goal(count);
   }
