@@ -312,8 +312,9 @@
   #armoury{justify-content:flex-start;overflow-y:auto;padding:clamp(18px,4vh,44px) 24px;}
   #armoury .title{font-size:clamp(26px,min(4vw,6.4vh),50px);}
   #armoury .rule{margin:clamp(9px,1.8vh,18px) 0;background:linear-gradient(90deg,transparent,rgba(255,179,64,.75),transparent);}
-  #racks{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;width:min(1320px,94vw);position:relative;z-index:1;}
+  #racks{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px;width:min(1320px,94vw);position:relative;z-index:1;}
   .rack{display:flex;flex-direction:column;gap:9px;}
+  .rack:first-child{grid-column:span 2;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;gap:9px 14px;} .rack:first-child h3{grid-column:span 2;}   /* the most guns */
   .rack h3{margin:0;font-size:11px;letter-spacing:.3em;font-weight:700;color:rgba(223,230,236,.62);}
   .rack h3 b{color:var(--amber);margin-right:8px;}
   .gun{font-family:inherit;text-align:left;color:#dfe6ec;cursor:pointer;padding:9px 12px 10px;display:block;width:100%;
@@ -5825,7 +5826,8 @@ function useGunModel(w, g, gltf){
   vm.boxHands = [rh, lh];
   const slide = rig.at('Slide_Animated'), root = rig.at('Weapon_Root'), RH = rig.at('Hand_Right').position, LH = rig.at('Hand_Left').position;
   const grip = (side, at, when, clip, t) => {
-    const [other, ...times] = when && when[clip] || [''];
+    const all = when && when[clip] || [''];   // one change of grip, or a list of them
+    const [other, ...times] = Array.isArray(all[0]) ? [...all].reverse().find(w => t >= w[1]) || all[0] : all;
     return [at, grips+'_'+side, grips+'_'+other, other ? visit(t, ...times) : 0];
   };
   vm.animate = ({reload, draw, sinceShot, ads, cycle}) => {
@@ -5860,7 +5862,10 @@ const MOUNTS = {
   h50:    {small:[.0280,.012], under:[-.0150,0,-.085], mag:[.024,-.0045,-.2]},
   q9:     {under:[-.0150,0,-.085], mag:[.018,-.0045,-.2]},
   sniper: {muzzle:[.0190,-.745,1.05,1], brake:[-.672,.0190,.62], mag:[.032,-.046,0]},
-  sa8:    {mag:[.032,-.046,0]}
+  sa8:    {mag:[.032,-.046,0]},
+  mp5:    {sight:[.0375,-.010], scope:[.0375,-.045], muzzle:[.0120,-.406,.90,1], under:[-.0235,-.265,-.265], mag:[.030,-.205,.42]},
+  uzi:    {sight:[.0490,.058], muzzle:[.0100,-.250,.90,1], under:[-.0445,0,-.140], mag:[.035,-.160,0]},
+  ar10:   {sight:[.0478,-.010], scope:[.0478,-.045], muzzle:[.0113,-.648,.90,1], under:[-.0135,-.330,-.360], mag:[.030,-.156,.07]}
 };
 let attachShapes = null, attachWaiting = null;
 /** Calls back with the shapes, now or once they are here. */
@@ -9941,7 +9946,7 @@ function resetWorldState(){
 }
 /* Choosing guns: one of each kind, kept for next time. Not in gun game. */
 const racks = $('racks');
-['RIFLE','SHOTGUN','PISTOL','SNIPER'].forEach((kind, slot) => {
+['RIFLE OR SMG','SHOTGUN','PISTOL','SNIPER'].forEach((kind, slot) => {
   const rack = document.createElement('div'); rack.className = 'rack';
   rack.innerHTML = `<h3><b data-key-name="gun${slot+1}"></b>${kind}</h3>`;
   const shots = w => Math.round(60/(w.pumpTime || w.boltTime || 60/w.rpm));
@@ -9950,7 +9955,7 @@ const racks = $('racks');
     const card = document.createElement('button');
     card.type = 'button'; card.className = 'gun'; card.dataset.gun = w.number;
     card.innerHTML = `<img src="${gunPicture(w)}" alt=""><strong>${w.name}</strong><small>${w.blurb}</small>` +
-      bar('DAMAGE', w.damage*w.pellets, 160) + bar('SHOTS/MIN', shots(w), 800) + bar('ROUNDS', w.magSize, 30) + '<u></u>';
+      bar('DAMAGE', w.damage*w.pellets, 160) + bar('SHOTS/MIN', shots(w), 1200) + bar('ROUNDS', w.magSize, 30) + '<u></u>';
     card.addEventListener('click', () => {
       chooseGuns(pickedGuns().map((n, i) => i===slot ? w.number : n));
       try { localStorage.setItem(PICK_KEY, JSON.stringify(pickedGuns())); } catch(_){}
@@ -9987,12 +9992,13 @@ function showPick(){
 /* Attachments: the step after choosing guns. Each gun keeps its own. */
 const OWN_PARTS = {     // what each gun has on it already: sight, muzzle
   rifle:['Red dot','Standard barrel'], wr62:['Iron sights','Standard barrel'], shotgun:['Iron sights','Standard barrel'], ds12:['Iron sights','Standard barrel'],
-  pistol:['Iron sights','Standard barrel'], h50:['Iron sights','Standard barrel'], q9:['Red dot','Suppressor'], sniper:['Long scope','Standard barrel'], sa8:['Scope','Suppressor']};
+  pistol:['Iron sights','Standard barrel'], h50:['Iron sights','Standard barrel'], q9:['Red dot','Suppressor'], sniper:['Long scope','Standard barrel'], sa8:['Scope','Suppressor'],
+  mp5:['Iron sights','Standard barrel'], uzi:['Iron sights','Standard barrel'], ar10:['Iron sights','Standard barrel']};
 const zoomOf = w => Math.tan(75*PI/360)/Math.tan(w.adsFov*PI/360), better = (now, was) => (now>was?'+':'')+Math.round((now/was-1)*100)+'%';
 /* name, the number (more is better), what to write, and the longest bar. No writing: the change in percent. */
 const FIT_STATS = [
   ['Damage', w => w.damage*w.pellets, v => v, 160],
-  ['Shots a minute', w => 60/(w.pumpTime || w.boltTime || 60/w.rpm), v => Math.round(v), 800],
+  ['Shots a minute', w => 60/(w.pumpTime || w.boltTime || 60/w.rpm), v => Math.round(v), 1200],
   ['Rounds', w => w.magSize, v => v, 45],
   ['Full power to', w => w.falloffMin<1 ? Math.min(w.falloffStart, w.range) : w.range, v => Math.round(v)+' m', 60],
   ['Zoom', zoomOf, v => v.toFixed(1)+'x', 6.5],

@@ -27,7 +27,7 @@
       hp:Math.min(150,70+10*k),damage:Math.min(1.6,.75+.07*k),error:Math.max(.7,1.2-.06*k),speed:Math.min(1.3,.95+.035*k)};
   }
   /* What they carry, by gun number: [first wave it is seen in, how common]. */
-  const CARRY={pistol:[1,3],rifle:[1,4],shotgun:[2,2],wr62:[3,3],q9:[3,1],h50:[4,2],ds12:[5,2],sniper:[6,1],sa8:[8,1]};
+  const CARRY={pistol:[1,3],rifle:[1,4],shotgun:[2,2],wr62:[3,3],q9:[3,1],h50:[4,2],ds12:[5,2],sniper:[6,1],sa8:[8,1],mp5:[2,3],uzi:[3,2],ar10:[5,2]};
   function gunFor(n,random=Math.random){
     const list=Object.entries(CARRY).filter(([,[from]])=>n>=from);
     let r=random()*list.reduce((t,[,[,w]])=>t+w,0);
@@ -41,7 +41,13 @@
     {burst:[1,3],gap:[.2,.3],rest:[.7,1.5],damage:[5,8],near:18,error:1.1,rounds:12},
     {burst:[1,1],gap:[1.5,2],rest:[2.2,3.2],damage:[22,32],near:60,error:.55,rounds:5}
   ].map(Object.freeze));
-  const styleOf=gun=>STYLE[Arsenal.slotOf(gun)];
+  /* Guns that are fired another way than the others on their key. */
+  const OWN_STYLE=Object.freeze({
+    mp5:{burst:[3,5],gap:[.08,.11],rest:[.8,1.7],damage:[5,8],near:16,error:1,rounds:30},
+    uzi:{burst:[4,7],gap:[.06,.08],rest:[.9,1.8],damage:[3.5,6],near:12,error:1.2,rounds:32},
+    ar10:{burst:[1,2],gap:[.28,.4],rest:[1,1.9],damage:[11,17],near:45,error:.85,rounds:20}
+  });
+  const styleOf=gun=>OWN_STYLE[Arsenal.IDS[gun]]||STYLE[Arsenal.slotOf(gun)];
   function hitDamage(gun,dist,n,players=1,random=Math.random){
     const s=styleOf(gun),[a,b]=s.damage;
     return (a+(b-a)*random())*wave(n,players).damage*clamp(1-Math.max(0,dist-s.near)/s.near*.67,.33,1);
