@@ -5477,7 +5477,7 @@ const WEAPONS = [
   { id:'shotgun', name:'KS-12 PUMP', blurb:'One shot kills up close, then pump', sound:'shotgun',
     magSize:8, reserve:48, maxReserve:48, damage:17, headMult:1.7,
     rpm:999, auto:false, semiToggle:false, pellets:9, pumpTime:0.62,
-    spreadBase:0.052, spreadMax:0.075, spreadShot:0.006, spreadRecover:0.12,
+    spreadBase:0.070, spreadMax:0.101, spreadShot:0.006, spreadRecover:0.12,
     moveSpread:0.012, airSpread:0.022, crouchMult:0.80,
     recoilKick:0.115, recoilRot:0.165, camPitch:0.040, camYaw:0.009, fovKick:2.6,
     reloadTime:2.75, drawTime:0.72, shakeAmt:0.68, range:60,
@@ -6944,13 +6944,14 @@ function updateCrosshair(dt){
   const iA = Math.round((XH.inGap + crossSpread) * XH.dpr);
   if (iA !== XH._last){ XH._last = iA; drawCrosshair(iA); }
 
+  /* aiming uses the gun's own sights, so the crosshair goes as they come up */
+  UI.cross.classList.toggle('hidden', player.adsEase > 0.35);
   /* scope overlay owns the screen centre once it's up */
   const scopeK = w.scope ? clamp((player.adsEase-0.45)/0.40, 0, 1) : 0;
   if (scopeK !== UI._scopeK){
     UI._scopeK = scopeK;
     UI.scope.style.opacity = scopeK;
     compMat.uniforms.scope.value = scopeK;
-    UI.cross.classList.toggle('hidden', scopeK > 0.02);
     /* the gun would otherwise render straight through the lens */
     vmRoot.visible = scopeK < 0.92;
   }

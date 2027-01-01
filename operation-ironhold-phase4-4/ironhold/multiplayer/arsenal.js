@@ -32,7 +32,7 @@
     {id:'ds12',slot:1,name:'DS-12 DRUM',blurb:'No pump and 12 shells, but two shots to kill',
       sound:'ds12',volume:.98,handling:'rifle',handlingRate:.80,
       magSize:12,reserve:48,maxReserve:48,damage:10,headMult:1.6,rpm:170,auto:false,semiToggle:false,pellets:9,
-      spreadBase:.058,spreadMax:.095,spreadShot:.012,spreadRecover:.10,moveSpread:.012,airSpread:.022,crouchMult:.80,
+      spreadBase:.078,spreadMax:.128,spreadShot:.012,spreadRecover:.10,moveSpread:.012,airSpread:.022,crouchMult:.80,
       recoilKick:.085,recoilRot:.120,camPitch:.030,camYaw:.010,fovKick:1.8,
       reloadTime:2.90,drawTime:.78,shakeAmt:.50,range:60,falloffStart:7,falloffRange:16,falloffMin:.20,
       adsFov:60,adsSpread:.75,adsTime:.24,noise:40,casing:'shell',flash:1.5,
