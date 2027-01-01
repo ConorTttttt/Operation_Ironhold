@@ -1,0 +1,11 @@
+---
+manifest_version: "0"
+name: ironhold_play
+integrity:
+  network_seed: ~
+  properties: ~
+  zomes:
+    - name: play_integrity
+      path: ../target/wasm32-unknown-unknown/release/ironhold_play_integrity.wasm
+coordinator:
+  zomes: []

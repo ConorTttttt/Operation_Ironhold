@@ -619,6 +619,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ironhold_play_integrity"
+version = "0.1.0"
+dependencies = [
+ "hdi",
+ "serde",
+]
+
+[[package]]
 name = "ironhold_records_coordinator"
 version = "0.1.0"
 dependencies = [

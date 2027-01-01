@@ -13,4 +13,6 @@ cargo build --release --locked --target wasm32-unknown-unknown \
 "$hc" dna pack records -o records/ironhold_records.dna
 "$hc" dna pack records/forge -o records/forge/forge.dna
 "$hc" app pack records -o records/ironhold_records.happ
+"$hc" dna pack play -o play/ironhold_play.dna
+"$hc" app pack play -o play/ironhold_play.happ
 "$hc" dna hash records/ironhold_records.dna

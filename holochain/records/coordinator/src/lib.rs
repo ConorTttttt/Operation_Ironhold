@@ -322,7 +322,8 @@ fn starts_of(read: Reader, player: AgentPubKey) -> ExternResult<Vec<Vec<(EntryHa
                 t.started_at,
                 t.match_id.clone(),
                 t.players.clone(),
-                t.mode,
+                t.mode.clone(),
+                t.kind,
                 t.teams.clone(),
                 t.game_version.clone(),
             );
@@ -354,11 +355,16 @@ pub fn get_matches(input: ReadMatches) -> ExternResult<Vec<PlayedMatch>> {
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct ModeRecord {
-    pub mode: Mode,
+    pub mode: String,
+    pub kind: Kind,
     pub won: u32,
     pub drew: u32,
     pub lost: u32,
+    /// Played to the end, in a mode that nobody wins or loses.
+    pub finished: u32,
     pub kills: u32,
+    /// The most points that this player's side ever had.
+    pub best: u32,
 }
 
 /// Only confirmed matches are in `modes`. The rest is counted beside them, so
@@ -379,7 +385,7 @@ pub struct PlayerRecord {
 pub fn get_record(input: ReadPlayer) -> ExternResult<PlayerRecord> {
     let read = Reader { local: input.local };
     let mut record = PlayerRecord::default();
-    let mut modes: BTreeMap<Mode, ModeRecord> = BTreeMap::new();
+    let mut modes: BTreeMap<(Kind, String), ModeRecord> = BTreeMap::new();
     let mut guns: BTreeMap<String, u32> = BTreeMap::new();
     for starts in starts_of(read, input.player.clone())? {
         let m = played(read, starts)?;
@@ -396,20 +402,27 @@ pub fn get_record(input: ReadPlayer) -> ExternResult<PlayerRecord> {
                 }
             }
             MatchStatus::Confirmed => {
-                let mode = m.terms.mode;
-                let row = modes.entry(mode).or_insert(ModeRecord {
+                let MatchTerms { mode, kind, .. } = m.terms;
+                let row = modes.entry((kind, mode.clone())).or_insert(ModeRecord {
                     mode,
+                    kind,
                     won: 0,
                     drew: 0,
                     lost: 0,
+                    finished: 0,
                     kills: 0,
+                    best: 0,
                 });
                 match m.outcomes[seat] {
                     Outcome::Won => row.won += 1,
                     Outcome::Drew => row.drew += 1,
                     Outcome::Lost => row.lost += 1,
+                    Outcome::Finished => row.finished += 1,
                 }
-                row.kills += m.reports[seat].as_ref().map_or(0, |r| r.kills[seat]);
+                if let Some(result) = &m.reports[seat] {
+                    row.kills += result.kills[seat];
+                    row.best = row.best.max(result.points[seat]);
+                }
                 for GunKills { gun, kills } in &m.guns[seat] {
                     *guns.entry(gun.clone()).or_default() += kills;
                 }

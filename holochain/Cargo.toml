@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["records/integrity", "records/coordinator", "records/forge"]
+members = ["records/integrity", "records/coordinator", "records/forge", "play"]
 exclude = ["tests"]
 
 [profile.release]

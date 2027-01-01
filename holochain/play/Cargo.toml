@@ -1,0 +1,12 @@
+[package]
+name = "ironhold_play_integrity"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+hdi = "0.8.1"
+serde = "1"

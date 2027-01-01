@@ -4,7 +4,7 @@
 use holochain::prelude::*;
 use holochain::sweettest::*;
 use ironhold_records_integrity::{
-    signed_part, Ending, GunKills, MatchReport, MatchResult, MatchStart, MatchTerms, Mode, Outcome,
+    signed_part, Ending, GunKills, Kind, MatchReport, MatchResult, MatchStart, MatchTerms, Outcome,
     Profile,
 };
 use std::path::Path;
@@ -29,11 +29,14 @@ struct Played {
 }
 #[derive(Serialize, Deserialize, Debug)]
 struct Row {
-    mode: Mode,
+    mode: String,
+    kind: Kind,
     won: u32,
     drew: u32,
     lost: u32,
+    finished: u32,
     kills: u32,
+    best: u32,
 }
 #[derive(Serialize, Deserialize, Debug)]
 struct Record {
@@ -130,11 +133,15 @@ impl Players {
         await_consistency(&self.cells).await.unwrap();
     }
 
-    fn terms(&self, mode: Mode, seats: &[usize], teams: &[u8]) -> MatchTerms {
+    fn terms(&self, mode: &str, seats: &[usize], teams: &[u8]) -> MatchTerms {
         let now = Timestamp::now();
         MatchTerms {
             match_id: format!("{:032x}", now.as_micros()),
-            mode,
+            mode: mode.into(),
+            kind: match mode {
+                "coop" | "survival" => Kind::Together,
+                _ => Kind::Versus,
+            },
             game_version: "4.7.1".into(),
             started_at: now,
             players: seats.iter().map(|i| self.key(*i)).collect(),
@@ -154,7 +161,7 @@ impl Players {
     }
 
     /// Everybody signs, and everybody's game records the start.
-    async fn start(&self, mode: Mode, seats: &[usize], teams: &[u8]) -> EntryHash {
+    async fn start(&self, mode: &str, seats: &[usize], teams: &[u8]) -> EntryHash {
         let start = self.sign(&self.terms(mode, seats, teams), seats).await;
         let mut hash = None;
         for i in seats {
@@ -164,8 +171,20 @@ impl Players {
     }
 
     async fn report(&self, i: usize, hash: &EntryHash, ending: Ending, kills: &[u32]) -> Played {
-        self.call(i, "report_match", report(hash, ending, kills))
-            .await
+        self.report_points(i, hash, ending, kills, kills).await
+    }
+
+    async fn report_points(
+        &self,
+        i: usize,
+        hash: &EntryHash,
+        ending: Ending,
+        kills: &[u32],
+        points: &[u32],
+    ) -> Played {
+        let mut report = report(hash, ending, kills);
+        report.result.points = points.into();
+        self.call(i, "report_match", report).await
     }
 
     async fn matches(&self, reader: usize, of: usize) -> Vec<Played> {
@@ -202,12 +221,14 @@ impl Players {
     }
 }
 
+/// Of a mode in which every kill is a point.
 fn report(hash: &EntryHash, ending: Ending, kills: &[u32]) -> MatchReport {
     MatchReport {
         match_hash: hash.clone(),
         result: MatchResult {
             ending,
             kills: kills.into(),
+            points: kills.into(),
         },
         guns: vec![],
     }
@@ -241,7 +262,7 @@ async fn a_duel_that_both_players_report_counts_for_everyone_who_looks() {
     let () = p.call(0, "set_profile", named("Old name")).await;
     let () = p.call(0, "set_profile", named("Rowan")).await;
 
-    let hash = p.start(Mode::Duel, &[0, 1], &[]).await;
+    let hash = p.start("duel", &[0, 1], &[]).await;
     let first = p.report(0, &hash, Ending::Finished, &[10, 7]).await;
     assert_eq!(first.status, Status::Unconfirmed);
     p.report(1, &hash, Ending::Finished, &[10, 7]).await;
@@ -258,8 +279,15 @@ async fn a_duel_that_both_players_report_counts_for_everyone_who_looks() {
         assert_eq!(record.modes.len(), 1);
         let row = &record.modes[0];
         assert_eq!(
-            (row.mode, row.won, row.drew, row.lost, row.kills),
-            (Mode::Duel, won, 0, lost, kills)
+            (
+                row.mode.as_str(),
+                row.won,
+                row.drew,
+                row.lost,
+                row.kills,
+                row.best
+            ),
+            ("duel", won, 0, lost, kills, kills)
         );
         assert_eq!((record.unconfirmed, record.disputed), (0, 0));
     }
@@ -295,7 +323,7 @@ async fn a_career_shows_the_favourite_guns_and_whose_it_is() {
         ([5, 10], guns(&[("rifle", 5)])),
     ];
     for (kills, own) in mine {
-        let hash = p.start(Mode::Duel, &[0, 1], &[]).await;
+        let hash = p.start("duel", &[0, 1], &[]).await;
         let mut with_guns = report(&hash, Ending::Finished, &kills);
         with_guns.guns = own;
         let _: Played = p.call(0, "report_match", with_guns).await;
@@ -306,7 +334,7 @@ async fn a_career_shows_the_favourite_guns_and_whose_it_is() {
         assert_eq!(done.guns.len(), 2);
     }
     // One that only one player reported does not count, for guns either.
-    let open = p.start(Mode::Duel, &[0, 1], &[]).await;
+    let open = p.start("duel", &[0, 1], &[]).await;
     let mut alone = report(&open, Ending::Finished, &[9, 0]);
     alone.guns = guns(&[("pistol", 9)]);
     let _: Played = p.call(0, "report_match", alone).await;
@@ -345,14 +373,15 @@ async fn a_career_shows_the_favourite_guns_and_whose_it_is() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_match_waits_for_a_player_who_dropped_out() {
     let mut p = Players::join(4).await;
-    let hash = p.start(Mode::Teams, &[0, 1, 2, 3], &[0, 1, 0, 1]).await;
+    let hash = p.start("teams", &[0, 1, 2, 3], &[0, 1, 0, 1]).await;
     p.sync().await;
 
     // The fourth PC goes off in the middle of the match.
     p.pcs[3].shutdown().await;
-    let kills = [11, 3, 9, 4];
+    let (kills, points) = ([11, 3, 9, 4], [20, 7, 20, 7]);
     for i in 0..3 {
-        p.report(i, &hash, Ending::Finished, &kills).await;
+        p.report_points(i, &hash, Ending::Finished, &kills, &points)
+            .await;
     }
     await_consistency(&p.cells[..3]).await.unwrap();
     let left = p.record(0, 3).await;
@@ -378,7 +407,7 @@ async fn a_match_waits_for_a_player_who_dropped_out() {
     assert!(open.reports[3].is_none());
     let result = open.reports[0].clone().unwrap();
     assert_eq!(
-        p.report(3, &hash, result.ending, &result.kills)
+        p.report_points(3, &hash, result.ending, &result.kills, &result.points)
             .await
             .status,
         Status::Confirmed
@@ -394,27 +423,44 @@ async fn a_match_waits_for_a_player_who_dropped_out() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn every_mode_and_ending() {
+async fn every_kind_and_ending() {
     let p = Players::join(3).await;
     let all = [0, 1, 2];
 
-    let ffa = p.start(Mode::FreeForAll, &all, &[]).await;
+    let ffa = p.start("free_for_all", &all, &[]).await;
     for i in all {
         p.report(i, &ffa, Ending::Finished, &[6, 6, 2]).await;
     }
-    let gun_game = p.start(Mode::GunGame, &[1, 0], &[]).await;
+    let gun_game = p.start("gun_game", &[1, 0], &[]).await;
     for i in [0, 1] {
         p.report(i, &gun_game, Ending::Finished, &[8, 5]).await;
     }
-    let coop = p.start(Mode::Coop, &[0, 1], &[]).await;
+    let coop = p.start("coop", &[0, 1], &[]).await;
     for i in [0, 1] {
-        p.report(i, &coop, Ending::Cleared, &[4, 6]).await;
+        p.report_points(i, &coop, Ending::Cleared, &[4, 6], &[10, 10])
+            .await;
     }
-    let cut_short = p.start(Mode::Duel, &[0, 1], &[]).await;
+    // Nobody wins or loses in Survival, and the best wave stays.
+    let mut survival = vec![];
+    for wave in [9, 4] {
+        let hash = p.start("survival", &all, &[]).await;
+        for i in all {
+            p.report_points(i, &hash, Ending::Finished, &[3, 8, 1], &[wave; 3])
+                .await;
+        }
+        survival.push(hash);
+    }
+    // Won by holding the point, with fewer kills.
+    let hold = p.start("hold", &all, &[0, 1, 1]).await;
+    for i in all {
+        p.report_points(i, &hold, Ending::Finished, &[2, 9, 9], &[100, 31, 31])
+            .await;
+    }
+    let cut_short = p.start("duel", &[0, 1], &[]).await;
     for i in [0, 1] {
         p.report(i, &cut_short, Ending::CutShort, &[]).await;
     }
-    let disputed = p.start(Mode::Duel, &[0, 1], &[]).await;
+    let disputed = p.start("duel", &[0, 1], &[]).await;
     p.report(0, &disputed, Ending::Finished, &[10, 9]).await;
     p.report(1, &disputed, Ending::Finished, &[9, 10]).await;
     p.sync().await;
@@ -423,14 +469,19 @@ async fn every_mode_and_ending() {
     let rows: Vec<_> = record
         .modes
         .iter()
-        .map(|r| (r.mode, r.won, r.drew, r.lost, r.kills))
+        .map(|r| {
+            let counts = [r.won, r.drew, r.lost, r.finished, r.kills, r.best];
+            (r.kind, r.mode.as_str(), counts)
+        })
         .collect();
     assert_eq!(
         rows,
         [
-            (Mode::GunGame, 0, 0, 1, 5),
-            (Mode::FreeForAll, 0, 1, 0, 6),
-            (Mode::Coop, 1, 0, 0, 4)
+            (Kind::Versus, "free_for_all", [0, 1, 0, 0, 6, 6]),
+            (Kind::Versus, "gun_game", [0, 0, 1, 0, 5, 5]),
+            (Kind::Versus, "hold", [1, 0, 0, 0, 2, 100]),
+            (Kind::Together, "coop", [1, 0, 0, 0, 4, 10]),
+            (Kind::Together, "survival", [0, 0, 0, 2, 6, 9])
         ]
     );
     assert_eq!(
@@ -443,7 +494,13 @@ async fn every_mode_and_ending() {
         .into_iter()
         .map(|m| m.match_hash)
         .collect();
-    assert_eq!(newest, [disputed, cut_short, coop, gun_game, ffa]);
+    let [first, second] = &survival[..] else {
+        panic!("two matches")
+    };
+    let all_of_them = [
+        &disputed, &cut_short, &hold, second, first, &coop, &gun_game, &ffa,
+    ];
+    assert_eq!(newest.iter().collect::<Vec<_>>(), all_of_them);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -453,7 +510,7 @@ async fn a_changed_game_cannot_make_things_up() {
     let no = |why: String, reason: &str| assert!(why.contains(reason), "{why}");
 
     // A match that the other player did not sign, or signed with other terms.
-    let mut terms = p.terms(Mode::Duel, &[me, them], &[]);
+    let mut terms = p.terms("duel", &[me, them], &[]);
     let mine: Signature = p.call(me, "sign_match", terms.clone()).await;
     let alone = MatchStart {
         terms: terms.clone(),
@@ -477,7 +534,7 @@ async fn a_changed_game_cannot_make_things_up() {
     );
     let good = p.sign(&terms, &[me, them]).await;
     let mut other_terms = good.clone();
-    other_terms.terms.mode = Mode::GunGame;
+    other_terms.terms.mode = "gun_game".into();
     no(
         p.refused(me, "forge", "write_start", other_terms).await,
         "did not sign this match",
@@ -584,7 +641,7 @@ async fn one_match_recorded_twice_counts_once() {
     let p = Players::join(1).await;
     let secret = [7u8; 32];
     let public = SigningKey::from_bytes(&secret).verifying_key();
-    let mut terms = p.terms(Mode::Duel, &[0], &[]);
+    let mut terms = p.terms("duel", &[0], &[]);
     terms
         .players
         .push(AgentPubKey::from_raw_32(public.to_bytes().to_vec()));
@@ -617,7 +674,7 @@ async fn time_a_long_history() {
     let count = 100;
     let begun = std::time::Instant::now();
     for _ in 0..count {
-        let hash = p.start(Mode::Duel, &[0, 1], &[]).await;
+        let hash = p.start("duel", &[0, 1], &[]).await;
         for i in [0, 1] {
             p.report(i, &hash, Ending::Finished, &[10, 7]).await;
         }
