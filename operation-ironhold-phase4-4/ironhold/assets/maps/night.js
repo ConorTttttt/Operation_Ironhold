@@ -213,7 +213,7 @@ function build(kit){
             vec3 way = normalize(vAt-cameraPosition), face = normalize(normal*mat3(viewMatrix));
             vec3 back = reflect(way, normalize(mix(vec3(0.0,1.0,0.0), face, 0.35*(1.0-pool))));
             float tight = mix(26.0, 900.0, pool);
-            float skim = 0.03 + 0.97*pow(1.0-max(-way.y, 0.0), 5.0);
+            float skim = 0.03 + 0.97*pow(1.0-clamp(-way.y, 0.0, 1.0), 5.0);
             for (int i=0; i<${SHINE.length}; i++){
               vec3 to = lampAt[i]-vAt; float d = length(to); to /= d;
               /* measured apart: across the view it is narrow, along it wide */
@@ -232,7 +232,7 @@ function build(kit){
               if (pool > 0.01) sky = waterShows(vAt, way, face.xz*0.010, bakedSky);
               wetShine *= 1.0-drawn;
             #endif` : ''}
-            wetShine += sky*(0.10+0.90*pow(1.0-max(-way.y, 0.0), 3.4))*pool;
+            wetShine += sky*(0.10+0.90*pow(1.0-clamp(-way.y, 0.0, 1.0), 3.4))*pool;
           }`)
         .replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb += wetShine;\n#include <tonemapping_fragment>');
     };
@@ -693,12 +693,13 @@ function build(kit){
       g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({length:n}, () => l.color.map(c => c*much)).flat(), 3));
       beams.push(g);
     }
+    /* max: at a beam's very edge a smoothed picture reads vFar a little past 1, and a power of less than 0 is no number */
     const m = new THREE.Mesh(mergeGeoms(beams), new THREE.ShaderMaterial({transparent:true, depthWrite:false, blending:THREE.AdditiveBlending, side:THREE.DoubleSide, uniforms:smoke.uniforms(),
       vertexShader:`attribute vec3 color; varying vec3 vAt, vFace, vTint; varying float vFar;
         void main(){ vec4 mv = modelViewMatrix*vec4(position,1.0); vAt = mv.xyz; vFace = normalMatrix*normal; vTint = color; vFar = 1.0-uv.y; gl_Position = projectionMatrix*mv; }`,
       fragmentShader:`varying vec3 vAt, vFace, vTint; varying float vFar; ${smoke.FADE}
         void main(){ float soft = abs(dot(normalize(vFace), normalize(vAt)));
-          gl_FragColor = vec4(vTint*soft*soft*pow(1.0-vFar, 1.6)*smoothstep(0.5, 4.0, -vAt.z)*smokeThrough(vAt), 1.0); }`}));
+          gl_FragColor = vec4(vTint*soft*soft*pow(max(1.0-vFar, 0.0), 1.6)*smoothstep(0.5, 4.0, -vAt.z)*smokeThrough(vAt), 1.0); }`}));
     m.renderOrder = 4; m.matrixAutoUpdate = false; scene.add(m);
   }
 
