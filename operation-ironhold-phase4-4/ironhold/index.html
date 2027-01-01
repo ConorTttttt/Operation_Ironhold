@@ -9646,8 +9646,14 @@ const localMP = (() => {
   const mode=solo||q.get('mode')==='pvp'?'pvp':'coop';
   const rules=mode==='pvp'&&q.get('rules')==='gungame'?'gungame':'duel',gunGameOn=rules==='gungame';
   const room=(q.get('room')||'ironhold-demo').replace(/[^A-Za-z0-9_-]/g,'').slice(0,32)||'ironhold-demo';
-  const openChannel=(moving=false)=>solo?window.IronholdBot.connect({room,mode,skill,world:mapCollision,body,weapons:GUNS.slice(0,4).map(w=>w.base)}):useMoQ?window.IronholdMoQ.connect({
-    role,room,mode,token:q.get('moqToken')||'',players:many?ids.filter(id=>id!==me):null,moving,
+  const openChannel=(moving=false)=>{
+    const bot={room,mode,skill,world:mapCollision,body,weapons:GUNS.slice(0,4).map(w=>w.base)};
+    if(solo&&!many)return window.IronholdBot.connect(bot);
+    const net=solo?null:openNetwork(moving);
+    return isHost&&bots.length?window.IronholdBot.fill(net,{...bot,ids:bots}):net;
+  };
+  const openNetwork=moving=>useMoQ?window.IronholdMoQ.connect({
+    role,room,mode,token:q.get('moqToken')||'',players:many?people.filter(id=>id!==me):null,moving,
     url:q.get('sidecar')||'ws://127.0.0.1:9564/game'
   }):useGateway?window.IronholdLAN.connect({
     role,room,mode,ticket:q.get('ticket')||'',
@@ -9665,12 +9671,15 @@ const localMP = (() => {
      is an enemy. Two players are always p1 and p2, on opposite sides in a duel. */
   const count=mode==='pvp'&&/^[34]$/.test(q.get('players'))?+q.get('players'):2,many=count>2;
   const ids=['p1','p2','p3','p4'].slice(0,count),me=many&&ids.includes(q.get('you'))?q.get('you'):isHost?'p1':'p2';
-  const order=(q.get('order')||'').split(','),turns=many&&order.length===count&&ids.every(id=>order.includes(id))?order:ids;
+  /* Places nobody took, played by programs on the host's PC. Always the last ones, and
+     everyone else when playing alone. Only people connect to each other, or can host. */
+  const bots=many?ids.filter(id=>id!=='p1'&&id!==me&&(solo||(q.get('bots')||'').includes(id.slice(1)))):[],people=ids.filter(id=>!bots.includes(id));
+  const order=(q.get('order')||'').split(','),turns=many&&order.length===people.length&&people.every(id=>order.includes(id))?order:people;
   let hostId=isHost?me:many?turns[0]:'p1',council=null; // council: see host-handover.js
   const teams=many&&/^[01]+$/.test(q.get('teams')||'')&&q.get('teams').length===count&&new Set(q.get('teams')).size===2?
     Object.fromEntries(ids.map((id,i)=>[id,+q.get('teams')[i]])):null;
   const isFriend=id=>mode==='coop'||id===me||!!teams&&teams[id]===teams[me];
-  const nameOf=id=>id===me?'YOU':many?'PLAYER '+id.slice(1):mode==='pvp'?'ENEMY':'TEAMMATE';
+  const nameOf=id=>id===me?'YOU':bots.includes(id)?'BOT'+(bots.length>1?' '+(bots.indexOf(id)+1):''):many?'PLAYER '+id.slice(1):mode==='pvp'?'ENEMY':'TEAMMATE';
   /** guns: with this player's own, for the copy that predicts them. */
   const buildCore=mine=>{const core=new coreAPI.DuoHost({mode,rules,ids,teams,...motorEnv});if(mine){if(mine.guns)core.setGuns(me,mine.guns,mine.kit);core.setGear(me,mine.gear||0);core.setSkins(me,mine.skins);}return core;};
   const myGuns=()=>({...(gunGameOn?{}:{guns:pickedGuns(),kit:pickedKit(),gear:pickedGear()}),skins:pickedSkins()});
@@ -9983,7 +9992,7 @@ const localMP = (() => {
     lastModeState=state;if(state==='playing')status.style.display='none';else showStatus(state.toUpperCase());
   }
   if(mode==='pvp')$('duel').classList.add('on');
-  const waitText=many?'WAITING FOR ALL PLAYERS':'WAITING FOR BOTH PLAYERS';
+  const waitText=many&&bots.length<count-2?'WAITING FOR ALL PLAYERS':'WAITING FOR BOTH PLAYERS';
   if(many){
     $('duel').querySelector('.us').textContent=teams?'YOUR TEAM':'YOU';
     $('duel').querySelector('.them:last-child').textContent=teams?'ENEMY TEAM':'BEST ENEMY';
@@ -10108,7 +10117,7 @@ const localMP = (() => {
   }
   function startPageHost(){
     const duel=mode==='pvp'?window.IronholdSpawns.duelOptions(mapCollision,body):{};
-    match=new window.IronholdHostMatch.HostMatch({mode,rules,ids,host:me,teams,env:{...motorEnv,...duel},weapons:GUNS.map(w=>w.base),send,
+    match=new window.IronholdHostMatch.HostMatch({mode,rules,ids,bots,host:me,teams,env:{...motorEnv,...duel},weapons:GUNS.map(w=>w.base),send,
       worldRayDistance:mapCollision.worldRayDistance,surfaceAt:mapCollision.surfaceAt,hooks:{...enemyHooks,hit:hostHit,hurt,news,shot:s=>other(s.by||'p2').incoming.add([s]),
         ticked(core){items.push(core.tick,match.items.list());noteAway(core.ids.filter(id=>core.away.has(id)));for(const o of others)o.showAvatar(isAway(o.id)?null:{...core.players[o.id],pose:stability.poseOf(core.players[o.id],core.tick)});localView.tick(core.players[me]);showHost(core.players[me]);},
         finished:core=>hostFinished(mode==='coop'?G.kills>=10:core.leaders().includes(me))}});
@@ -10121,7 +10130,7 @@ const localMP = (() => {
     workerLink=window.IronholdWorkerHost.connect({url:'multiplayer/host-worker.js',onmessage:fromWorker,onfail:workerFailed,
       setup:{three:document.querySelector('script[src*="three"]').src,weapons,body,
         map:window.IronholdMapCollision.describe({THREE,colliders,worldSolid,groundMesh,ceilMesh}),
-        config:{role,mode,rules,ids,me,order:turns,epoch:matchRevision,moving,teams,room,transport,skill,moqToken:q.get('moqToken')||'',sidecar:q.get('sidecar')||'ws://127.0.0.1:9564/game',
+        config:{role,mode,rules,ids,me,bots,order:turns,epoch:matchRevision,moving,teams,room,transport,skill,moqToken:q.get('moqToken')||'',sidecar:q.get('sidecar')||'ws://127.0.0.1:9564/game',
           ticket:q.get('ticket')||'',gateway:q.get('gateway')||'wss://127.0.0.1:9443/game'}}});
   }
   function fromWorker(m){
@@ -10340,14 +10349,14 @@ const localMP = (() => {
     }
   }
   function linkClosed(){linkLost();showStatus('LOCAL MOQ SIDECAR DISCONNECTED — RESTART REQUIRED');}
-  function linkLost(){connected=false;clientMatchReady=false;if(match)match.connected=false;refreshLifeNotice();}
+  function linkLost(){connected=false;clientMatchReady=false;match?.lostPeople();refreshLifeNotice();}
   function attachChannel(c){
     channel=c;channel.onmessage=receive;
     if(useMoQ){channel.onstatus=linkStatus;channel.onclose=linkClosed;}
   }
   /* ---- a new host during the match ---- */
   let taken=null;                          // what this player took over, until the worker has it
-  const newCouncil=()=>new window.IronholdHandover.Council({ids,me,order:turns,host:hostId,epoch:matchRevision,now:performance.now()});
+  const newCouncil=()=>new window.IronholdHandover.Council({ids:people,me,order:turns,host:hostId,epoch:matchRevision,now:performance.now()});
   const newMatchId=()=>(typeof crypto!=='undefined'&&crypto.randomUUID)?crypto.randomUUID():String(performance.now());
   function councilTick(){
     if(!council)return;
@@ -10355,7 +10364,7 @@ const localMP = (() => {
     if(change?.lead)startHosting();
     else if(change?.follow)isHost?stopHosting(change):followHost(change);
     const said=council?.message(now);
-    if(said)for(const o of others)send('peer',said,o.id);
+    if(said)for(const id of people)if(id!==me)send('peer',said,id);
   }
   function dropChannel(){channel.onmessage=channel.onstatus=channel.onclose=null;channel.close();channel=null;}
   function forgetPackets(){
@@ -10368,7 +10377,7 @@ const localMP = (() => {
     role='host';isHost=true;isClient=false;hostId=me;
     matchId=newMatchId();matchRevision=stability.nextMatchRevision(matchRevision);
     // Said before the worker is up, so that the others turn to this player at once.
-    council.lead(matchRevision);for(const o of others)send('peer',council.message(performance.now()),o.id);
+    council.lead(matchRevision);for(const id of people)if(id!==me)send('peer',council.message(performance.now()),id);
     forgetPackets();dropChannel();council=null;
     hostCore=buildCore();if(live)hostCore.restore(snap);
     taken=live?{snapshot:snap,was,shotSeq:fireSeq}:null;
@@ -10459,7 +10468,7 @@ const localMP = (() => {
     readyButton.disabled=localReady;
     readyButton.textContent=localReady?'READY ✓':'READY UP';
     lobbyText.textContent=state==='countdown'?'MATCH BEGINS IN '+Math.ceil(countdown/60)+'…':
-      localReady?'READY — WAITING FOR OTHER PLAYER'+(many?'S':''):waitText+' TO READY UP';
+      localReady?'READY — WAITING FOR OTHER PLAYER'+(many&&bots.length<count-2?'S':''):waitText+' TO READY UP';
   }
   readyButton.addEventListener('click',e=>{
     e.stopPropagation();if(!ready)return;
@@ -10482,10 +10491,10 @@ const localMP = (() => {
     }
   }
   if(solo){
-    lobby.classList.add('solo');lobby.querySelector('strong').textContent='1V1 PRACTICE';
-    document.querySelector('.slug.br').textContent='1V1 AGAINST A BOT · 03:00 ON THE CLOCK';
-    document.querySelector('#startScreen .hint').textContent='FIRST TO 10 KILLS WINS';
-    $('duel').querySelector('.them:last-child').textContent='BOT';
+    lobby.classList.add('solo');lobby.querySelector('strong').textContent=(many?teams?'2V2':'FREE-FOR-ALL':'1V1')+' PRACTICE';
+    if(!many)document.querySelector('.slug.br').textContent='1V1 AGAINST A BOT · 03:00 ON THE CLOCK';
+    if(!many)document.querySelector('#startScreen .hint').textContent='FIRST TO 10 KILLS WINS';
+    if(!many)$('duel').querySelector('.them:last-child').textContent='BOT';
   }
   function requestReload(){reloadRequest=true;reloadPressCounter++;}
   function requestThrow(){throwPressCounter++;}

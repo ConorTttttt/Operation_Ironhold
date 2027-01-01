@@ -13,21 +13,23 @@ function start({three,config,weapons,map,body}){
   self.window=self; // the shared modules publish themselves on window
   importScripts('arsenal.js','gun-skins.js','items.js','duo-core.js','hit-authority.js','weapon-accuracy.js','net-snapshot.js','shot-repeat.js','link-health.js','remote-shots.js',
     'map-collision.js','spawn-points.js','host-match.js','host-handover.js','ws-bridge.js','moq-bridge.js','group-tabs.js',
-    ...(config.transport==='bot'?['bot-player.js']:[]));
-  const {role,mode,rules,ids,me,teams,room,transport}=config,many=ids.length>2;
+    ...(config.transport==='bot'||config.bots.length?['bot-player.js']:[]));
+  const {role,mode,rules,ids,me,bots,teams,room,transport}=config,many=ids.length>2,people=ids.filter(id=>!bots.includes(id));
+  const bot={room,mode,skill:config.skill,body,weapons:weapons.slice(0,4)};
   const world=IronholdMapCollision.fromData(THREE,map);
-  channel=transport==='bot'?IronholdBot.connect({room,mode,skill:config.skill,world,body,weapons:weapons.slice(0,4)}):transport==='moq'?IronholdMoQ.connect({role,room,mode,token:config.moqToken,url:config.sidecar,players:many?ids.filter(id=>id!==me):null,moving:config.moving}):
+  channel=transport==='bot'?many?null:IronholdBot.connect({...bot,world}):transport==='moq'?IronholdMoQ.connect({role,room,mode,token:config.moqToken,url:config.sidecar,players:many?people.filter(id=>id!==me):null,moving:config.moving}):
     transport==='ws'?IronholdLAN.connect({role,room,mode,ticket:config.ticket,url:config.gateway}):
     many?IronholdGroupTabs.connect({room,me}):new BroadcastChannel('ironhold-phase35-'+room);
-  match=new IronholdHostMatch.HostMatch({mode,rules,ids,host:me,teams,bufferHost:true,weapons,worldRayDistance:world.worldRayDistance,surfaceAt:world.surfaceAt,
+  if(bots.length)channel=IronholdBot.fill(channel,{...bot,world,ids:bots});
+  match=new IronholdHostMatch.HostMatch({mode,rules,ids,bots,host:me,teams,bufferHost:true,weapons,worldRayDistance:world.worldRayDistance,surfaceAt:world.surfaceAt,
     env:{...IronholdMapCollision.motorEnv(world,body),...IronholdSpawns.duelOptions(world,body)},
     send:(type,payload,to)=>channel.postMessage({type,role,mode,room,...payload},to),
     hooks:{hit:e=>post('hit',e),hurt:e=>post('hurt',e),news:e=>post('news',e),shot:shot=>post('remote-shot',{shot}),
       finished:core=>{const win=core.leaders().includes(me);match.end(win);
         publish();running=false;post('finished',{win});}}});
-  const peers=()=>{for(const id of ids)if(id!==me)channel.postMessage({type:'peer',role,mode,room,...council.message(now())},id);};
+  const peers=()=>{for(const id of people)if(id!==me)channel.postMessage({type:'peer',role,mode,room,...council.message(now())},id);};
   if(many){
-    council=new IronholdHandover.Council({ids,me,order:config.order,host:me,epoch:config.epoch,now:now()});peers();
+    council=new IronholdHandover.Council({ids:people,me,order:config.order,host:me,epoch:config.epoch,now:now()});peers();
     // Not on the page's clock, which slows down in a hidden window.
     setInterval(()=>{const change=council.update(now());
       if(change?.follow){running=false;clearTimeout(timer);match.connected=false;post('handover',change);council=null;channel.close();self.close();return;}
@@ -43,7 +45,7 @@ function start({three,config,weapons,map,body}){
     }};
   if(transport==='moq'){
     channel.onstatus=event=>{if(event.state!=='ready'){council?.left(event.player);if(event.player)match.peers[event.player].connected=false;else match.connected=false;}post('link',{event});};
-    channel.onclose=()=>{match.connected=false;post('closed');};
+    channel.onclose=()=>{match.lostPeople();post('closed');};
   }
   post('started');
 }

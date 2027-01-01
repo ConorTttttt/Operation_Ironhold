@@ -1,7 +1,7 @@
 /* The practice bot: it plays by the same rules, finds its way, and gets harder as asked. */
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict');
-const {HostMatch}=require('./host-match.js'),{validateInput}=require('./duo-core.js'),{connect,Paths,SKILLS}=require('./bot-player.js');
+const {HostMatch}=require('./host-match.js'),{validateInput}=require('./duo-core.js'),{connect,fill,Brain,Paths,SKILLS}=require('./bot-player.js');
 const {rayBox}=require('./hit-authority.js');
 const html=require('node:fs').readFileSync(require('node:path').join(__dirname,'../index.html'),'utf8');
 const WEAPONS=new Function('return '+html.match(/const WEAPONS = (\[[\s\S]*?\n\]);/)[1].replace(/build:\w+/g,'build:null'))();
@@ -104,4 +104,57 @@ test('it runs from a frag at its feet',()=>{
   const p=practice({world:yard([[-29,29,17,18]]),skill:'hard'}),b=p.core.players.p2;
   p.m.items.items.push({id:9,kind:0,by:'p1',off:false,at:p.core.tick+150,born:p.core.tick,rest:true,x:.5,y:.06,z:23.5,vx:0,vy:0,vz:0});
   p.run(151);assert.ok(b.alive);assert.ok(Math.hypot(b.x-.5,b.z-23.5)>4.5,`${b.x} ${b.z}`);
+});
+
+/* In the empty places of a match of three or four. */
+const ID='0f8fad5b-d9cb-469f-a165-70867728950e',still={forward:0,strafe:0,yaw:0,pitch:0,sprint:false,crouch:false,jump:false,reload:false,weapon:0,ads:false};
+/** `people` besides the host are only messages that say they are there. */
+function group({ids=['p1','p2','p3','p4'],bots=['p3','p4'],teams=null,world=yard(),skill='regular',at={},resume,net={onmessage:null,sent:[],close(){},postMessage(m,to){this.sent.push([m.type,to]);}}}={}){
+  const channel=fill(net,{ids:bots,room:'r',mode:'pvp',skill,world,body,weapons:WEAPONS,random:seeded(3)});let now=0;
+  const m=new HostMatch({mode:'pvp',ids,bots,teams,env:world.env,weapons:WEAPONS,worldRayDistance:world.worldRayDistance,send:(type,d,to)=>channel.postMessage({type,role:'host',...d},to)});
+  channel.onmessage=({data,from})=>m.receive(data,now,from);
+  const people=m.clients.filter(id=>!bots.includes(id)),say=type=>{for(const id of people)m.receive({type,matchId:ID,revision:1,nonce:1},now,id);};
+  m.reset({matchId:ID,matchRevision:1,resume});
+  if(!resume){m.setReady();say('ready');}
+  const run=(n,{quiet=false,each=()=>{}}={})=>{let said='';for(let i=0;i<n;i++){now+=1000/60;if(!quiet)say('ping');said=m.service(now,16)||said;if(!m.link.waiting)m.tick(still);each();}return said;};
+  if(!resume){run(125);assert.equal(m.core.state,'playing');}
+  for(const id in at)Object.assign(m.core.players[id],at[id]);
+  return {m,core:m.core,net,run,say};
+}
+test('bots fill the last places, and nothing meant for them goes out on the network',()=>{
+  const g=group();g.run(600);
+  assert.deepEqual([...new Set(g.net.sent.map(s=>s[1]))],['p2']);assert.ok(g.net.sent.some(s=>s[0]==='snapshot'));
+  for(const id of ['p3','p4']){assert.ok(g.core.lastSeq[id]>500);assert.ok(g.m.peers[id].connected);}
+  const alone=group({bots:['p2','p3','p4'],net:null});alone.run(1200);
+  assert.ok(Object.values(alone.core.players).some(p=>p.deaths),'someone was shot within 20 s');
+});
+test('bots on a team fight the other side, and hold fire while a friend is in the way',()=>{
+  const teams={p1:0,p2:0,p3:1,p4:1},g=group({teams,at:{p1:{x:0,z:0},p2:{x:4,z:0},p3:{x:0,z:12},p4:{x:3,z:12}}}),by={};
+  g.run(900,{each(){for(const [id,r] of Object.entries(g.m.recentShots))if(r.at(g.core.tick).length)by[id]=1;}});
+  assert.ok(by.p3&&by.p4,'both shot');assert.ok(g.core.score.p3+g.core.score.p4>0);assert.equal(g.core.score.p1+g.core.score.p2,0);
+  const brain=new Brain({world:yard(),body,weapons:WEAPONS,random:seeded(1)}),eye={x:0,y:1.6,z:0},ahead={x:0,y:0,z:-1};
+  const blocks=f=>brain.friendInWay(eye,ahead,10,[{alive:true,y:0,...f}]);
+  assert.deepEqual([blocks({x:.2,z:-5}),blocks({x:1.5,z:-5}),blocks({x:0,z:-14}),blocks({x:0,z:5}),blocks({x:0,z:-5,alive:false})],[true,false,false,false,false]);
+});
+test('a bot goes for the enemy it can see, and stays with the one it is fighting',()=>{
+  const world=yard([[-3,3,7,8]]),brain=new Brain({world,body,weapons:WEAPONS,random:seeded(1)}),p=(x,z)=>({x,y:0,z,alive:true});
+  const me=p(0,12),foes={p1:p(0,4),p2:p(8,2)};brain.newLife({...me,hp:100,armor:50,lifeId:0});brain.yaw=Math.atan2(-8,10);
+  const pick=(tick,shots=[])=>{brain.choose({me,foes,tick,shots});return brain.foeId;};
+  assert.equal(pick(0),'p2','the nearer one is behind a wall');
+  brain.sees=true;foes.p3=p(8,3);assert.equal(pick(20),'p2','not for one barely nearer');
+  foes.p2.alive=false;assert.equal(pick(21),'p3','at once when that one is down');assert.equal(brain.sees,false);assert.equal(brain.onTarget,0);
+  foes.p3=p(-20,-20);foes.p1=p(0,-20);brain.yaw=Math.PI;assert.equal(pick(60,[{by:'p3',tick:55}]),'p3','it heard that one shoot');
+});
+test('when the only other person drops out, the bots play on with the host',()=>{
+  const g=group();assert.equal(g.run(1500,{quiet:true}),'');assert.equal(g.m.link.waiting,false);
+  assert.equal(g.core.state,'playing');assert.deepEqual([...g.core.away],['p2']);
+  g.m.lostPeople();assert.deepEqual(['p2','p3','p4'].map(id=>g.m.peers[id].connected),[false,true,true]);
+});
+test('bots neither keep a cut-off host going nor are lost when another player takes over',()=>{
+  const g=group({bots:['p4']});g.run(60);const saved=JSON.parse(JSON.stringify(g.m.snapshot('p3')));
+  g.run(200,{quiet:true});assert.equal(g.m.link.waiting,true,'two of three people are gone');
+  g.core.players.p4.kills=3;const next=group({bots:['p4'],resume:{snapshot:saved,was:'p2'}});
+  assert.equal(next.m.link.waiting,true,'waits for the people, not for the bot');next.run(120);
+  assert.equal(next.core.tick>saved.tick+60,true);assert.ok(next.core.lastSeq.p4>50);assert.equal(next.core.away.has('p4'),false);
+  const was=next.core.score.p4;next.run(1500);assert.ok(next.core.score.p4>was,'and it can still shoot');
 });

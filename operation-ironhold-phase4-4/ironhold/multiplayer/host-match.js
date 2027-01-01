@@ -42,12 +42,13 @@
    * on. The missing player stands still at first, so dropping out can't dodge a
    * bullet, then is off the field until their messages come back. A host who can hear
    * fewer than half of those on the field stops instead, as the rest carry on without
-   * them under a new host: see host-handover.js.                                    */
+   * them under a new host: see host-handover.js. Bots live on the host's computer (see
+   * bot-player.js), so they say nothing about the connection and aren't counted.     */
   const RESUME_MS=1500; // how long a new host waits for the others to turn to them
   const AWAY_MS=3000,MAX_SHOTS=8; // the newest shots in one snapshot, so it fits a packet
   class HostMatch{
-    constructor({mode,rules='duel',env,weapons,worldRayDistance,surfaceAt=()=>null,send,hooks={},bufferHost=false,ids=['p1','p2'],host='p1',teams=null}){
-      Object.assign(this,{bufferHost,mode,rules,env,weapons,worldRayDistance,surfaceAt,send,hooks,ids,host,teams});
+    constructor({mode,rules='duel',env,weapons,worldRayDistance,surfaceAt=()=>null,send,hooks={},bufferHost=false,ids=['p1','p2'],host='p1',teams=null,bots=[]}){
+      Object.assign(this,{bots,bufferHost,mode,rules,env,weapons,worldRayDistance,surfaceAt,send,hooks,ids,host,teams});
       this.clients=ids.filter(id=>id!==host);this.peers=Object.fromEntries(this.clients.map(id=>[id,newPeer()]));
       this.many=this.clients.length>1;this.playOn=this.many&&mode==='pvp';
       this.reset({matchId:null,matchRevision:0,announce:false});this.ready=false;
@@ -55,6 +56,8 @@
     /* The page and worker ask about the connection as a whole. */
     get connected(){return this.clients.some(id=>this.peers[id].connected);}
     set connected(yes){for(const id of this.clients)this.peers[id].connected=yes;}
+    /** The network connection is gone. Bots don't use it, so they play on. */
+    lostPeople(){for(const id of this.clients)if(!this.bots.includes(id))this.peers[id].connected=false;}
     get rtt(){return Math.max(...this.clients.map(id=>this.peers[id].rtt));}
     set rtt(ms){for(const id of this.clients)this.peers[id].rtt=ms;}
     /** The link that is holding the match up, if any. */
@@ -155,7 +158,7 @@
      *  link.waiting, call this but not tick(): the match is frozen. */
     service(now,elapsedMs){
       const {core}=this,wasWaiting=this.link.waiting;let lost=false;
-      const field=this.playOn&&core.state==='playing'?this.clients.filter(id=>!core.away.has(id)):[];
+      const field=this.playOn&&core.state==='playing'?this.clients.filter(id=>!core.away.has(id)&&!this.bots.includes(id)):[];
       if(this.resuming){
         this.resuming.leftMs-=Math.min(elapsedMs,250);
         if(this.resuming.leftMs<=0||field.every(id=>this.peers[id].connected)){
@@ -177,7 +180,7 @@
       const reached=field.filter(id=>this.peers[id].link.state==='up').length;
       this.cutOff=field.length&&!this.resuming&&(reached+1)*2<field.length+1?{state:'waiting',waiting:true,leftMs:Math.max(...field.map(id=>this.peers[id].link.leftMs))}:null;
       // Playing on needs someone to play against, or the hope of their return.
-      if(this.playOn&&core.state==='playing')lost=this.cutOff?this.clients.every(id=>this.peers[id].link.state==='lost'):!this.ids.some(a=>!core.away.has(a)&&this.ids.some(b=>core.areEnemies(a,b)&&this.peers[b]?.link.state!=='lost'));
+      if(this.playOn&&core.state==='playing')lost=this.cutOff?this.clients.every(id=>this.bots.includes(id)||this.peers[id].link.state==='lost'):!this.ids.some(a=>!core.away.has(a)&&this.ids.some(b=>core.areEnemies(a,b)&&this.peers[b]?.link.state!=='lost'));
       if(lost){core.finish('peer-disconnected');return 'lost';}
       return wasWaiting&&!this.link.waiting&&core.state==='playing'?'resumed':'';
     }

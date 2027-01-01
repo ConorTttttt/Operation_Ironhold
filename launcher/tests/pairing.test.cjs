@@ -43,9 +43,9 @@ test('a joiner rejects a host that does not know the code',async()=>{
 const PORTS=[47443,47453,47463],places=PORTS.map((udpPort,i)=>({endpointId:ID('def'[i]),udpPort}));
 const own=c=>[0,1,2].map(i=>({endpointId:(c+i).repeat(32),udpPort:47443+i*10}));
 const until=async(f,what)=>{for(let i=0;i<600;i++){if(f())return;await new Promise(r=>setTimeout(r,10));}throw Error('never happened: '+what);};
-async function lobby(game){
+async function lobby(game,bots=null){
   const secret=p.newSecret(),seen=[];
-  const h=p.hostLobby({secret,build:'b1',room:'match-1',expires:2000000000,game,mine:places,probe:47473,changed:v=>seen.push(v),port:0,bind:'127.0.0.1'});
+  const h=p.hostLobby({secret,build:'b1',room:'match-1',expires:2000000000,game,bots,mine:places,probe:47473,changed:v=>seen.push(v),port:0,bind:'127.0.0.1'});
   const port=await h.listening,code=p.makeCode('127.0.0.1',secret);
   const join=(c,quiet)=>{const stop=new AbortController(),j={views:[],stop:()=>stop.abort(),places:own(c)};j.mine=j.places[0];
     j.done=p.joinPairing({code,build:'b1',mine:j.mine,port,signal:stop.signal,onLobby:v=>j.views.push(v),results:()=>j.results||{},
@@ -100,4 +100,21 @@ test('a player who sends a line they did not sign is taken off the list',async()
   s.write(JSON.stringify({build:'b1',nonce:'ab',...me,mac:crypto.createHmac('sha256',key).update(JSON.stringify(['join',nonce,'ab','b1',me.endpointId,me.udpPort])).digest('hex')})+'\n');
   await until(()=>l.last().players.length===3,'joining');
   s.write(JSON.stringify({n:1,mac:'0'.repeat(64)})+'\n');await until(()=>closed&&l.last().players.length===2,'removal');l.h.close();
+});
+
+test('bots take the empty places until people come, and need no link of their own',async()=>{
+  const l=await lobby('teams','hard'),a=await l.join('1');await until(()=>l.last().set,'everyone known');
+  assert.deepEqual([l.last().players,l.last().bots,l.last().least],[['p1','p2'],['p3','p4'],1]);
+  assert.deepEqual(l.last().teams,{p1:0,p2:0,p3:1,p4:1},'the two people together');
+  l.h.setPartner('bot');assert.deepEqual(l.last().teams,{p1:0,p2:1,p3:0,p4:1});
+  const b=await l.join('2');await until(()=>l.last().set&&b.views.at(-1).bots.length===1,'one bot fewer');
+  assert.deepEqual(l.last().teams,{p1:0,p2:1,p3:1,p4:0},'still a bot');
+  l.h.setBots(null);assert.equal(l.h.start(),null);l.h.setBots('rubbish');assert.equal(l.last().skill,null);l.h.setBots('easy');
+  const go=l.h.start(),got=await Promise.all([a.done,b.done]);
+  assert.deepEqual([go.bots,go.skill,go.order,go.links.length],[['p4'],'easy',['p1','p2','p3'],2]);
+  for(const g of got)assert.deepEqual([g.players,g.bots,g.skill,g.teams,g.order,g.links.length],[go.players,['p4'],'easy',go.teams,go.order,2]);
+});
+test('with bots the host can start alone, and without them cannot',async()=>{
+  const l=await lobby('ffa');assert.equal(l.h.start(),null);l.h.setBots('regular');
+  const go=l.h.start();assert.deepEqual([go.bots,go.links,go.teams],[['p2','p3','p4'],[],null]);
 });
