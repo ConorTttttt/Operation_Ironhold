@@ -1,0 +1,8 @@
+[workspace]
+resolver = "2"
+members = ["records/integrity", "records/coordinator", "records/forge"]
+exclude = ["tests"]
+
+[profile.release]
+opt-level = "z"
+lto = true

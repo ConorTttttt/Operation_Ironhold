@@ -1,0 +1,69 @@
+# Runs the packed DNA in real conductors. A workspace of its own, because the
+# conductor needs newer versions of some crates than the zomes are built with.
+[package]
+name = "ironhold_holochain_tests"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dev-dependencies]
+# The version that Game Hub runs.
+holochain = { version = "=0.7.2", features = ["sweettest"] }
+ironhold_records_integrity = { path = "../records/integrity" }
+# Shows the log of the conductors when RUST_LOG is set.
+holochain_trace = "0.7"
+serde = "1"
+# Signs as a player whose game was changed.
+ed25519-dalek = { version = "2", features = ["digest", "hazmat"] }
+holochain_serialized_bytes = "0.0.57"
+tokio = { version = "1", features = ["full"] }
+
+[profile.dev]
+debug = false
+
+# These turn the zomes into machine code when a conductor starts, which takes
+# minutes without optimization.
+[profile.dev.package.blake2b_simd]
+opt-level = 3
+[profile.dev.package.cranelift-assembler-x64]
+opt-level = 3
+[profile.dev.package.cranelift-assembler-x64-meta]
+opt-level = 3
+[profile.dev.package.cranelift-bforest]
+opt-level = 3
+[profile.dev.package.cranelift-bitset]
+opt-level = 3
+[profile.dev.package.cranelift-codegen]
+opt-level = 3
+[profile.dev.package.cranelift-codegen-meta]
+opt-level = 3
+[profile.dev.package.cranelift-codegen-shared]
+opt-level = 3
+[profile.dev.package.cranelift-control]
+opt-level = 3
+[profile.dev.package.cranelift-entity]
+opt-level = 3
+[profile.dev.package.cranelift-frontend]
+opt-level = 3
+[profile.dev.package.cranelift-isle]
+opt-level = 3
+[profile.dev.package.cranelift-srcgen]
+opt-level = 3
+[profile.dev.package.regalloc2]
+opt-level = 3
+[profile.dev.package.rkyv]
+opt-level = 3
+[profile.dev.package.smallvec]
+opt-level = 3
+[profile.dev.package.target-lexicon]
+opt-level = 3
+[profile.dev.package.wasmer]
+opt-level = 3
+[profile.dev.package.wasmer-compiler]
+opt-level = 3
+[profile.dev.package.wasmer-compiler-cranelift]
+opt-level = 3
+[profile.dev.package.wasmer-types]
+opt-level = 3

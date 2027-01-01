@@ -1,0 +1,15 @@
+---
+manifest_version: "0"
+name: ironhold_records
+integrity:
+  network_seed: ~
+  properties: ~
+  zomes:
+    - name: records_integrity
+      path: ../target/wasm32-unknown-unknown/release/ironhold_records_integrity.wasm
+coordinator:
+  zomes:
+    - name: records
+      path: ../target/wasm32-unknown-unknown/release/ironhold_records_coordinator.wasm
+      dependencies:
+        - name: records_integrity
