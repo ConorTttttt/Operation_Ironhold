@@ -3077,7 +3077,7 @@ if (YARD){
 
   /* west + north solid walls */
   box(0.6, 9.5, D+0.6, X0, 0, cz, MAT.wall, {map:'#3b4147'});
-  box(W+0.6, 9.5, 0.6, cx, 0, Z0, MAT.wall, {map:'#3b4147'});
+  box(W, 9.5, 0.6, cx+0.3, 0, Z0, MAT.wall, {map:'#3b4147'});      // starts at the west wall's face, so the corner isn't built twice
   /* partial south wall (leaves the ramp landing open) */
   box(6.2, 9.5, 0.6, X0+3.4, 0, Z1, MAT.wall, {map:'#3b4147'});
 
@@ -3099,15 +3099,10 @@ if (YARD){
   box(2.6, 0.95, 0.5, X1-2.2, DECK, Z0+3.0, MAT.rust);
   box(0.5, 0.95, 2.4, X1-4.6, DECK, Z0+7.4, MAT.rust);
 
-  /* upper walls + roof over half the deck */
-  box(0.6, 5.0, D+0.6, X0, DECK, cz, MAT.wall);
-  box(W+0.6, 5.0, 0.6, cx, DECK, Z0, MAT.wall);
+  /* Roof over half the deck. The walls above already reach up here: a second pair in the
+     same place flickers through the first wherever their bricks don't line up. */
   for (let z=Z0+2; z<=Z1-2; z+=4.2) box(0.5,3.4,0.5, X0+7.2, DECK, z, MAT.concrete);
   box(8.0, 0.4, D+0.4, X0+3.9, 7.82, cz, MAT.concrete, {collide:false, ground:true});
-
-  /* window slits punched in the upper west wall for silhouette interest */
-  for (let z=Z0+3; z<Z1-1; z+=4.0)
-    box(0.9, 1.5, 1.7, X0+0.35, 5.6, z, MAT.glassBroke, {collide:false, solid:false, cast:false});
 
   /* ---- access ramp: triangular prism rising toward -Z ---- */
   const rampLen=9.5, rampW=4.2;
@@ -3174,6 +3169,29 @@ if (YARD){
   const MTRIM = new THREE.MeshStandardMaterial({ color:sRGB(0x3a3f44), roughness:.70, metalness:.14 });
   const MVENT = new THREE.MeshStandardMaterial({ color:sRGB(0x8b8d8a), roughness:.58, metalness:.20 });
   for (const m of [MSHUT,MPIPE,MTRIM,MVENT]) m.name = 'metal';          // for impact sounds
+
+  /* Windows along the upper west wall, seen from the deck and from outside. The wall behind
+     them is whole, so the panes are solid: see-through ones only showed its bricks. It also
+     throws their shadow; casting their own let specks of sun through along the frames. */
+  {
+    const pane = new THREE.MeshStandardMaterial({ color:sRGB(0x66747b), roughness:.34, metalness:.10 });
+    pane.name = 'glass';
+    const panes = [], bars = [], y = 6.35, h = 1.5, w = 1.7;
+    const put = (list, dy, dz, sx, sy, sz, z) => { const g = B.clone(); g.applyMatrix4(T3(X0, y+dy, z+dz, sx, sy, sz)); list.push(g); };
+    for (let z=Z0+3; z<Z1-1; z+=4.0){
+      put(panes, 0, 0, .64, h, w, z);
+      for (const s of [-1,1]){
+        put(bars, s*h/2, 0, .72, .09, w+.09, z);                       // head and sill
+        put(bars, 0, s*w/2, .72, h-.09, .09, z);
+        put(bars, 0, s*w/6, .68, h-.09, .045, z);
+      }
+      put(bars, .12, 0, .67, .045, w-.09, z);
+    }
+    for (const [geos, mat] of [[panes, pane], [bars, MVENT]]){
+      const m = new THREE.Mesh(mergeGeoms(geos), mat);
+      m.receiveShadow = true; scene.add(m); worldSolid.push(m);
+    }
+  }
 
   /* roller shutter, north wall, facing the yard */
   {
@@ -11369,7 +11387,6 @@ function keepStillShadows(still){
 {
   scene.updateMatrixWorld(true);
   const casters = new Map(), solids = new Map(), standIns = new Map(), standInCaster = {};
-  let walls = null;
   const put = (map, key, o) => { if (!map.has(key)) map.set(key, []); map.get(key).push(o); };
   const shown = o => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
   scene.traverse(o => {
@@ -11406,14 +11423,13 @@ function keepStillShadows(still){
     }
     const caster = castOnly(mergeGeoms(geos), list[0].material);
     if (standIns.has(key)) standInCaster[key] = caster;
-    if (key==='walls') walls = caster;
+    /* or a thin line of sun gets in along the foot of shaded walls (see MAT.container.shadowSide) */
+    if (key==='walls') caster.material.shadowSide = THREE.FrontSide;
   }
   fitShadowMap(still);
   const redrawStillShadows = keepStillShadows(still);
   IronholdLight.attach(scene, on => {
     contactShadows.baked(on, IronholdLight.still);
-    /* those footprints hid a thin line of sun along the foot of shaded walls (see MAT.container.shadowSide) */
-    if (walls) walls.material.shadowSide = on ? THREE.FrontSide : null;
     IronholdMirror.use(on, vmScene);
     redrawStillShadows();
   });
