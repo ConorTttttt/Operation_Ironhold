@@ -47,7 +47,7 @@ function putPlayer(w,p){
  for(const k of MOTION)exact?w.double(p[k]):w.milli(p[k]);
  for(const k of ['yaw','pitch','height','hp','armor'])w.milli(p[k]);
  for(const k of COUNTS)w.uint(p[k]);
- w.int(p.reloadWeapon);
+ w.int(p.reloadWeapon);w.int(p.wind);
  w.uint(p.inventory.length);for(const s of p.inventory){w.uint(s.mag);w.uint(s.reserve);}
  if(p.mantleT||p.mantleDur){w.milli(p.mantleT);w.milli(p.mantleDur);}
  if(p.mantleFrom)point(w,p.mantleFrom);if(p.mantleTo)point(w,p.mantleTo);
@@ -64,7 +64,7 @@ function getPlayer(r){
  for(const k of MOTION)p[k]=exact?r.double():r.milli();
  for(const k of ['yaw','pitch','height','hp','armor'])p[k]=r.milli();
  for(const k of COUNTS)p[k]=r.uint();
- p.reloadWeapon=r.int();
+ p.reloadWeapon=r.int();p.wind=r.int();
  const n=r.uint();if(n>16)throw Error('too many weapons');
  p.inventory=Array.from({length:n},()=>({mag:r.uint(),reserve:r.uint()}));
  p.mantleT=climb?r.milli():0;p.mantleDur=climb?r.milli():0;

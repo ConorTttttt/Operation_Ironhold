@@ -92,6 +92,15 @@ function create({THREE,colliders,worldSolid,groundMesh,ceilMesh}){
       depenetrate(pos, radius, y0, y1);
       return;
     }
+    /* Something is in the way: go round its corner or along its face. A hair of
+       clearance keeps rounding from reading as inside it on the next step. */
+    const x = pos.x, z = pos.z, to = {x:x+dx, z:z+dz};
+    if (!blocked(to.x, to.z, y0, y1, radius)){ pos.x = to.x; pos.z = to.z; return; }
+    depenetrate(to, radius+0.002, y0, y1);
+    const mx = to.x-x, mz = to.z-z;
+    if (mx*dx + mz*dz > 0 && Math.hypot(mx,mz) <= Math.hypot(dx,dz) + 0.003 && !blocked(to.x, to.z, y0, y1, radius)){
+      pos.x = to.x; pos.z = to.z; return;
+    }
     if (dx !== 0 && !blocked(pos.x+dx, pos.z, y0, y1, radius)) pos.x += dx;
     if (dz !== 0 && !blocked(pos.x, pos.z+dz, y0, y1, radius)) pos.z += dz;
   }
@@ -131,15 +140,21 @@ function motorEnv({blocked,moveSlide,groundAt,ceilingAt},{radius,standHeight}){
   return {
     move:(p,dx,dz,height)=>{const v={x:p.x,y:p.y,z:p.z};moveSlide(v,dx,dz,radius,height);return v;},
     ground:groundAt,ceiling:ceilingAt,
-    mantle:p=>{
-      const fx=-Math.sin(p.yaw),fz=-Math.cos(p.yaw);
+    /** A ledge to climb onto, or null. dir: the way the player pushes, or null to go by where
+     *  they look. most: how far above their feet it may be. */
+    mantle:(p,dir=null,most=1.95)=>{
+      const fx=dir?dir.x:-Math.sin(p.yaw),fz=dir?dir.z:-Math.cos(p.yaw);
       for(let i=0;i<3;i++){
         const reach=.55+i*.25,px=p.x+fx*reach,pz=p.z+fz*reach;
-        const top=groundAt(px,pz,p.y+1.95);
-        if(top===null||top-p.y<.45||top-p.y>1.95)continue;
+        const top=groundAt(px,pz,p.y+most);
+        if(top===null||top-p.y<.45||top-p.y>most)continue;
         if(blocked(px,pz,top+.10,top+standHeight-.06,radius*.92))continue;
         const ahead=groundAt(px+fx*.35,pz+fz*.35,top+.35);
-        if(ahead===null||ahead<top-.45)continue;
+        if(ahead===null||ahead<top-.45){
+          // A barrier too narrow to stand on: over it, when running at something low. The speed does the rest.
+          if(dir&&most<1.5)return {x:px,y:top+.02,z:pz};
+          continue;
+        }
         return {x:px+fx*.28,y:top+.02,z:pz+fz*.28};
       }
       return null;
