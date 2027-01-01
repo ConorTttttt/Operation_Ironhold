@@ -41,7 +41,9 @@ const code = (f) => f.endsWith('.js') && !f.endsWith('.test.js');
 for (const dir of ['multiplayer', 'vendor'])
   fs.cpSync(dir, path.join(ui, dir), { recursive: true, filter: (f) => fs.statSync(f).isDirectory() || code(f) });
 fs.rmSync(path.join(ui, 'vendor/three-r128.min.js'));
-for (const dir of ['assets', 'audio']) fs.cpSync(dir, path.join(ui, dir), { recursive: true });
+// Game Hub cannot install more than about 110 MB. The pictures packed for graphics cards (.bcn) are
+// half of the game and only save memory there: the game uses the ordinary ones when they are missing.
+for (const dir of ['assets', 'audio']) fs.cpSync(dir, path.join(ui, dir), { recursive: true, filter: (f) => !f.endsWith('.bcn') });
 for (const f of ['LICENSE', 'vendor/three-LICENSE']) fs.copyFileSync(f, path.join(ui, path.basename(f)));
 for (const f of ['index.html', 'relay.js']) fs.copyFileSync(path.join('hub', f), path.join(ui, f));
 
@@ -65,5 +67,6 @@ execFileSync(path.join(hub, 'node_modules/.bin/bestzip'), [path.join(out, 'ui.zi
 fs.writeFileSync(path.join(out, 'web-happ.yaml'),
   `---\nmanifest_version: '0'\nname: ironhold\nui:\n  path: './ui.zip'\nhapp:\n  path: ${JSON.stringify(happ)}\n`);
 execFileSync(hc, ['web-app', 'pack', '.'], { cwd: out, stdio: 'inherit' });
-const file = path.join(out, 'ironhold.webhapp');
-console.log(`built ${file}  ${(fs.statSync(file).size / 1e6).toFixed(0)} MB`);
+const file = path.join(out, 'ironhold.webhapp'), size = fs.statSync(file).size / 1e6;
+console.log(`built ${file}  ${size.toFixed(0)} MB`);
+if (size > 100) throw new Error('This is too large: Game Hub may fail to install it, and GitHub does not store it');

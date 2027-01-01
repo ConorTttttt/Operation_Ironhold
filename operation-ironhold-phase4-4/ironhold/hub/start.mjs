@@ -139,7 +139,12 @@ function openGame(where) {
   frame.title = 'Operation Ironhold';
   frame.allow = 'fullscreen; autoplay';
   frame.src = gameUrl(table, room);
-  frame.addEventListener('load', () => frame?.focus());
+  frame.addEventListener('load', () => {
+    frame?.focus();
+    // While the game has the mouse, the button cannot be clicked and only covers the score.
+    const page = frame?.contentDocument;
+    page?.addEventListener('pointerlockchange', () => { $('leave').hidden = !frame || !!page.pointerLockElement; });
+  });
   $('lobby').hidden = true;
   $('leave').hidden = false;
   document.body.prepend(frame);
@@ -213,9 +218,11 @@ async function tick() {
   const now = Date.now();
   try {
     if (!table) {
+      // The career may have started since the game was opened.
+      myKey = (await weave.signedResults?.key().catch(() => null)) ?? null;
       const match = await weave.openMatch?.();
       if (!match || match.id !== left?.id) left = null;
-      if (match && !left) await sitDown({ ...match, players: match.players.map((p) => encodeHashToBase64(p)) });
+      if (match && !left && !table) await sitDown({ ...match, players: match.players.map((p) => encodeHashToBase64(p)) });
     }
     if (table) {
       const others = table.others.map((s) => table.match.players[s]);
@@ -342,11 +349,9 @@ try {
   weave = await WeaveClient.connect(services);
   if (weave.renderInfo.type !== 'applet-view' || weave.renderInfo.view.type !== 'main') throw new Error('Open the game itself to play');
   me = encodeHashToBase64(weave.renderInfo.appletClient.myPubKey);
-  myKey = (await weave.signedResults?.key().catch(() => null)) ?? null;
   weave.renderInfo.peerStatusStore.subscribe((value) => { online = value || {}; render(); });
   weave.onRemoteSignal(hear);
-  void findUnreported();
-  void tick();
+  void tick().then(findUnreported);
   setInterval(() => void tick(), TICK_MS);
 } catch (e) {
   $('message').textContent = String(e.message || e);

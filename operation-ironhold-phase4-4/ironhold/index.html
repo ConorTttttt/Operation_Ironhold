@@ -10286,6 +10286,8 @@ function endGame(win){
   keysScreen.close();
   // Match results take priority over the persistent multiplayer life notice.
   if(localMP)document.getElementById('mpLife').classList.remove('on');
+  // Nor may the lobby cover them, for somebody who never entered the match.
+  if(localMP)document.getElementById('mpLobby').classList.remove('on');
   document.getElementById('mpShield').classList.remove('on');
   setPadPlay(false);
   if (document.pointerLockElement) document.exitPointerLock();

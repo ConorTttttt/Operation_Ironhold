@@ -1,7 +1,9 @@
 # Ironhold in Game Hub
 
 Game Hub starts games from a `.webhapp` file. `node tools/build-hub.mjs <Game_Hub checkout>` packs one into
-`dist-hub/`, after `holochain/build.sh`. Nothing is published by building it.
+`dist-hub/`, after `holochain/build.sh`. Nothing is published by building it. The package leaves out the
+pictures in the format of graphics cards (`.bcn`), because Game Hub cannot install a file of 186 MB. The game
+looks the same without them, and needs more graphics memory.
 
 | File | What it does |
 |---|---|
