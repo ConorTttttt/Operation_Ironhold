@@ -17,6 +17,8 @@
   const LIST=Object.freeze([
     {id:'yard',name:'Container yard',note:'Outdoors, daylight',
       light:{file:'yard.bin',from:[-33,0,-33],cells:[177,27,177],step:.375,ground:[792,792],top:1.6,open:.62}},
+    {id:'depot',name:'Freight depot',note:'Indoors',
+      light:{file:'depot.bin',from:[-24,0,-30],cells:[161,24,201],step:.3,ground:[576,720],top:1.6,open:.62,always:true,floor:.42}},
   ]);
   const has=id=>LIST.some(m=>m.id===id);
 
