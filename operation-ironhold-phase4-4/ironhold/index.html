@@ -3879,8 +3879,7 @@ if (YARD){
       put(CYL,  MC.steel,   px, 0.40, pz, 0, 0,0, 0.133,0.09,0.133);
     }
     extraShadows.push({x:px,z:pz,hw:0.24,hd:0.24,s:0.5});
-    /* a knocked-over cone is flat enough to stride over; an upright one isn't */
-    if (!tip) addCollider(px, 0, pz, 0.40, 0.66, 0.40);
+    /* no collider: a cone is too small to stop anyone */
   });
 
   /* ---------- cable spools ---------- */

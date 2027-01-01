@@ -23,6 +23,7 @@ groups such as `sun` or `fog` can be given in part. `build(kit)` puts the map to
 - Stay within 28 m of the middle each way.
 - Keep the floor open from (-3, 24) to (6, 24). Co-op starts there, and the places to appear in other modes and the
   bots' paths are worked out by walking outwards from there.
+- Small loose things such as traffic cones are only to look at: a mesh, without a collider and not in `kit.groundMesh`.
 - Use `kit.rng()`, `kit.rand()` and `kit.pick()`, never `Math.random()`, for anything solid. They give everyone in a room
   the same numbers.
 - Add `{x, z, w, d, c}` to `kit.mapRects` for what belongs on the minimap. Soldiers and bots also take cover behind these.
