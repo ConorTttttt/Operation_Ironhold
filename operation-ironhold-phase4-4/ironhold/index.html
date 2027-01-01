@@ -185,11 +185,12 @@
 
   /* killfeed */
   #feed{position:absolute;right:26px;top:26px;display:flex;flex-direction:column;gap:4px;align-items:flex-end;}
-  .kf{display:flex;align-items:center;gap:7px;padding:4px 10px;font-size:11px;font-weight:600;letter-spacing:.09em;
-    background:rgba(6,9,12,.66);border-right:2px solid var(--amber);animation:kfin .22s ease-out;}
+  .kf{display:flex;align-items:center;gap:9px;padding:5px 11px;font-size:12px;font-weight:700;letter-spacing:.07em;min-height:30px;box-sizing:border-box;
+    background:rgba(6,9,12,.74);border-right:2px solid var(--amber);animation:kfin .22s ease-out;}
   .kf .me{color:var(--amber);}
-  .kf .vic{color:#ff7a70;}
-  .kf .ic{opacity:.9;display:flex;}
+  .kf .vic{color:#ff7a70;} .kf .mate{color:#4bb4ff;}
+  .kf .ic{opacity:.95;display:flex;}
+  .kf .gun{width:64px;height:20px;background:#eef2f5;-webkit-mask:center/contain no-repeat;mask:center/contain no-repeat;}
   .kf.lost{border-right-color:#ff7a70;}
   @keyframes kfin{from{opacity:0;transform:translateX(24px)}to{opacity:1;transform:none}}
   .kf.out{opacity:0;transform:translateX(24px);transition:all .3s ease-in;}
@@ -883,7 +884,7 @@ function mergeGeoms(list){
    for any that can't be loaded (for example when opened straight from disk)
    ========================================================================= */
 const SFX = (function(){
-  let ctx=null, master=null, output=null, ears=null, noiseBuf=null, ready=false, ambNodes=[];
+  let ctx=null, master=null, output=null, ears=null, own=null, noiseBuf=null, ready=false, ambNodes=[];
   let verbSend=null, volume=1;
   const LOUDNESS = 0.85;
   const SOUNDS = {                          // name: how many recordings there are of it
@@ -897,7 +898,8 @@ const SFX = (function(){
     case_small:4, case_rifle:4, case_big:4, hull:4,                      // spent cases: on concrete,
     case_small_metal:3, case_rifle_metal:3, case_big_metal:3, hull_metal:3,             // on steel,
     case_small_wet:3, case_rifle_wet:3, case_big_wet:3, hull_wet:3,                     // in a puddle,
-    case_settle:3, hull_settle:2, case_eject:3, hull_eject:3             // coming to rest, leaving the gun
+    case_settle:3, hull_settle:2, case_eject:3, hull_eject:3,             // coming to rest, leaving the gun
+    dying:6                                                              // a man's last cry
   };
   const buffers = {}, lastPick = {};
   let fetchSounds = ()=>{};
@@ -935,6 +937,7 @@ const SFX = (function(){
     master = ctx.createGain();
     /* wide open, except while this player is dead */
     ears = ctx.createBiquadFilter(); ears.type='lowpass'; ears.Q.value=.5; ears.frequency.value=ctx.sampleRate/2;
+    own = ctx.createGain(); own.connect(output);
     master.connect(comp); comp.connect(ears); ears.connect(output); output.connect(ctx.destination);
 
     const len = ctx.sampleRate*2;
@@ -1055,7 +1058,7 @@ const SFX = (function(){
     if (o.lp){ const f=ctx.createBiquadFilter(); f.type='lowpass'; f.frequency.value=o.lp; f.Q.value=0.4; next(f); }
     next(g);
     if (o.at) end = placed(end, o.at, o.precise);
-    end.connect(master);
+    end.connect(o.dry ? own : master);         // dry: this player's own voice stays clear while the world is dulled
     if (o.verb && verbSend){ const s=ctx.createGain(); s.gain.value=o.verb; g.connect(s); s.connect(verbSend); }
     voices++; src.onended = ()=>{ voices--; end.disconnect(); };
     src.start(T() + (o.delay||0));
@@ -1361,13 +1364,16 @@ const SFX = (function(){
     tone({type:'sine',f0:1350,dur:.16,gain:.12,delay:.10});
     if (head) tone({type:'triangle',f0:2025,dur:.24,gain:.11,delay:.17});
   }
+  /** Someone else going down, enemy or friend: a cry from where he stands, then the fall. */
   function enemyDeath(at){
-    const v=1/(1+away(at)/14);
-    tone({type:'sawtooth',f0:rand(200,260),f1:rand(60,95),dur:.45,gain:.09*v,lp:900,at});
+    const d=away(at), v=1/(1+d/14), wall=d<60&&behindWall(at);
+    if (!play('dying', {at, precise:true, gain:.62/(1+d/11)*(wall?.55:1), delay:.04+d/340, vary:.07, verb:.16, lp:wall?1100:0}))
+      tone({type:'sawtooth',f0:rand(200,260),f1:rand(60,95),dur:.45,gain:.09*v,lp:900,at});
     if (!play('land', {at, gain:.7*v, delay:.42})) noise({type:'lowpass',freq:500,gain:.22*v,dur:.35,atk:.03,at,delay:.18});
   }
   /** This player going down. */
   function death(){
+    play('dying', {gain:.60, rate:.94, vary:.04, dry:true});
     play('land', {gain:.8, delay:.12, rate:.85});
     tone({type:'sine',f0:190,f1:38,dur:.9,gain:.34,lp:400});
     noise({type:'lowpass',freq:900,sweep:120,gain:.22,dur:.8,atk:.01});
@@ -1413,7 +1419,7 @@ const SFX = (function(){
                      bullets:[{end:Vector3, kind:'wall'|'body'|'miss'}], hitMe}
      'hurt'         you were hit, once a shot however many pellets: {from:{x,y,z}}
      'kill'         you killed someone: {victim, head}
-     'death'        someone killed you: {killer, head, how}; OWN DEATH shows and sounds it
+     'death'        someone killed you: {killer, head}; OWN DEATH shows and sounds it
    The effects themselves (fxImpactWall, fxImpactFlesh) already make impact sounds. */
 const combatListeners = { 'remote-shot':[], hurt:[], kill:[], death:[] };
 function onCombat(type, fn){ combatListeners[type].push(fn); }
@@ -6468,7 +6474,7 @@ function updateSoldiers(dt){
     if (e.dead && !s.dead){
       const d = _tmpAim.copy(e.obj.position).sub(camera.position);
       if (e.deathDir !== undefined) d.set(Math.sin(e.deathDir), 0, Math.cos(e.deathDir));
-      s.die(d, e.deathHead);
+      s.die(d, e.deathHead); SFX.enemyDeath(e.obj.position);
     }
     if (survival.on || missionGuns.on) survival.dress(e);
     s.root.visible = e.obj.visible || s.dead;
@@ -6713,14 +6719,20 @@ function showHitmark(kill){
   if (kill) UI.hitmark.classList.add('kill');
   UI.hitmark.classList.add('show');
 }
-const HEADSHOT_ICON = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="7.5" stroke="#ffb340" stroke-width="2"/><circle cx="12" cy="12" r="2" fill="#ffb340"/><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4" stroke="#ffb340" stroke-width="2"/></svg>`;
+/* a skull in a sight: this one was to the head */
+const HEADSHOT_ICON = `<svg width="20" height="20" viewBox="0 0 24 24"><g fill="none" stroke="#ffb340" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 0v5M12 19v5M0 12h5M19 12h5"/></g><path d="M12 6.6c-2.8 0-4.7 1.9-4.7 4.4 0 1.5.7 2.6 1.7 3.3v1.9h6v-1.900c1-.7 1.700-1.800 1.700-3.300 0-2.500-1.900-4.400-4.700-4.400zM10.200 12.300a1.100 1.100 0 110-2.200 1.100 1.100 0 010 2.200zm3.600 0a1.100 1.100 0 110-2.200 1.100 1.100 0 010 2.200z" fill="#ffb340"/></svg>`;
+const BLAST_ICON = `<svg width="20" height="20" viewBox="0 0 24 24" fill="#eef2f5"><path d="M9 2h6v3h3l2 4-1.600.800L16.800 7H15v1.300a7.300 7.300 0 11-6 0z"/></svg>`;
 const SKULL_ICON = `<svg width="14" height="14" viewBox="0 0 24 24" fill="#dfe6ec" opacity=".8"><path d="M12 2C7 2 3.5 5.4 3.5 10c0 2.6 1.2 4.6 3 5.9V19a2 2 0 002 2h1v-3h1.2v3h2.6v-3H14.5v3h1a2 2 0 002-2v-3.1c1.8-1.3 3-3.3 3-5.9C20.5 5.4 17 2 12 2zM8.6 12.2a1.9 1.9 0 110-3.8 1.9 1.9 0 010 3.8zm6.8 0a1.9 1.9 0 110-3.8 1.9 1.9 0 010 3.8z"/></svg>`;
-/** lost: whether it counts against this player. */
-function killFeed(victim, head, killer='YOU', lost=killer!=='YOU'){
-  const el = document.createElement('div');
-  const name = who => `<span class="${who==='YOU'?'me':'vic'}">${who}</span>`;
+/** Who killed whom. gun: its id, 'blast' for a grenade or a charge, or nothing if it isn't known.
+    lost: whether it counts against this player. */
+function killFeed(victim, head, killer='YOU', lost=killer!=='YOU', gun){
+  const el = document.createElement('div'), w = GUNS.find(g => g.id===gun);
+  const name = who => `<span class="${who==='YOU'?'me':localMP?.isMate(who)?'mate':'vic'}">${who}</span>`;
+  const mask = w && `url(${gunPicture(w)})`;
   el.className = lost ? 'kf lost' : 'kf';
-  el.innerHTML = `${name(killer)}<span class="ic">${head?HEADSHOT_ICON:SKULL_ICON}</span>${name(victim)}`;
+  el.innerHTML = name(killer) +
+    (w ? `<i class="gun" role="img" aria-label="${w.name}" style="-webkit-mask-image:${mask};mask-image:${mask}"></i>` : `<span class="ic">${gun==='blast'?BLAST_ICON:head?'':SKULL_ICON}</span>`) +
+    (head ? `<span class="ic" role="img" aria-label="HEADSHOT">${HEADSHOT_ICON}</span>` : '') + name(victim);
   feedLine(el);
 }
 /** News that isn't a kill. */
@@ -6903,7 +6915,9 @@ const ownDeath = (() => {
   return {
     hitFrom(p){ if (!on) from = {x:p.x, y:p.y||0, z:p.z, at:perfNow}; },
     /** Who did it, which may be known just before or just after the death is. */
-    killedBy(text){ by = {text, at:perfNow}; },
+    killedBy(killer, gun, head){
+      by = {text:['KILLED BY '+killer, gun==='blast' ? 'GRENADE' : GUNS.find(g => g.id===gun)?.name, head && 'HEADSHOT'].filter(Boolean).join(' — '), at:perfNow};
+    },
     frame(dt){
       const life = localMP ? localMP.life() : null;
       if (!on && player.dead && G.running && !G.over && (!localMP || life)) start();
@@ -6923,6 +6937,7 @@ const ownDeath = (() => {
     lay, clear:stop,
     /** The match is over: show() now, or once this player has seen that they died in its last moment. */
     thenReport(show){
+      localMP.tellRest();
       if (!on && !fresh(by) && !localMP?.fell()) return show();
       if (!on) start(); report = show;
     }
@@ -7804,7 +7819,7 @@ function fireWeapon(shown){
         dmg *= fo;
         const isHead = ud.part==='head';
         dmg *= window.IronholdHits.partScale(w, ud.part);
-        const killed = damageEnemy(e, dmg, isHead, dir, h.point);
+        const killed = damageEnemy(e, dmg, isHead, dir, h.point, undefined, w.id);
         anyHit = true;
         if (isHead) headHit = true;
         if (killed) killedSomething = true;
@@ -7912,7 +7927,8 @@ function alertToGunfire(radius){
                                    'GUNFIRE, SWEEPING '+bearingWord(e)]), 0.7);
 }
 
-function damageEnemy(e, dmg, head, dir, point, by){
+/** by: the player who did it, when there are several. gun: as for killFeed(). */
+function damageEnemy(e, dmg, head, dir, point, by, gun){
   e.hp -= dmg;
   e.flinch = Math.min(1, e.flinch + (head?0.9:0.55));
   e.alerted = true;
@@ -7920,25 +7936,24 @@ function damageEnemy(e, dmg, head, dir, point, by){
   if (e.state===ST.PATROL){ e.state=ST.ALERT; e.reactT = rand(0.14,0.30); }
   e.p.soldier?.hit(dir, head ? 1.3 : dmg/40);
   if (e.hp<=0){
-    killEnemy(e, head, dir, by);
+    killEnemy(e, head, dir, by, gun);
     return true;
   }
   e.tag.draw(tagHp(e), true);
   return false;
 }
 
-function killEnemy(e, head, dir, by){
+function killEnemy(e, head, dir, by, gun){
   e.dead = true; e.hp=0; e.state=ST.DEAD; e.deathT=0;
   e.deathDir = (dir? Math.atan2(dir.x,dir.z) : 0); e.deathHead = head;
   e.tag.sprite.visible = false;
   rebuildHitMeshes();
   G.kills++;
-  if (survival.on) return survival.fell(e, head, by);
+  if (survival.on) return survival.fell(e, head, by, gun);
   if (missionGuns.on) missionGuns.fell(e);
   if (head && !localMP) G.headshots++;   // multiplayer credits the shooter, see countHit
-  killFeed(e.name, head);
+  killFeed(e.name, head, localMP && by && by!==localMP.me ? localMP.nameOf(by) : 'YOU', false, gun);
   SFX.killChime(head);
-  SFX.enemyDeath(e.obj.position);
   G.killFlash = 1;
   UI.killCount.textContent = G.kills;
   UI.edgeGlow.style.opacity = '0.9';
@@ -7964,9 +7979,10 @@ function vmKick(w){
 /* =========================================================================
    15. PLAYER DAMAGE
    ========================================================================= */
-/** how: what to say if this kills. */
-function damagePlayer(amount, fromPos, how='KILLED BY A SOLDIER'){
+/** by: the soldier who did it. Without one it was this player's own grenade. */
+function damagePlayer(amount, fromPos, by){
   if(localMP?.isHost){
+    if(by) localMP.shotBy(localMP.me, by);
     if(localMP.damageHostFromAI(amount)){
       G.dmgFlash=Math.min(.72,G.dmgFlash+clamp(amount/30,.22,.55));
       damageIndicator(fromPos);SFX.damageTaken();updateVitalsUI();
@@ -7992,7 +8008,8 @@ function damagePlayer(amount, fromPos, how='KILLED BY A SOLDIER'){
     player.hp=0; player.dead=true;
     setADS(false);
     updateVitalsUI();
-    player.reloadT=0; ownDeath.killedBy(how);      // which brings up the report when it has been seen
+    player.reloadT=0; ownDeath.killedBy(by ? by.name : 'YOUR OWN GRENADE', by && GUNS[by.gun]?.id);
+    killFeed('YOU', false, by ? by.name : 'YOU', true, by ? GUNS[by.gun]?.id : 'blast');      // which brings up the report when it has been seen
   }
 }
 
@@ -8132,7 +8149,7 @@ function enemyShoot(e, atPoint){
   if (clearPath){
     const dmg = survival.on ? survival.damage(e, dist) : e.gun ? missionGuns.damage(e, dist) : rand(5.5, 9.0) * clamp(1 - Math.max(0,dist-25)/55, 0.5, 1);
     if(remote && localMP?.isHost) localMP.damageRemoteFromAI(dmg, e);
-    else damagePlayer(dmg, e.obj.position, `KILLED BY ${e.name}${GUNS[e.gun]?' — '+GUNS[e.gun].name:''}`);
+    else damagePlayer(dmg, e.obj.position, e);
   } else if (hits.length){
     bulletsPast(muzzle, [end]);
     const n = hits[0].face ? hits[0].face.normal.clone().transformDirection(hits[0].object.matrixWorld)
@@ -9355,7 +9372,7 @@ const items = (() => {
     for (const e of enemies){
       if (e.dead) continue;
       const p = e.obj.position, dmg = Items.blastDamage(item, p, STAND_H, clear);
-      if (dmg>=1) hit.push({target:'ai-'+e.idx, killed:damageEnemy(e, dmg, false, {x:p.x-item.x, y:0, z:p.z-item.z}, null, item.by)});
+      if (dmg>=1) hit.push({target:'ai-'+e.idx, killed:damageEnemy(e, dmg, false, {x:p.x-item.x, y:0, z:p.z-item.z}, null, item.by, 'blast')});
     }
     alertToGunfire(34);
     return hit;
@@ -9363,7 +9380,7 @@ const items = (() => {
   function missionBlast(item){
     const hit = hurtSquad(item), mine = Items.blastDamage(item, player.pos, player.height, clearLine);
     if (hit.length){ SFX.hitBeep(false); showHitmark(hit.some(h => h.killed)); }
-    if (mine>=1) damagePlayer(mine, new THREE.Vector3(item.x,item.y,item.z), 'KILLED BY YOUR OWN GRENADE');
+    if (mine>=1) damagePlayer(mine, new THREE.Vector3(item.x,item.y,item.z));
   }
   function stepMission(dt){
     mission.spare = Math.min(mission.spare+dt*60, 5);
@@ -9702,12 +9719,11 @@ const survival = (() => {
     else if (s.dead && s.weapon) s.weapon.object.visible = false;
   }
   /** He was killed. `by` is the player who did it. */
-  function fell(e, head, by){
+  function fell(e, head, by, killedWith){
     const core = localMP.core(), style = S.styleOf(e.gun), gun = window.IronholdDuo.GUNS[e.gun], mine = by===localMP.me;
     e.diedAt = core.tick; e.obj.visible = false;
     core.dropBody({x:e.obj.position.x, y:e.obj.position.y, z:e.obj.position.z, yaw:e.yaw}, e.gun, {mag:clamp(Math.round(e.rounds/style.rounds*gun.magSize),1,gun.magSize), reserve:gun.magSize});
-    killFeed(e.name, head, mine ? 'YOU' : localMP.nameOf(by), false);
-    SFX.enemyDeath(e.obj.position);
+    killFeed(e.name, head, mine ? 'YOU' : localMP.nameOf(by), false, killedWith);
     if (mine){ SFX.killChime(head); G.killFlash = 1; UI.edgeGlow.style.opacity = '0.9'; setTimeout(() => UI.edgeGlow.style.opacity = '0', 130); }
   }
 
@@ -9794,7 +9810,10 @@ const survival = (() => {
   function follow(s, me, moved){
     const {guns, fire} = s.survival;
     s.ai.forEach((a, i) => { const e = enemies[i]; if (e && e.dead && !a.dead){ enter(e, {...a, gun:guns[i]}); moved(i); } });
-    for (const f of fire) if (f.tick>(drawn[f.by]??-1)){ drawn[f.by] = f.tick; drawShot(f); }
+    for (const f of fire) if (f.tick>(drawn[f.by]??-1)){
+      drawn[f.by] = f.tick; drawShot(f);
+      for (const id in s.players){ const p = s.players[id]; if (Math.hypot(f.x-p.x, f.z-p.z)<1.2) localMP.shotBy(id, enemies[f.by]); }
+    }
     const p = s.players[me], left = p.hp+p.armor;
     if (was && was.life===p.lifeId && left<was.left-.5){
       const by = fire.filter(f => Math.hypot(f.x-p.x, f.z-p.z)<1.2).at(-1);
@@ -10400,6 +10419,7 @@ const localMP = (() => {
       }else if(!s.dead){
         if(bodyShown===null){s.root.visible=false;return;} // never seen alive
         s.die({x:s.pos.x-camera.position.x,z:s.pos.z-camera.position.z});
+        if(G.running&&!missing(world()).includes(id))SFX.enemyDeath(s.pos); // not for someone who only left
         if(!gunGameOn&&s.weapon)s.weapon.object.visible=false; // it lies on the ground for everyone: see `ground`
       }
       const hp=p.pose?.hp;
@@ -10424,7 +10444,7 @@ const localMP = (() => {
   const others=ids.filter(id=>id!==me).map(makeOther),other=id=>others.find(o=>o.id===id);
   /** This player was hit. Told by the snapshot and by the hit event, whichever is first,
       and once for each pellet, but only a kill is news after the first. */
-  function hurt({seq,part,killed,from,by=others[0].id}){
+  function hurt({seq,part,killed,from,by=others[0].id,gun}){
     const shot=by+':'+seq+(kept.includes(by)?'b':''),own=by===me,killer=nameOf(by);
     if(!hurtBy.has(shot)){
       hurtBy.add(shot);if(hurtBy.size>64)hurtBy.delete(hurtBy.values().next().value);
@@ -10434,22 +10454,42 @@ const localMP = (() => {
     }
     if(killed){
       const head=part==='head';
-      const gun=GUNS[others.find(o=>o.id===by)?.seen?.pose?.gun]?.name,how=part==='blast'?'GRENADE':[gun,head&&'HEADSHOT'].filter(Boolean).join(' — ');
-      killFeed('YOU',head,killer);
-      ownDeath.killedBy(own?'KILLED BY YOUR OWN GRENADE':'KILLED BY '+killer+(how?' — '+how:''));
-      emitCombat('death',{killer,head,how});
+      tell(me,by,part,gun);
+      if(own)ownDeath.killedBy('YOUR OWN GRENADE');else ownDeath.killedBy(killer,part==='blast'?'blast':gun,head);
+      emitCombat('death',{killer,head});
     }
   }
   /** This player killed someone, as confirmed by the host. */
-  function killed({part,target}){
+  function killed({part,target,gun}){
     const head=part==='head',victim=mode==='pvp'?nameOf(target):ENEMY_NAMES[Number(String(target).slice(3))]||'HOSTILE';
     if(mode==='coop'&&isHost)return;           // killEnemy() has already said so
-    killFeed(victim,head);showHitmark(true);
+    tell(target,me,part,gun);showHitmark(true);
     if(mode==='pvp')killMessage('ENEMY DOWN',part==='blast'?'GRENADE':head?'HEADSHOT':'');
     emitCombat('kill',{victim,head});
   }
   /** A kill between two other players. */
-  const news=({shooter,target,part})=>killFeed(nameOf(target),part==='head',nameOf(shooter),isFriend(target));
+  const news=({shooter,target,part,gun})=>tell(target,shooter,part,gun);
+  /* ---- the list of kills ---- */
+  const toldLife={},deadSince={},shotBy={}; // by player: the life whose end is in the list, when it ended, the last soldier to hit them
+  const soldierOf=target=>/^ai-/.test(target)?ENEMY_NAMES[Number(target.slice(3))]||'HOSTILE':'';
+  const lifeOf=id=>world()?.players?.[id]?.lifeId;
+  function tell(target,by,part,gun){
+    const soldier=soldierOf(target);if(!soldier)toldLife[target]=lifeOf(target);
+    killFeed(soldier||nameOf(target),part==='head',nameOf(by),!soldier&&isFriend(target),part==='blast'?'blast':gun);
+  }
+  /** Soldiers and the charge kill without the host saying so: only the death itself shows it. */
+  function tellRest(now=Infinity){       // without a time: the match is over, so don't wait
+    const w=world();if(!w||w.state!=='playing'&&now<Infinity)return;
+    for(const id of ids){
+      const p=w.players[id];
+      if(p.alive||missing(w).includes(id)||toldLife[id]===p.lifeId){delete deadSince[id];continue;}
+      if(now-(deadSince[id]??=now)<250)continue; // word of a player's kill may still be on its way
+      delete deadSince[id];toldLife[id]=p.lifeId;
+      const e=shotBy[id],charge=own?.id==='charge',killer=charge?'THE CHARGE':mode==='coop'?e?.name||'A SOLDIER':'';if(!killer)continue;
+      const gun=charge?'blast':GUNS[e?.gun]?.id;
+      killFeed(nameOf(id),false,killer,isFriend(id),gun);if(id===me)ownDeath.killedBy(killer,charge?undefined:gun);
+    }
+  }
   let shown=null;                          // the other players as last drawn, and the host tick that was
   const markedHits=new Set();              // shots already marked on screen as hits
   const countedHits=new Set();             // shots already counted towards accuracy
@@ -10568,6 +10608,7 @@ const localMP = (() => {
     }
     if(inWorker)showOthers(o=>o.tickView.sample(now));
     else if(isHost)for(const o of others)o.drawShots(hostCore.tick);
+    if(G.started&&!G.over)tellRest(now);
     for(const o of others)o.showTag(now);
     showProtection();drawMode(now);refreshLifeNotice(now);updatePerf(now);
   }
@@ -10680,11 +10721,11 @@ const localMP = (() => {
         eye:{x:e.obj.position.x,y:e.obj.position.y+1.62,z:e.obj.position.z},
         hitboxes:e.dead?[]:e.p.hitboxes.map(m=>box(m,m.userData.part))};
     }),
-    hitActor(id,pellet,aim,by){
+    hitActor(id,pellet,aim,by,gun){
       const e=enemies.find(e=>e.idx===Number(id.slice(3)));
       if(!e||e.dead)return false;
       damageEnemy(e,pellet.damage,pellet.part==='head',new THREE.Vector3(aim.x,aim.y,aim.z),
-        new THREE.Vector3(pellet.end.x,pellet.end.y,pellet.end.z),by);
+        new THREE.Vector3(pellet.end.x,pellet.end.y,pellet.end.z),by,gun);
       return {killed:e.dead};
     },
     blast:items.hurtSquad,
@@ -10923,7 +10964,7 @@ const localMP = (() => {
       }
       if(m.type==='hit-confirmed'&&m.shooter!==me&&G.started&&other(m.shooter)){
         if(m.target===me)hurt({seq:m.seq,part:m.part,killed:m.killed,from:blast||snap?.players[m.shooter],by:m.shooter});
-        else if(m.killed&&other(m.target))news(m);
+        else if(m.killed&&(other(m.target)||soldierOf(m.target)))news(m);
       }
       if(m.type==='ping'&&Number.isSafeInteger(m.nonce))send('pong',{nonce:m.nonce});
       if(m.type==='pong'&&Number.isSafeInteger(m.nonce)&&m.nonce===pingSeq){
@@ -11021,7 +11062,7 @@ const localMP = (() => {
     snap=null;endScore=null;lastSnapshotArrival=0;lastLifeNotice='';lastInputAck=-1;unackedInputs=[];facedLife=-1;
     readyAcked=false;readyRevision=0;hostTickOffset=0;jumpPressCounter=0;reloadPressCounter=0;throwPressCounter=0;
     if(isClient)link.clear();outbox.clear();localView.clear();others.forEach(o=>o.clear());remoteTimeline.restart();gone=[];kept=[];left.clear();replaced.clear();shown=null;markedHits.clear();countedHits.clear();hurtBy.clear();lastModeState='lobby';
-    if(mode==='pvp'){duelShown.us=duelShown.them=-1;showDuelScore(0,0);}G.time=ruleSet.matchTicks/60;if(gunGameOn)gunGame.reset();$('killMsg').className='';aiTimelines.forEach(t=>t.clear());
+    if(mode==='pvp'){duelShown.us=duelShown.them=-1;showDuelScore(0,0);}G.time=ruleSet.matchTicks/60;if(gunGameOn)gunGame.reset();$('killMsg').className='';for(const id of ids){delete toldLife[id];delete deadSince[id];delete shotBy[id];}aiTimelines.forEach(t=>t.clear());
     correctionCount=0;document.getElementById('mpLife').classList.remove('on');
     if(isHost){connected=false;
       matchId=newMatchId();
@@ -11180,12 +11221,14 @@ const localMP = (() => {
     document.querySelector('#startScreen .hint').textContent=survival.goal(count);
   }
   if(gunGameOn)document.querySelector('#startScreen .hint').textContent='TWO KILLS WITH EACH GUN — FIRST TO FINISH THE LADDER WINS';
-  return {get role(){return role;},life:()=>lifeNow,fell:()=>world()?.players?.[me]?.alive===false,get hostId(){return hostId;},mode,solo,own,hud:()=>modeUI?.shown,using:()=>usingNow()||wantsUse(),gunGame:gunGameOn,winKills,scores,isDraw,group:many?(survivalOn?'survival':teams?'teams':'ffa'):null,standings,get isHost(){return isHost;},get isClient(){return isClient;},others,laserUsers,step,reset,showLobby,requestReload,requestThrow,requestTake,returnGuns,drops:()=>(isHost?hostCore:snap)?.drops||[],myState:()=>(prediction||hostCore)?.players[me],onClientFired:fire,
+  return {get role(){return role;},life:()=>lifeNow,tellRest,fell:()=>world()?.players?.[me]?.alive===false,get hostId(){return hostId;},mode,solo,own,hud:()=>modeUI?.shown,using:()=>usingNow()||wantsUse(),gunGame:gunGameOn,winKills,scores,isDraw,group:many?(survivalOn?'survival':teams?'teams':'ffa'):null,standings,get isHost(){return isHost;},get isClient(){return isClient;},others,laserUsers,step,reset,showLobby,requestReload,requestThrow,requestTake,returnGuns,drops:()=>(isHost?hostCore:snap)?.drops||[],myState:()=>(prediction||hostCore)?.players[me],onClientFired:fire,
     onLocalFired:fire,markHit,shown:()=>shown,requestJump,targetForEnemy,presentation,drawMarks,recordFrame:ms=>frameMs.add(ms),recordScript:ms=>scriptMs.add(ms),
     isPlaying,viewPos:()=>localView.sample(fixedClock.alpha),
     remoteState:()=>(isHost?hostCore:snap)?.players[others[0]?.id],nameOf,me,core:()=>hostCore,
     survival:survivalOn,count,survivalState:()=>isHost?survival.state(hostCore):snap?.survival,tick:()=>(isHost?hostCore:snap)?.tick||0,
-    damageRemoteFromAI:(dmg,e)=>isHost?hostCore.damage(survivalOn?e.foe:'p2',dmg,'ai'):false,
+    /** The soldier e just hit this player. */
+    shotBy:(id,e)=>{shotBy[id]=e;},isMate:name=>others.some(o=>isFriend(o.id)&&nameOf(o.id)===name),
+    damageRemoteFromAI:(dmg,e)=>(shotBy[survivalOn?e.foe:'p2']=e,isHost)?hostCore.damage(survivalOn?e.foe:'p2',dmg,'ai'):false,
     damageHostFromAI:dmg=>isHost?hostCore.damage(me,dmg,'ai'):false,
     broadcastEnd:win=>{if(match)match.end(win);}, // a worker has already told the other player
     timeoutWin:()=>{const {us,them}=scores();return isHost&&us>them;},

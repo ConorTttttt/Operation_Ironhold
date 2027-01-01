@@ -7,6 +7,7 @@ Every file here is made from CC0 recordings: no royalty, no credit required, com
 | `rifle*`, `pistol*`, `shotgun*`, `sniper*` | [The Free Firearm Sound Library](https://opengameart.org/content/the-free-firearm-sound-library) by Ben Jaszczak, Brian Nelson, Kevin Heras and Matthew Nanney (Still North Media), taken from [this copy](https://github.com/buddingmonkey/FreeFirearmsSFXLibrary) of the original tracks | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | `step*`, `land*`, `hit*`, `kill*`, `shell*`, and a quiet knock under some gun handling sounds | [Impact Sounds](https://kenney.nl/assets/impact-sounds) by Kenney | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | `case_*`, `hull_*` (spent cases and shotgun shells) | Seven Freesound recordings, listed below, and Kenney's Impact Sounds for the steel under them. The splashes are generated | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| `dying_*` (someone killed) | Freesound [547184](https://freesound.org/s/547184/), [547185](https://freesound.org/s/547185/), [547186](https://freesound.org/s/547186/), [547188](https://freesound.org/s/547188/), [547189](https://freesound.org/s/547189/) and [547190](https://freesound.org/s/547190/), "Voice AdultMale DeathScream" by MrFossy, cut by `tools/build-death-sounds.py` | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 
 The guns recorded: AR-15/M4 carbine, Walther PPQ 9 mm, Charles Daly 12 gauge pump (loading: Benelli Nova) and Tikka T3 .30-06 bolt action.
 

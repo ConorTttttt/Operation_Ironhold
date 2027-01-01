@@ -155,5 +155,5 @@ test('a side is ahead only when no enemy matches it, and gun game plays on until
 test('the host hears of a kill between two joining players',()=>{
   const news=[],g=playing({teams:null,hooks:{news:n=>news.push(n)}});
   g.core.players.p3.hp=1;g.core.players.p3.armor=0;shoot(g,'p2','p3',1);assert.equal(news.length,1);
-  assert.equal(news[0].shooter,'p2');assert.equal(news[0].target,'p3');
+  assert.equal(news[0].shooter,'p2');assert.equal(news[0].target,'p3');assert.equal(news[0].gun,'rifle'); // for the picture in the list of kills
 });
