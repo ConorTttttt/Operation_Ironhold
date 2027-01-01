@@ -6643,7 +6643,7 @@ function spawnEnemies(){
       strafeDir: Math.random()<.5?-1:1, strafeT: rand(.6,1.8),
       flinch:0, deathT:0, aimPitch:0, gunDropped:false, combatBlend:0,
       idleT: rand(0,2), repathT:0, avoidT:0, avoidX:0, avoidZ:0,
-      avoidSide:0, clearT:0, stuckT:0, stuckN:0, stuckX:0, stuckZ:0,
+      avoidSide:0, clearT:0, stuckT:0, stuckN:0, stuckX:0, stuckZ:0, steps:[], stepsAt:0, post:null, climb:false,
       tactic:'push', tacticT:0, cover:null, engage:0, rounds:30, reloadT:0,
       suppress:0, saidLost:false, hunt:0, lastKnown:new THREE.Vector3()
     };
@@ -8122,7 +8122,7 @@ function enemyShoot(e, atPoint){
   const muzzle = _eEye.clone();
   e.p.gunMuzzle.getWorldPosition(muzzle);
   playerChest(_ePos,e);
-  const aim = atPoint ? _tmpAim.set(atPoint.x, 1.2, atPoint.z) : _ePos;
+  const aim = atPoint ? _tmpAim.set(atPoint.x, atPoint.y+1.2, atPoint.z) : _ePos;
   const dist = muzzle.distanceTo(_ePos);
   const remote=localMP?.targetForEnemy(e);
   const speed = remote ? (survival.on ? Math.hypot(remote.vx, remote.vz) : 0) : Math.hypot(player.vel.x, player.vel.z);
@@ -8267,6 +8267,7 @@ function bearingWord(e){
  */
 const _active = [];
 function updateCombatDirector(){
+  if (!survival.on || enemies.some(e => !e.dead)) squad.step();
   _active.length = 0;
   for (const e of enemies){
     e.mayFire = false;
@@ -8300,6 +8301,120 @@ function updateCombatDirector(){
                      - b.obj.position.distanceToSquared(camera.position));
   for (let i=0;i<Math.min(MAX_SHOOTERS,_active.length);i++) _active[i].mayFire = true;
 }
+
+/* -------------------------------------------------------------------------
+   Getting at someone on another level.
+
+   Walking straight at a player upstairs ends right underneath him, and the whole
+   squad used to gather there. Instead a few go up after him, by the same paths the
+   bots use, and the rest spread out to where they can see him from their own level.
+   ------------------------------------------------------------------------- */
+const squad = (() => {
+  const LEVEL = 1.5, CLIMBERS = 3, VIEWS = 14, APART = 3.2;
+  const marks = new Map();                     // what is known of each player they are after
+  let paths = null, routed = false, assignAt = 0;
+  const flat = (a, b) => Math.hypot(a.x-b.x, a.z-b.z);
+  const after = e => localMP?.targetForEnemy(e) || player.pos;
+  const same = (a, b) => Math.abs(a.y-b.y) < LEVEL;
+  /** Working these out takes a few tenths of a second, so once for each page and before the fight. */
+  const ways = () => paths = paths || new window.IronholdBot.Paths(
+    window.IronholdMapCollision.create({THREE,colliders,worldSolid,groundMesh,ceilMesh}), {radius:.38, standHeight:STAND_H});
+  function markOf(e){
+    const who = after(e), key = who===player.pos ? 'me' : who.id||'p2';
+    let m = marks.get(key);
+    /* a jump is not a change of level */
+    if (!m || flat(m.at, who)>2.5 || Math.abs(m.at.y-who.y)>1.3){
+      const at = {x:who.x, y:groundAt(who.x, who.z, who.y+.3) ?? who.y, z:who.z}, n = ways().nearest(at);
+      marks.set(key, m = {at, reached:!!n && same(n, at) && flat(n, at)<1.6, views:[], tries:0, fields:new Map()});
+    }
+    return m;
+  }
+  /** Who goes up: those on their way already, then the nearest, until enough are there. */
+  function assign(){
+    const groups = new Map();
+    for (const e of enemies){
+      if (e.dead || e.state!==ST.COMBAT){ e.climb = false; continue; }
+      const m = markOf(e); if (!groups.has(m)) groups.set(m, []); groups.get(m).push(e);
+    }
+    for (const [m, list] of groups){
+      const away = list.filter(e => !same(e.obj.position, m.at));
+      let room = m.reached ? CLIMBERS-(list.length-away.length) : 0;
+      away.sort((a,b) => (b.climb?1:0)-(a.climb?1:0) || flat(a.obj.position,m.at)-flat(b.obj.position,m.at));
+      for (const e of away){ const go = room-->0; if (go!==!!e.climb){ e.climb = go; e.steps = []; e.stepsAt = 0; e.post = null; } }
+    }
+  }
+  const taken = (e, p) => enemies.some(o => o!==e && !o.dead && flat(o.post && !same(o.obj.position, after(o)) ? o.post : o.obj.position, p)<APART && same(o.obj.position, p));
+  /** Places on his own level with the player in view, a few more tried each time. */
+  function look(e, m){
+    const y = Math.round(e.obj.position.y/LEVEL);
+    if (!m.fields.has(y)) m.fields.set(y, ways().nodes.filter(n => { const d = flat(n, m.at); return d>7 && d<22 && same(n, e.obj.position); }));
+    const near = m.fields.get(y); if (!near.length) return;
+    const chest = {x:m.at.x, y:m.at.y+STAND_H*.62, z:m.at.z};
+    for (let i=0; i<3 && m.views.length<VIEWS && m.tries<400; i++, m.tries++){
+      const n = near[Math.random()*near.length|0];
+      if (m.views.some(v => flat(v, n)<APART)) continue;
+      _eDir.set(n.x-chest.x, n.y+1.62-chest.y, n.z-chest.z); const d = _eDir.length();
+      losRay.set(_revDir.copy(chest), _eDir.divideScalar(d)); losRay.far = d;
+      if (!losRay.intersectObjects(worldSolid, false).length) m.views.push(n);
+    }
+  }
+  function post(e, m){
+    const at = e.obj.position, free = l => l.filter(n => same(n, at) && !taken(e, n));
+    const views = free(m.views).sort((a,b) => flat(a,at)-flat(b,at));
+    if (views.length) return views[0];
+    /* nowhere to see him from, or all taken: wait around the place rather than under it */
+    const near = m.fields.get(Math.round(at.y/LEVEL)) || [];
+    return free(Array.from({length:Math.min(8, near.length)}, () => near[Math.random()*near.length|0])).sort((a,b) => flat(a,at)-flat(b,at))[0] || null;
+  }
+  /** A new way there when he needs one, at most one in each step, as this is the slow part. */
+  function route(e, to, every){
+    if (e.steps.length && e.stepsTo===to || perfNow<(e.stepsAt||0) || routed) return;
+    e.stepsTo = to;
+    routed = true; e.stepsAt = perfNow+every+e.idx*60; e.steps = ways().route(e.obj.position, to); e.ahead = null;
+  }
+  /** The next way to walk along e.steps, or null at the end of them. */
+  function follow(e, paths, now, every){
+    const at = e.obj.position;
+    while (e.steps.length && flat(e.steps[0], at)<.3) e.steps.shift();
+    if (!e.steps.length) return null;
+    if (!e.ahead || now>=e.aheadAt || flat(e.ahead, at)<.3){
+      e.aheadAt = now+every; let n = 0;                         // cut across where the floor is open
+      for (const k of [3, 7]) if (k<e.steps.length && paths.straight(at, e.steps[k])) n = k;
+      e.ahead = e.steps[n]; e.steps.splice(0, n);
+    }
+    const x = e.ahead.x-at.x, z = e.ahead.z-at.z, d = Math.hypot(x,z)||1;
+    return {x:x/d, z:z/d};
+  }
+  const STAY = {x:0, z:0, stay:true};
+  return {
+    ways, follow,
+    step(){ routed = false; if (perfNow>=assignAt || assignAt>perfNow+1000){ assignAt = perfNow+500; assign(); } },
+    /** He can see the player, or has given up: the way there is no longer wanted. */
+    done(e){ e.steps = []; e.stepsAt = 0; e.post = null; e.offLevel = false; },
+    unreached: e => !markOf(e).reached,
+    /** Which way to walk after a player he can't see, or null to go straight at him. */
+    hunt(e){
+      const m = markOf(e), at = e.obj.position;
+      if (Math.abs(at.y-m.at.y)>.6) e.offLevel = true; else if (!e.offLevel) return null;   // part of the way up the stairs is not there yet
+      if (e.climb || same(at, m.at)){ e.post = null; route(e, m.at, 1400); return follow(e, ways(), perfNow, 200) || (same(at, m.at) ? null : STAY); }
+      look(e, m);
+      if (!e.post || e.postOf!==m || perfNow>e.postTill){
+        if (e.postOf===m && e.post || m.tries>30 || m.views.length>5){ e.post = post(e, m); e.postOf = m; e.postTill = perfNow+rand(7000,12000); e.steps = []; e.stepsAt = 0; }
+        if (!e.post) return STAY;
+      }
+      if (flat(e.post, at)<.6) return STAY;
+      route(e, e.post, 2500);
+      return follow(e, ways(), perfNow, 200) || STAY;
+    },
+    /** Back to his round from another level, or null when he is on the right one. */
+    home(e, wp){
+      const y = e.upper ? MAP.deck : 0;
+      if (Math.abs(e.obj.position.y-y)<1.2 && !e.steps?.length) return null;
+      if (!e.steps?.length) route(e, {x:wp[0], y, z:wp[1]}, 2500);
+      return follow(e, ways(), perfNow, 200);
+    }
+  };
+})();
 
 function updateEnemy(e, dt){
   const obj = e.obj, p = e.p;
@@ -8358,7 +8473,7 @@ function updateEnemy(e, dt){
   e.lastSeen += dt;
   if (e.hunt > 0) e.hunt -= dt;
   if (e.alerted && e.lastSeen > 7 && e.hunt <= 0 && e.state!==ST.PATROL){
-    e.state = ST.PATROL; e.alerted=false; e.tag.draw(e.hp,false);
+    e.state = ST.PATROL; e.alerted=false; e.tag.draw(e.hp,false); squad.done(e);
   }
 
   /* ---------- flinch ---------- */
@@ -8385,7 +8500,7 @@ function updateEnemy(e, dt){
   else if (e.state===ST.COMBAT){
     e.targetYaw = Math.atan2(toP.x, toP.z) + PI;
     e.aimPitch  = lerp(e.aimPitch, clamp(Math.atan2(toP.y-1.5, Math.hypot(toP.x,toP.z)), -0.7, 0.7), dt*8);
-    e.lastKnown.set(_ePos.x, 0, _ePos.z);
+    e.lastKnown.set(_ePos.x, (localMP?.targetForEnemy(e) || player.pos).y, _ePos.z);
 
     /* magazine discipline — a reload is the window the player gets to push */
     if (e.reloadT > 0){
@@ -8410,6 +8525,7 @@ function updateEnemy(e, dt){
     }
 
     if (e.canSee){
+      if (!survival.on) squad.done(e);
       e.engage += dt;
       e.strafeT -= dt;
       if (e.strafeT<=0){ e.strafeT = rand(0.7,1.9); if (Math.random()<0.55) e.strafeDir*=-1; }
@@ -8483,8 +8599,9 @@ function updateEnemy(e, dt){
       const d = Math.hypot(dx,dz) || 1;
       desiredX = dx/d; desiredZ = dz/d;
       moveSpeed = e.upper ? 1.8 : 3.2;
-      const way = survival.on && survival.way(e);
-      if (way){
+      const way = survival.on ? survival.way(e) : squad.hunt(e);
+      if (way?.stay){ onPath = true; moveSpeed = 0; }            // at his post, watching
+      else if (way){
         onPath = true; desiredX = way.x; desiredZ = way.z;
         if (e.lastSeen > 1.2) e.targetYaw = Math.atan2(desiredX,desiredZ)+PI;
       }
@@ -8503,7 +8620,7 @@ function updateEnemy(e, dt){
         e.saidLost = true;
         if (Math.random()<0.5) comms(e, pick(['LOST VISUAL','WHERE IS HE','HE BROKE CONTACT']));
       }
-      if (e.lastSeen>4.5 && e.hunt<=0) e.state = ST.PATROL;
+      if (e.lastSeen>4.5 && e.hunt<=0){ e.state = ST.PATROL; squad.done(e); }
     }
     if (e.canSee) e.saidLost = false;
   }
@@ -8523,6 +8640,8 @@ function updateEnemy(e, dt){
     } else {
       _wpDir.divideScalar(Math.max(d,0.001));
       desiredX=_wpDir.x; desiredZ=_wpDir.z;
+      const way = !survival.on && squad.home(e, wp);
+      if (way){ onPath = true; desiredX = way.x; desiredZ = way.z; }
       moveSpeed = e.upper?1.2:1.75;
       e.targetYaw = Math.atan2(desiredX,desiredZ)+PI;
     }
@@ -8636,7 +8755,7 @@ function updateEnemy(e, dt){
         else {
           const f = nearestFree(obj.position.x+rand(-5,5), obj.position.z+rand(-5,5), 0.5, 1.7, 6, obj.position.y);
           e.lastKnown.set(f[0], obj.position.y, f[1]);
-          e.cover = null;
+          e.cover = null; e.post = null; e.steps = []; e.stepsAt = 0;
         }
       }
     } else e.stuckN = 0;
@@ -9642,7 +9761,7 @@ const survival = (() => {
   /* ---- on the host ---- */
   function host({world, body, players}){
     field = {...window.IronholdSpawns.duelOptions(world, body), players};
-    paths = new window.IronholdBot.Paths(world, {radius:.38, standHeight:body.standHeight});
+    paths = squad.ways();
   }
   const standing = core => core.ids.filter(id => core.players[id].alive);
   function bringIn(core, gun){
@@ -9663,7 +9782,7 @@ const survival = (() => {
     }
     if (!e.foe) return;
     if (e.canSee){ e.seenAt = tick; e.steps = []; e.stepsAt = 0; return; }
-    if (tick>=e.stepsAt && routedAt!==tick){                   // at most one in each tick, as this is the slow part
+    if (tick>=e.stepsAt && routedAt!==tick && !squad.unreached(e)){                   // at most one in each tick, as this is the slow part
       routedAt = tick; e.stepsAt = tick+70+e.idx*4; e.steps = paths.route(at, core.players[e.foe]); e.ahead = null;
     }
     if (tick-e.seenAt>CFG.lost && !standing(core).some(id => far(id)<12 || field.canSee(core.players[id], at))){
@@ -9672,18 +9791,7 @@ const survival = (() => {
     }
   }
   /** Which way to walk, or null to go straight at them. */
-  function way(e){
-    const at = e.obj.position, now = localMP.tick();
-    while (e.steps.length && Math.hypot(e.steps[0].x-at.x, e.steps[0].z-at.z)<.3) e.steps.shift();
-    if (!e.steps.length) return null;
-    if (!e.ahead || now>=e.aheadAt || Math.hypot(e.ahead.x-at.x, e.ahead.z-at.z)<.3){
-      e.aheadAt = now+12; let n = 0;                            // cut across where the floor is open
-      for (const k of [3, 7]) if (k<e.steps.length && paths.straight(at, e.steps[k])) n = k;
-      e.ahead = e.steps[n]; e.steps.splice(0, n);
-    }
-    const x = e.ahead.x-at.x, z = e.ahead.z-at.z, d = Math.hypot(x,z)||1;
-    return {x:x/d, z:z/d};
-  }
+  const way = e => squad.unreached(e) ? squad.hunt(e) : squad.follow(e, paths, localMP.tick(), 12);
   function step(core){
     if (!waves) waves = new S.Waves({players:field.players});
     const o = waves.step(core.tick, living());
@@ -11784,6 +11892,7 @@ Promise.race([Promise.all(modelLoads), new Promise(r => setTimeout(r, 10000))]).
   renderer.setRenderTarget(sceneRT);
   renderer.render(scene, camera); renderer.render(vmScene, vmCamera);
   for (const [o, k, v] of was.reverse()) o[k] = v;
+  if (localMP?.mode!=='pvp') squad.ways();
   warmed = true;
 }
 
