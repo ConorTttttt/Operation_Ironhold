@@ -103,7 +103,7 @@ test('with three players each of the others has their own link',async()=>{
  const mock=path.join(__dirname,'fixtures/receipt-driver-v16.cjs'),options={room:'room1',role:'host',mode:'pvp',token,driver:mock,port:0,allowTestFixture:true,
   driverSha256:crypto.createHash('sha256').update(fs.readFileSync(mock)).digest('hex'),moqDialect:'moq-ietf-draft16',admissionType:'manual-pinned-lan',
   env:{...process.env,IRONHOLD_ALLOW_MANUAL_LAN:'1'}},links=[{id:'p2',role:'host',env:{}},{id:'p3',role:'host',env:{}}];
- for(const bad of [[],[links[0]],[links[1],links[1]],[links[0],{id:'p3',env:{}}],[links[0],{...links[1],id:'p5'}],[...links,...links]])assert.throws(()=>createSidecar({...options,links:bad}),/other players/);
+ for(const bad of [[],[links[1],links[1]],[links[0],{id:'p3',env:{}}],[links[0],{...links[1],id:'p5'}],[...links,...links]])assert.throws(()=>createSidecar({...options,links:bad}),/other players/);
  const sidecar=createSidecar({...options,links}),until=async f=>{for(let i=0;i<200&&!f();i++)await new Promise(r=>setTimeout(r,10));};let socket;
  try{
   const addr=await sidecar.listen();await until(()=>sidecar.stats().ready);

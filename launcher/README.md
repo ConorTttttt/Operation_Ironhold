@@ -11,6 +11,12 @@ The first page also opens two kinds of practice, with no code, connection or sec
 - **Fight a bot** is a 1v1 under the multiplayer rules, against an easy, regular or hard bot. The bot (`multiplayer/bot-player.js`) takes the place of the connection, so the match itself runs the same code as a real one.
 - **Fight the squad** is the original mission: one life, three minutes, 10 soldiers.
 
+## Bots in empty places
+
+In the lobby for 2v2 and free-for-all, the host chooses who takes the places nobody joins: easy, regular or hard bots, or nobody. Someone who joins takes a bot's place until the match starts. With bots on, the host can also start alone.
+
+Bots run in the background match on the host's PC and use no connection, so they take the last player numbers and can't host. If another player takes over as host, their PC runs the bots from then on. `multiplayer/bot-player.js` has the bots, and `tests/bots.cjs` plays whole matches with them.
+
 ## How it works
 
 - `main.cjs` unpacks the game, launcher and network driver to the player's app data folder and starts `app.cjs`.

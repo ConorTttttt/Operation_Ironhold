@@ -8,7 +8,7 @@
  * its ready confirmation MUST only be emitted after admission verification.
  *
  * With three or four players everyone gives `links`: one driver process per other
- * player, each pinned to that player alone. Then every text frame to and from
+ * person, each pinned to that player alone. Bots in the other places need none. Then every text frame to and from
  * the page starts with that player's id, as in `p3{"type":...}`. The id says
  * which link a message came over, so a player can't pass for another. Any of them
  * may have to host later, so on these links both ends may send as host or as a
@@ -46,7 +46,7 @@ function createSidecar({host='127.0.0.1',port=9564,role,room,mode,token,driver,d
  if(!['holochain','manual-pinned-lan'].includes(admissionType))throw Error('unsupported admission type');
  if(admissionType==='manual-pinned-lan'&&(moqDialect!=='moq-ietf-draft16'||env.IRONHOLD_ALLOW_MANUAL_LAN!=='1'))
   throw Error('manual pinned LAN requires explicit opt-in and draft16');
- if(links&&(!Array.isArray(links)||links.length<2||links.length>3||new Set(links.map(l=>l?.id)).size!==links.length||
+ if(links&&(!Array.isArray(links)||links.length<1||links.length>3||new Set(links.map(l=>l?.id)).size!==links.length||
   links.some(l=>!PLAYER.test(l?.id)||!['host','client'].includes(l.role))))
   throw Error('invalid list of other players');
  const either=!!links;
