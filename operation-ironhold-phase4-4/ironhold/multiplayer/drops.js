@@ -45,10 +45,10 @@
   }
   /** Back to the guns the player chose. */
   function restore(p){if(p.own){carry(p,p.own);delete p.own;}}
-  /** Two magazines for each gun, up to what a life starts with. False if there was no room for any. */
-  function addAmmo(p,gunOf){
+  /** A number of magazines for each gun, up to what a life starts with. False if there was no room for any. */
+  function addAmmo(p,gunOf,mags=DROP.mags){
     let any=false;
-    p.inventory.forEach((slot,i)=>{const w=gunOf(p,i),n=Math.min(w.reserve-slot.reserve,DROP.mags*w.magSize);if(n>0){slot.reserve+=n;any=true;}});
+    p.inventory.forEach((slot,i)=>{const w=gunOf(p,i),n=Math.min(w.reserve-slot.reserve,mags*w.magSize);if(n>0){slot.reserve+=n;any=true;}});
     if(any)p.reserve=p.inventory[p.weapon].reserve;
     return any;
   }

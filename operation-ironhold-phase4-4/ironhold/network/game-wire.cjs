@@ -5,7 +5,7 @@
  */
 const {pack,unpack}=require('./compact-wire.cjs');
 const {IDS:GUN_IDS,validPick,validKit}=require('../multiplayer/arsenal.js'),{validSkins}=require('../multiplayer/gun-skins.js');
-const {validGear,MAX_ITEMS}=require('../multiplayer/items.js'),Drops=require('../multiplayer/drops.js');
+const {validGear,MAX_ITEMS}=require('../multiplayer/items.js'),Drops=require('../multiplayer/drops.js'),Survival=require('../multiplayer/survival.js');
 const PROTOCOL=1, MAX_MESSAGE=16384;
 const INPUT_FIELDS=new Set(['seq','forward','strafe','yaw','pitch','sprint','crouch','jump','reload','weapon','jumpPress','reloadPress','ads','heal','throwPress','take']);
 const FROM_CLIENT=new Set(['peer','hello','ready','input','shot','ping','pong']);
@@ -60,6 +60,7 @@ function validateMessage(m,source){
    if(s.shots!==undefined&&!(Array.isArray(s.shots)&&s.shots.length<=8&&s.shots.every(goodSeenShot)))return false;
    if(s.items!==undefined&&!(Array.isArray(s.items)&&s.items.length<=MAX_ITEMS&&s.items.every(goodItem)))return false;
    if(s.drops!==undefined&&!(Array.isArray(s.drops)&&s.drops.length<=Drops.DROP.most&&s.drops.every(goodDrop)))return false;
+   if(s.survival!==undefined&&!(m.mode==='coop'&&Survival.validState(s.survival)))return false;
  }
  if((m.type==='hello'||m.type==='ready')&&!goodGuns(m))return false;
  if(m.type==='ready'&&(!ID.test(m.matchId||'')||!goodInt(m.revision)))return false;

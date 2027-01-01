@@ -4,10 +4,10 @@
  */
 (function (root, factory) {
   const dep=(name,file)=>typeof module==='object'&&module.exports?require(file):root[name];
-  const api=factory(dep('IronholdArsenal','./arsenal.js'),dep('IronholdItems','./items.js'),dep('IronholdSkins','./gun-skins.js'),dep('IronholdDrops','./drops.js'));
+  const api=factory(dep('IronholdArsenal','./arsenal.js'),dep('IronholdItems','./items.js'),dep('IronholdSkins','./gun-skins.js'),dep('IronholdDrops','./drops.js'),dep('IronholdSurvival','./survival.js'));
   if(typeof module==='object' && module.exports)module.exports=api;
   if(typeof window!=='undefined')window.IronholdDuo=api;
-})(typeof globalThis!=='undefined'?globalThis:this,function(Arsenal,Items,Skins,Drops){
+})(typeof globalThis!=='undefined'?globalThis:this,function(Arsenal,Items,Skins,Drops,Survival){
   'use strict';
   const DT=1/60, RATE=60, MAX_PLAYERS=4;
   const finite=Number.isFinite, clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -34,7 +34,9 @@
   const RULES=Object.freeze({
     duel:Object.freeze({winKills:10,matchTicks:cfg.matchTicks,respawnTicks:cfg.respawnTicks,overtimeTicks:0,ladder:null}),
     gungame:Object.freeze({winKills:LADDER.length*KILLS_PER_GUN,matchTicks:18000,respawnTicks:120,overtimeTicks:3600,
-      ladder:LADDER,killsPerGun:KILLS_PER_GUN})
+      ladder:LADDER,killsPerGun:KILLS_PER_GUN}),
+    // Everyone against waves of soldiers: see survival.js. It ends when nobody is left, so the clock only counts.
+    survival:Object.freeze({waves:true,winKills:Infinity,matchTicks:864000,respawnTicks:0,overtimeTicks:0,ladder:null})
   });
   /** The gun a player with this many kills carries, as a WEAPON_LOADOUT index. */
   function ladderGun(kills,rules=RULES.gungame){
@@ -193,10 +195,10 @@
     constructor({mode='coop',rules='duel',bufferInputs=false,bufferHost=false,move,ground,ceiling=null,mantle=null,
       spawnPoints=[],canSee=()=>false,protectTicks=0,random=Math.random,
       ids=['p1','p2'],host='p1',teams=null,scoreLimit=null,spawns=null,onThrow=null}={}){
-      if(!['coop','pvp'].includes(mode)||!Object.hasOwn(RULES,rules)||(mode==='coop'&&rules!=='duel')||typeof move!=='function'||typeof ground!=='function'||
+      if(!['coop','pvp'].includes(mode)||!Object.hasOwn(RULES,rules)||(mode==='coop'?rules!=='duel'&&!RULES[rules].waves:RULES[rules].waves)||typeof move!=='function'||typeof ground!=='function'||
           (ceiling!==null&&typeof ceiling!=='function')||
           (mantle!==null&&typeof mantle!=='function'))throw Error('invalid host options');
-      if(!Array.isArray(ids)||ids.length<2||ids.length>MAX_PLAYERS||ids.some((id,i)=>id!=='p'+(i+1))||!ids.includes(host)||
+      if(!Array.isArray(ids)||ids.length<(RULES[rules].waves?1:2)||ids.length>MAX_PLAYERS||ids.some((id,i)=>id!=='p'+(i+1))||!ids.includes(host)||
           (teams&&(mode!=='pvp'||ids.some(id=>![0,1].includes(teams[id]))||new Set(ids.map(id=>teams[id])).size!==2)))
         throw Error('invalid players');
       // Any player can be the host. teams is null when everyone in a PvP match is an enemy.
@@ -229,7 +231,7 @@
       // The host player is only buffered when their page predicts movement too.
       if(bufferHost)this.inputBuffer[host]=new InputBuffer();
       this.drops=[];this.nextDrop=1;this.keyBefore={};this.swapped=new Set();
-      this.tick=0;this.score=each(()=>0);this.state='lobby';this.away=new Set();
+      this.tick=0;this.score=each(()=>0);this.state='lobby';this.away=new Set();this.fallen=new Set(); // fallen: away, and already out of this wave
       this.ready=each(()=>false);this.countdownTicks=0;this.matchTicks=this.rules.matchTicks;
     }
     pickFrom(list){return list[Math.min(list.length-1,Math.floor(this.random()*list.length))];}
@@ -255,15 +257,30 @@
     /** A new life can't be hurt for a moment, or until it shoots. The page also takes its first view from here. */
     protect(id){if(this.protectTicks)this.players[id].shield={until:this.tick+this.protectTicks,yaw:this.spawns[id].yaw||0};}
     endProtection(id){delete this.players[id].shield;}
-    beginPlay(){this.state='playing';for(const id of this.ids)if(!this.away.has(id))this.protect(id);}
+    /** In Survival a life starts with a few magazines. The rest comes off the bodies. */
+    ration(p){
+      if(!this.rules.waves)return;
+      p.inventory.forEach((slot,i)=>{slot.reserve=Math.min(slot.reserve,Survival.CFG.spare*gunOf(p,i).magSize);});p.reserve=p.inventory[p.weapon].reserve;
+    }
+    beginPlay(){this.state='playing';for(const id of this.ids)this.ration(this.players[id]);for(const id of this.ids)if(!this.away.has(id))this.protect(id);}
     /** Takes a player who lost contact off the field, or puts them back with a new life. No kill
-        or death is counted. PvP only, as co-op gives nobody a second life. */
+        or death is counted. Not in co-op, which gives nobody a second life. In
+        Survival someone who had already fallen still waits for the end of the wave. */
     setAway(id,yes=true){
       const p=this.players[id];
-      if(!p||this.mode!=='pvp'||this.state==='finished'||this.away.has(id)===!!yes)return false;
-      if(yes){this.away.add(id);p.alive=false;p.respawnAt=0;}
-      else{this.away.delete(id);p.respawnAt=Math.max(1,this.tick);}
+      if(!p||this.mode!=='pvp'&&!this.rules.waves||this.state==='finished'||this.away.has(id)===!!yes)return false;
+      if(yes){this.away.add(id);if(this.rules.waves&&!p.alive)this.fallen.add(id);p.alive=false;p.respawnAt=0;}
+      else{this.away.delete(id);p.respawnAt=this.fallen.has(id)?0:Math.max(1,this.tick);}
       return true;
+    }
+    /** A wave is beaten: the fallen come back, and everyone gets new armour, a grenade and a medical kit. */
+    waveCleared(){
+      this.fallen.clear();
+      for(const id of this.ids){
+        const p=this.players[id];
+        if(!p.alive){if(!this.away.has(id))p.respawnAt=Math.max(1,this.tick);continue;}
+        p.armor=50;p.grenades=Math.min(this.supply.grenades,p.grenades+1);p.medkits=Math.min(this.supply.medkits,p.medkits+1);
+      }
     }
     /** Someone else plays this place from now on, and counts their inputs from the start. */
     newHands(id){
@@ -341,7 +358,7 @@
           // Nothing pressed before or during death may carry into the next life.
           const stale=buffer?.clear();
           if(stale){this.useCommand(id,stale);this.pendingActions[id]={jump:false,reload:false,toss:false};this.lastConsumedSeq[id]=stale.seq;}
-          if(this.mode==='pvp'&&p.respawnAt&&this.tick>=p.respawnAt){
+          if((this.mode==='pvp'||this.rules.waves)&&p.respawnAt&&this.tick>=p.respawnAt){
           if(this.spawnPoints){
             const alive=this.ids.filter(o=>o!==id&&this.players[o].alive),foes=this.ids.filter(o=>this.areEnemies(id,o));
             const near=foes.filter(o=>alive.includes(o)),at=list=>list.map(o=>this.players[o]);
@@ -349,7 +366,7 @@
           }
           Drops.restore(p);delete this.keyBefore[id]; // a gun picked up is lost with the life
           const next=createPlayer(this.spawns[id].x,this.spawns[id].z,p.guns,p.kit);
-          Object.assign(p,next,{y:this.spawns[id].y||0,yaw:this.spawns[id].yaw||0,lifeId:p.lifeId+1,kills:p.kills,deaths:p.deaths,gear:p.gear});this.restock(id);
+          Object.assign(p,next,{y:this.spawns[id].y||0,yaw:this.spawns[id].yaw||0,lifeId:p.lifeId+1,kills:p.kills,deaths:p.deaths,gear:p.gear});this.restock(id);this.ration(p);
           if(this.rules.ladder)giveGun(p,ladderGun(p.kills,this.rules),this.tick,true);
           this.protect(id);
         }continue;}
@@ -426,17 +443,20 @@
     }
     /* ---- guns on the ground: see drops.js ---- */
     leaveGun(gun,at,ammo){
-      this.drops.push({id:this.nextDrop++,...gun,ammo,until:this.tick+Drops.DROP.ticks,x:at.x,y:at.y,z:at.z});
-      if(this.drops.length>Drops.DROP.most)this.drops.shift();
+      this.drops.push({id:this.nextDrop++,...gun,ammo,until:this.tick+(this.rules.waves?Survival.CFG.drop:Drops.DROP.ticks),x:at.x,y:at.y,z:at.z});
+      // In Survival there can be more bodies than that: first go those with nothing left to pick up.
+      if(this.drops.length>Drops.DROP.most)this.drops.splice(this.rules.waves?Math.max(0,this.drops.findIndex(d=>!d.ammo)):0,1);
     }
     /** Someone died: their gun, and ammunition, on the floor under them. */
-    dropFrom(p){
-      saveAmmo(p);
+    dropFrom(p){saveAmmo(p);this.leaveBeside(p,p.height,Drops.gunAt(p,p.weapon));}
+    /** The same for a soldier. gun is its number, and ammo the {mag, reserve} left in it. */
+    dropBody(at,gun,ammo){this.leaveBeside(at,cfg.standHeight,{gun,kit:0,skin:0,...ammo});}
+    leaveBeside(p,height,gun){
       // Moved there as the player would be, so it can't land inside a wall, and not over an edge.
-      const aside=this.env.move({x:p.x,y:p.y,z:p.z},Math.cos(p.yaw)*Drops.DROP.aside,-Math.sin(p.yaw)*Drops.DROP.aside,p.height);
+      const aside=this.env.move({x:p.x,y:p.y,z:p.z},Math.cos(p.yaw)*Drops.DROP.aside,-Math.sin(p.yaw)*Drops.DROP.aside,height);
       const floorAt=q=>{const y=this.env.ground(q.x,q.z,p.y+.3);return finite(y)?y:0;},under=floorAt(p);
       const at=aside&&finite(aside.x)&&finite(aside.z)&&Math.abs(floorAt(aside)-under)<.3?aside:p;
-      this.leaveGun(Drops.gunAt(p,p.weapon),{x:Drops.cm(at.x),y:Drops.cm(floorAt(at)),z:Drops.cm(at.z)},true);
+      this.leaveGun(gun,{x:Drops.cm(at.x),y:Drops.cm(floorAt(at)),z:Drops.cm(at.z)},true);
     }
     /** The player asks for the gun with this number. Whoever is played first gets it. */
     takeGun(id,wanted,key){
@@ -454,7 +474,7 @@
       this.drops=this.drops.filter(d=>this.tick<d.until);
       for(const d of this.drops)if(d.ammo)for(const id of this.ids){
         const p=this.players[id];if(!p.alive||Drops.away(p,d)>Drops.DROP.walk)continue;
-        saveAmmo(p);if(Drops.addAmmo(p,gunOf)){d.ammo=false;break;}
+        saveAmmo(p);if(Drops.addAmmo(p,gunOf,this.rules.waves?Survival.CFG.mags:Drops.DROP.mags)){d.ammo=false;break;}
       }
     }
     damage(id,damage,attacker='ai'){
@@ -467,6 +487,8 @@
         p.respawnAt=this.mode==='pvp'?this.tick+this.rules.respawnTicks:0;}
       return true;
     }
+    /** This player killed a soldier. Only Survival counts them one by one. */
+    creditKill(id){if(this.rules.waves){this.score[id]++;this.players[id].kills++;}}
     damageRemote(dmg,attacker='p1'){return this.damage('p2',dmg,attacker);}
     snapshot(){return {tick:this.tick,mode:this.mode,state:this.state,remainingTicks:this.matchTicks,
       countdownTicks:this.countdownTicks,players:Object.fromEntries(this.ids.map(id=>[id,{...this.players[id]}])),

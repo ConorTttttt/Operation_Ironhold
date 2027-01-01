@@ -742,6 +742,7 @@
 <script src="multiplayer/weapon-accuracy.js"></script>
 <script src="multiplayer/items.js"></script>
 <script src="multiplayer/drops.js"></script>
+<script src="multiplayer/survival.js"></script>
 <script src="multiplayer/smoke-shader.js"></script>
 <script src="multiplayer/effects.js"></script>
 <script src="multiplayer/duo-core.js"></script>
@@ -6423,11 +6424,13 @@ function updateSoldiers(dt){
   for (const e of enemies){
     const p = e.p, s = p.soldier;
     if (!s) continue;
+    if (e.waiting){ s.root.visible = false; continue; }
     if (e.dead && !s.dead){
       const d = _tmpAim.copy(e.obj.position).sub(camera.position);
       if (e.deathDir !== undefined) d.set(Math.sin(e.deathDir), 0, Math.cos(e.deathDir));
       s.die(d, e.deathHead);
     }
+    if (survival.on) survival.dress(e);
     s.root.visible = e.obj.visible || s.dead;
     soldierDetail(p, soldierRange(s) <= second);
     s.update(Object.assign(_foePose, {x:e.obj.position.x, y:e.obj.position.y, z:e.obj.position.z, yaw:e.obj.rotation.y,
@@ -6493,13 +6496,15 @@ function makeTag(name, side = TEAM.enemy, showHealth = true){
   draw(100,false);
   return { sprite:spr, draw, size, tex:t };
 }
+/** What his bar shows, out of 100. */
+const tagHp = e => e.maxHp ? e.hp/e.maxHp*100 : e.hp;
 /** Every enemy's tag, once a frame. Also right for a joining player, whose page never thinks for them. */
 function updateEnemyTags(){
   const on = G.started && localMP?.mode!=='pvp';
   for (const e of enemies){
     const d = on && !e.dead && e.obj.visible ? e.obj.position.distanceTo(camera.position) : Infinity;
     if (!(e.tag.sprite.visible = d < 46)) continue;
-    e.tag.draw(e.hp, e.alerted); e.tag.size(d);
+    e.tag.draw(tagHp(e), e.alerted); e.tag.size(d);
   }
 }
 
@@ -6567,6 +6572,7 @@ function spawnEnemies(){
     };
     dressSoldier(parts, i);
     for (const m of parts.hitboxes) m.userData.enemy = e;
+    if (survival.on) survival.wait(e);
     enemies.push(e);
   }
   rebuildHitMeshes();
@@ -7773,7 +7779,7 @@ function alertToGunfire(radius){
                                    'GUNFIRE, SWEEPING '+bearingWord(e)]), 0.7);
 }
 
-function damageEnemy(e, dmg, head, dir, point){
+function damageEnemy(e, dmg, head, dir, point, by){
   e.hp -= dmg;
   e.flinch = Math.min(1, e.flinch + (head?0.9:0.55));
   e.alerted = true;
@@ -7781,19 +7787,20 @@ function damageEnemy(e, dmg, head, dir, point){
   if (e.state===ST.PATROL){ e.state=ST.ALERT; e.reactT = rand(0.14,0.30); }
   e.p.soldier?.hit(dir, head ? 1.3 : dmg/40);
   if (e.hp<=0){
-    killEnemy(e, head, dir);
+    killEnemy(e, head, dir, by);
     return true;
   }
-  e.tag.draw(e.hp, true);
+  e.tag.draw(tagHp(e), true);
   return false;
 }
 
-function killEnemy(e, head, dir){
+function killEnemy(e, head, dir, by){
   e.dead = true; e.hp=0; e.state=ST.DEAD; e.deathT=0;
   e.deathDir = (dir? Math.atan2(dir.x,dir.z) : 0); e.deathHead = head;
   e.tag.sprite.visible = false;
   rebuildHitMeshes();
   G.kills++;
+  if (survival.on) return survival.fell(e, head, by);
   if (head && !localMP) G.headshots++;   // multiplayer credits the shooter, see countHit
   killFeed(e.name, head);
   SFX.killChime(head);
@@ -7926,7 +7933,7 @@ function enemyShoot(e, atPoint){
   const aim = atPoint ? _tmpAim.set(atPoint.x, 1.2, atPoint.z) : _ePos;
   const dist = muzzle.distanceTo(_ePos);
   const remote=localMP?.targetForEnemy(e);
-  const speed = remote?0:Math.hypot(player.vel.x, player.vel.z);
+  const speed = remote ? (survival.on ? Math.hypot(remote.vx, remote.vz) : 0) : Math.hypot(player.vel.x, player.vel.z);
   /* Human-ish accuracy: worse at range, worse against a moving target, and it
      tightens the longer they have been shooting at you — standing still is what
      gets you killed, not being seen.
@@ -7937,7 +7944,7 @@ function enemyShoot(e, atPoint){
      crack and the dust puff as a warning and has a couple of seconds to break
      contact, and the shots that do land later feel earned. */
   const warm = atPoint ? 2.2 : lerp(1.55, 0.80, clamp((e.engage||0)/5.5, 0, 1));
-  const err = 0.040 * warm * (1 + dist*0.028) * (1 + speed*0.075) * (player.crouch?1.15:1);
+  const err = 0.040 * warm * (1 + dist*0.028) * (1 + speed*0.075) * (player.crouch?1.15:1) * (survival.on ? survival.error(e) : 1);
   const dir = aim.clone().sub(muzzle).normalize();
   const rgt = new THREE.Vector3().crossVectors(dir, _up).normalize();
   const upv = new THREE.Vector3().crossVectors(rgt, dir).normalize();
@@ -7945,7 +7952,7 @@ function enemyShoot(e, atPoint){
   dir.addScaledVector(rgt, Math.cos(a)*r).addScaledVector(upv, Math.sin(a)*r).normalize();
 
   enemyMuzzleFlash(muzzle, dir); e.p.soldier?.fire();
-  SFX.gunshot(Math.random()<0.5?'rifle':'pistol', muzzle);
+  SFX.gunshot(survival.on ? GUNS[e.gun].sound : Math.random()<0.5?'rifle':'pistol', muzzle);
 
   /* trace against the world, then test the player capsule */
   losRay.set(muzzle, dir); losRay.far = 90;
@@ -7972,6 +7979,7 @@ function enemyShoot(e, atPoint){
   }
   const end = muzzle.clone().addScaledVector(dir, Math.min(wallDist, tHit===Infinity?90:tHit));
   spawnTracer(muzzle, end, TEAM.enemy.tracer, 1.25);
+  if (survival.on) survival.shot(e, end);
 
   /* Confirm the path from the player's end before it costs health — same
      back-face problem as hasLOS, and this is the one that actually hurts. */
@@ -7987,8 +7995,8 @@ function enemyShoot(e, atPoint){
   }
 
   if (clearPath){
-    const dmg = rand(5.5, 9.0) * clamp(1 - Math.max(0,dist-25)/55, 0.5, 1);
-    if(remote && localMP?.isHost) localMP.damageRemoteFromAI(dmg);
+    const dmg = survival.on ? survival.damage(e, dist) : rand(5.5, 9.0) * clamp(1 - Math.max(0,dist-25)/55, 0.5, 1);
+    if(remote && localMP?.isHost) localMP.damageRemoteFromAI(dmg, e);
     else damagePlayer(dmg, e.obj.position);
   } else if (hits.length){
     bulletsPast(muzzle, [end]);
@@ -8080,7 +8088,7 @@ function updateCombatDirector(){
   if (G.running && perfNow > _sweepAt){
     let alive = 0;
     for (const e of enemies) if (!e.dead) alive++;
-    if (alive > 0 && alive <= 3){
+    if (alive > 0 && alive <= 3 && !survival.on){
       _sweepAt = perfNow + 6000;
       for (const e of enemies){
         if (e.dead || e.canSee) continue;
@@ -8094,6 +8102,7 @@ function updateCombatDirector(){
   }
 
   if (G.grace > 0) return;      // spotted and closing, but holding fire
+  if (survival.on) return survival.chooseShooters(_active);
   _active.sort((a,b)=> a.obj.position.distanceToSquared(camera.position)
                      - b.obj.position.distanceToSquared(camera.position));
   for (let i=0;i<Math.min(MAX_SHOOTERS,_active.length);i++) _active[i].mayFire = true;
@@ -8103,6 +8112,7 @@ function updateEnemy(e, dt){
   const obj = e.obj, p = e.p;
 
   /* ---------- death ---------- */
+  if (e.dead && survival.on) return;             // his gun is on the ground for everyone, and the body falls by itself
   if (e.dead){
     if (e.deathT < 1){
       e.deathT = Math.min(1, e.deathT + dt/0.85);
@@ -8164,7 +8174,8 @@ function updateEnemy(e, dt){
   playerChest(_ePos,e);
   const toP = _ePos.clone().sub(obj.position);
   const distToP = toP.length();
-  let desiredX=0, desiredZ=0, moveSpeed=0;
+  let desiredX=0, desiredZ=0, moveSpeed=0, onPath=false;
+  const style = window.IronholdSurvival.styleOf(e.gun||0);   // in missions everyone shoots a rifle
 
   /* ---------- state machine ---------- */
   if (e.state===ST.ALERT){
@@ -8187,7 +8198,7 @@ function updateEnemy(e, dt){
     if (e.reloadT > 0){
       e.reloadT -= dt;
       e.burst = 0;
-      if (e.reloadT <= 0) e.rounds = 30;
+      if (e.reloadT <= 0) e.rounds = style.rounds;
     }
 
     /* re-roll intent periodically so an engagement has phases */
@@ -8251,15 +8262,15 @@ function updateEnemy(e, dt){
           e.burst--;
           e.rounds--;
           enemyShoot(e);
-          e.fireT = rand(0.11,0.15);
-          if (e.burst===0) e.fireT = rand(0.85,1.9);
+          e.fireT = rand(...style.gap);
+          if (e.burst===0) e.fireT = rand(...style.rest);
           if (e.rounds<=0){
             e.burst = 0; e.reloadT = rand(2.0,2.9); e.cover = null;
             if (Math.random()<0.6) comms(e, pick(['RELOADING — COVER ME','MAG OUT','CHANGING MAGS']));
           }
         } else if (e.mayFire){
           if (muzzleClear(e)){
-            e.burst = randI(2,4);
+            e.burst = randI(...style.burst);
             e.fireT = 0.03;
           } else {
             /* sees you, can't shoot you: give up the spot instead of hosing
@@ -8279,12 +8290,17 @@ function updateEnemy(e, dt){
       const d = Math.hypot(dx,dz) || 1;
       desiredX = dx/d; desiredZ = dz/d;
       moveSpeed = e.upper ? 1.8 : 3.2;
+      const way = survival.on && survival.way(e);
+      if (way){
+        onPath = true; desiredX = way.x; desiredZ = way.z;
+        if (e.lastSeen > 1.2) e.targetYaw = Math.atan2(desiredX,desiredZ)+PI;
+      }
       /* suppressive fire into the last known spot */
       e.fireT -= dt;
       if (e.suppress > 0 && e.reloadT<=0 && e.fireT<=0 && e.mayFire && d>3){
         e.suppress--; e.rounds--;
         enemyShoot(e, lk);
-        e.fireT = e.suppress>0 ? rand(0.12,0.18) : rand(1.4,2.6);
+        e.fireT = e.suppress>0 ? Math.max(rand(0.12,0.18), style.gap[0]) : rand(1.4,2.6);
         if (e.rounds<=0){ e.reloadT = rand(2.0,2.9); e.suppress = 0; }
       } else if (e.fireT<=0 && e.lastSeen<2.2 && Math.random()<0.02){
         e.suppress = randI(2,4);
@@ -8334,7 +8350,7 @@ function updateEnemy(e, dt){
      Side choice is committed and only released once the direct line has been
      clear for a while — without that hysteresis the enemy ping-pongs between
      "walk at the crate" and "step around it" and never leaves the spot. */
-  if (moveSpeed>0){
+  if (moveSpeed>0 && !onPath){
     /* The probe has to use the same vertical band as the mover. It used to test
        from 0.4 up while moveSlide collides from 0.3, so anything topping out in
        between — a two-pallet stack is exactly 0.33 — was invisible to pathing
@@ -8389,7 +8405,7 @@ function updateEnemy(e, dt){
 
   /* ---------- move ---------- */
   const flinchSlow = 1 - e.flinch*0.6;
-  const sp = moveSpeed*flinchSlow;
+  const sp = moveSpeed*flinchSlow*(survival.on ? survival.pace() : 1);
   if (sp>0.01){
     moveSlide(obj.position, desiredX*sp*dt, desiredZ*sp*dt, 0.42, 1.7);
     obj.position.x = clamp(obj.position.x, -HALF+1, HALF-1);
@@ -9198,7 +9214,7 @@ const items = (() => {
     for (const e of enemies){
       if (e.dead) continue;
       const p = e.obj.position, dmg = Items.blastDamage(item, p, STAND_H, clear);
-      if (dmg>=1) hit.push({target:'ai-'+e.idx, killed:damageEnemy(e, dmg, false, {x:p.x-item.x, y:0, z:p.z-item.z})});
+      if (dmg>=1) hit.push({target:'ai-'+e.idx, killed:damageEnemy(e, dmg, false, {x:p.x-item.x, y:0, z:p.z-item.z}, null, item.by)});
     }
     alertToGunfire(34);
     return hit;
@@ -9459,6 +9475,170 @@ const ground = (() => {
 })();
 
 /* =========================================================================
+   SURVIVAL
+   Waves of soldiers that get harder. The rules are in multiplayer/survival.js; this is
+   what the page does with them. The host's page runs the soldiers, as in co-op. The ten
+   of them take turns: one who has been down for a moment comes in again as the next man.
+   ========================================================================= */
+const survival = (() => {
+  const S = window.IronholdSurvival, CFG = S.CFG, mapId = window.IronholdMaps.mapId(location.search);
+  const living = () => enemies.reduce((n,e) => n+(e.dead?0:1), 0);
+  let waves = null, field = null, paths = null, routedAt = -1, fire = [], drawn = {}, was = null, best = null;
+  const shown = {};
+  const set = (id, text) => { if (shown[id]!==text){ shown[id] = text; $(id).textContent = text; } };
+  const players = () => localMP.count, waveNow = () => (waves ? waves.wave : localMP.survivalState()?.wave) || 1;
+  const rules = () => S.wave(Math.max(1, waveNow()), players());
+
+  /* ---- one soldier ---- */
+  /** Not on the field yet. */
+  function wait(e){ e.dead = e.waiting = true; e.hp = 0; e.gun = 0; e.upper = false; e.diedAt = -Infinity; e.obj.visible = false; e.tag.sprite.visible = false; }
+  /** He comes in, and knows that someone is here. */
+  function enter(e, {x, y, z, yaw=0, hp, gun}){
+    const style = S.styleOf(gun);
+    Object.assign(e, {dead:false, waiting:false, hp, maxHp:rules().hp, gun, state:ST.COMBAT, alerted:true, hunt:1e9, lastSeen:5, canSee:false, saidLost:true,
+      reactT:0, fireT:rand(.3,.9), burst:0, suppress:0, rounds:style.rounds, reloadT:0, engage:0, cover:null, tactic:'push', tacticT:rand(2,5),
+      flinch:0, speed:0, fragT:0, avoidT:0, avoidSide:0, stuckN:0, stuckT:0, deathDir:undefined, deathHead:false,
+      yaw, targetYaw:yaw, foe:null, foeAt:0, route:e.route, steps:[], stepsAt:0, aheadAt:0, ahead:null, seenAt:localMP.tick()});
+    e.obj.position.set(x,y,z); e.obj.rotation.y = yaw; e.obj.visible = true;
+    e.p.soldier?.reset(); needSoldierGun(gun); dress(e); rebuildHitMeshes();
+  }
+  /** The gun he carries, which leaves his hands when he falls. */
+  function dress(e){
+    const s = e.p.soldier; if (!s || e.waiting) return;
+    if (!e.dead){ armSoldier(e.p, e.gun); if (s.weapon) s.weapon.object.visible = true; }
+    else if (s.dead && s.weapon) s.weapon.object.visible = false;
+  }
+  /** He was killed. `by` is the player who did it. */
+  function fell(e, head, by){
+    const core = localMP.core(), style = S.styleOf(e.gun), gun = window.IronholdDuo.GUNS[e.gun], mine = by===localMP.me;
+    e.diedAt = core.tick; e.obj.visible = false;
+    core.dropBody({x:e.obj.position.x, y:e.obj.position.y, z:e.obj.position.z, yaw:e.yaw}, e.gun, {mag:clamp(Math.round(e.rounds/style.rounds*gun.magSize),1,gun.magSize), reserve:gun.magSize});
+    killFeed(e.name, head, mine ? 'YOU' : localMP.nameOf(by), false);
+    SFX.enemyDeath(e.obj.position);
+    if (mine){ SFX.killChime(head); G.killFlash = 1; UI.edgeGlow.style.opacity = '0.9'; setTimeout(() => UI.edgeGlow.style.opacity = '0', 130); }
+  }
+
+  /* ---- on the host ---- */
+  function host({world, body, players}){
+    field = {...window.IronholdSpawns.duelOptions(world, body), players};
+    paths = new window.IronholdBot.Paths(world, {radius:.38, standHeight:body.standHeight});
+  }
+  const standing = core => core.ids.filter(id => core.players[id].alive);
+  function bringIn(core, gun){
+    const e = enemies.filter(e => e.dead && core.tick-e.diedAt>150).sort((a,b) => a.diedAt-b.diedAt)[0]; if (!e) return;
+    const at = entrance(core, e); if (!at) return;
+    enter(e, {...at, hp:rules().hp, gun}); waves.entered(core.tick);
+  }
+  function entrance(core, e){
+    const open = field.spawnPoints.filter(p => !enemies.some(o => o!==e && !o.dead && Math.hypot(o.obj.position.x-p.x, o.obj.position.z-p.z)<1.5));
+    return S.entrance(open, standing(core).map(id => core.players[id]), field.canSee);
+  }
+  /** Who he is after, and the way there while he can't see them. */
+  function think(e, core){
+    const at = e.obj.position, {tick} = core, far = id => { const p = core.players[id]; return Math.hypot(p.x-at.x, p.z-at.z)+Math.abs(p.y-at.y)*2; };
+    if (tick>=e.foeAt || !core.players[e.foe]?.alive){
+      const near = standing(core).sort((a,b) => far(a)-(a===e.foe?4:0)-far(b)+(b===e.foe?4:0))[0];
+      e.foeAt = tick+30; if (near!==e.foe){ e.foe = near; e.steps = []; e.stepsAt = 0; }
+    }
+    if (!e.foe) return;
+    if (e.canSee){ e.seenAt = tick; e.steps = []; e.stepsAt = 0; return; }
+    if (tick>=e.stepsAt && routedAt!==tick){                   // at most one in each tick, as this is the slow part
+      routedAt = tick; e.stepsAt = tick+70+e.idx*4; e.steps = paths.route(at, core.players[e.foe]); e.ahead = null;
+    }
+    if (tick-e.seenAt>CFG.lost && !standing(core).some(id => far(id)<12 || field.canSee(core.players[id], at))){
+      const p = entrance(core, e); e.seenAt = tick;
+      if (p){ at.set(p.x,p.y,p.z); e.steps = []; e.stepsAt = 0; e.p.soldier?.reset(); }
+    }
+  }
+  /** Which way to walk, or null to go straight at them. */
+  function way(e){
+    const at = e.obj.position, now = localMP.tick();
+    while (e.steps.length && Math.hypot(e.steps[0].x-at.x, e.steps[0].z-at.z)<.3) e.steps.shift();
+    if (!e.steps.length) return null;
+    if (!e.ahead || now>=e.aheadAt || Math.hypot(e.ahead.x-at.x, e.ahead.z-at.z)<.3){
+      e.aheadAt = now+12; let n = 0;                            // cut across where the floor is open
+      for (const k of [3, 7]) if (k<e.steps.length && paths.straight(at, e.steps[k])) n = k;
+      e.ahead = e.steps[n]; e.steps.splice(0, n);
+    }
+    const x = e.ahead.x-at.x, z = e.ahead.z-at.z, d = Math.hypot(x,z)||1;
+    return {x:x/d, z:z/d};
+  }
+  function step(core){
+    if (!waves) waves = new S.Waves({players:field.players});
+    const o = waves.step(core.tick, living());
+    if (o.clear) core.waveCleared();
+    if (o.enter!==undefined) bringIn(core, o.enter);
+    for (const e of enemies) if (!e.dead) think(e, core);
+  }
+  function chooseShooters(list){
+    const to = e => { const p = localMP.targetForEnemy(e) || player.pos; return Math.hypot(e.obj.position.x-p.x, e.obj.position.z-p.z); };
+    list.sort((a,b) => to(a)-to(b)).slice(0, rules().shooters).forEach(e => { e.mayFire = true; });
+  }
+  const cm = v => Math.round(v*100)/100 || 0;
+  function shot(e, end){ fire.push({by:e.idx, tick:localMP.tick(), x:cm(end.x), y:cm(end.y), z:cm(end.z)}); if (fire.length>CFG.maxShots) fire.shift(); }
+  function state(core){
+    fire = fire.filter(f => core.tick-f.tick<=CFG.shotTicks);
+    return {...(waves || new S.Waves()).state(living()), guns:enemies.map(e => e.gun||0), fire:[...fire]};
+  }
+  /** This player has taken over from a host who left. */
+  function adopt(s, core){
+    for (const e of enemies) if (!e.dead){ const {x,y,z} = e.obj.position; enter(e, {x, y, z, yaw:e.obj.rotation.y, hp:e.hp, gun:e.gun}); }
+      else e.diedAt = core.tick;
+    waves = new S.Waves({players:field.players}); waves.restore(s.survival, living(), core.tick); fire = [];
+  }
+
+  /* ---- on a joining player's screen ---- */
+  const muzzle = new THREE.Vector3(), dir = new THREE.Vector3();
+  function drawShot(f){
+    const e = enemies[f.by]; if (e.dead) return;
+    e.p.gunMuzzle.getWorldPosition(muzzle); const end = new THREE.Vector3(f.x,f.y,f.z), far = dir.copy(end).sub(muzzle).length();
+    dir.divideScalar(far||1); enemyMuzzleFlash(muzzle, dir); e.p.soldier?.fire();
+    SFX.gunshot(GUNS[e.gun].sound, muzzle); spawnTracer(muzzle, end, TEAM.enemy.tracer, 1.25); bulletsPast(muzzle, [end]);
+    shootRay.set(muzzle, dir); shootRay.far = far+.5; const h = shootRay.intersectObjects(worldSolid, false)[0];
+    if (h){ _hitN.set(0,1,0); if (h.face) _hitN.copy(h.face.normal).transformDirection(h.object.matrixWorld); fxImpactWall(h.point, _hitN, h.point.distanceTo(camera.position), h.object); }
+  }
+  /** The newest snapshot, before the soldiers' health is read from it. moved(i): that one is somewhere else now. */
+  function follow(s, me, moved){
+    const {guns, fire} = s.survival;
+    s.ai.forEach((a, i) => { const e = enemies[i]; if (e && e.dead && !a.dead){ enter(e, {...a, gun:guns[i]}); moved(i); } });
+    for (const f of fire) if (f.tick>(drawn[f.by]??-1)){ drawn[f.by] = f.tick; drawShot(f); }
+    const p = s.players[me], left = p.hp+p.armor;
+    if (was && was.life===p.lifeId && left<was.left-.5){
+      const by = fire.filter(f => Math.hypot(f.x-p.x, f.z-p.z)<1.2).at(-1);
+      G.dmgFlash = Math.min(.72, G.dmgFlash+clamp((was.left-left)/30,.22,.55)); SFX.damageTaken();
+      if (by) damageIndicator(enemies[by.by].obj.position);
+    }
+    was = {life:p.lifeId, left};
+  }
+
+  /* ---- on everyone's screen ---- */
+  let told = {wave:0, next:0};
+  function frame(){
+    if (!localMP?.survival || !G.started || G.over) return;
+    const s = localMP.survivalState(); if (!s) return;
+    const fighting = s.wave>0 && !s.next;
+    if (fighting && told.wave!==s.wave){ killMessage('WAVE '+s.wave, s.wave===1 ? 'STAY ALIVE' : s.left+' SOLDIERS', false, 'gunMsg'); SFX.radio(); }
+    else if (s.next && !told.next && told.wave===s.wave && s.wave>0){ killMessage('WAVE '+s.wave+' BEATEN', 'TAKE GUNS AND AMMO FROM THE BODIES', false, 'gunMsg'); SFX.radio(); }
+    told = {wave:fighting||s.next ? s.wave : 0, next:s.next};
+    set('objective', (fighting ? `WAVE ${s.wave} · ${s.left} LEFT` : `WAVE ${s.wave+1} IS COMING`)+(best ? ` · BEST ${best.wave}` : ''));
+  }
+  const resting = () => { const s = localMP.survivalState(); return !!s && (!!s.next || !s.wave); };
+  /** Until the next wave, or how long this has lasted. */
+  const clock = () => resting() ? Math.ceil(Math.max(0, (localMP.survivalState().next||0)-localMP.tick())/60) : G.elapsed;
+  /** What the end screen says. Also keeps the best wave. */
+  function result(){
+    const wave = localMP.survivalState()?.wave || 0, before = S.readBest(localStorage, mapId, players());
+    const record = S.saveBest(localStorage, mapId, players(), {wave, kills:G.kills});
+    return {record, title:wave ? 'WAVE '+wave : 'NO WAVE REACHED',
+      tag:'SURVIVAL REPORT // '+(record ? before ? 'NEW BEST, WAS WAVE '+before.wave : 'FIRST RESULT' : before ? 'BEST IS WAVE '+before.wave : 'ENDED EARLY')};
+  }
+  function reset(){ waves = null; routedAt = -1; fire = []; drawn = {}; was = null; told = {wave:0, next:0}; shown.objective = null; if (localMP?.survival) best = S.readBest(localStorage, mapId, players()); }
+  const goal = count => { const b = S.readBest(localStorage, mapId, count); return 'HOLD OUT AS LONG AS YOU CAN — '+(b ? 'YOUR BEST IS WAVE '+b.wave : 'NO BEST WAVE YET'); };
+  return {get on(){ return !!localMP?.survival; }, wait, enter, dress, fell, host, step, way, chooseShooters, shot, state, adopt, follow, frame, resting, clock, result, reset, goal,
+    error:e => S.styleOf(e.gun).error*rules().error, pace:() => rules().speed, damage:(e, dist) => S.hitDamage(e.gun, dist, waveNow(), players())};
+})();
+
+/* =========================================================================
    19. GAME FLOW
    ========================================================================= */
 function resetWorldState(){
@@ -9507,7 +9687,7 @@ function resetWorldState(){
   _sweepAt=0; _noiseCd=0;
   UI.killCount.textContent='0';
   updateVitalsUI(); updateAmmoUI();
-  items.reset();
+  items.reset(); survival.reset();
   if(localMP) localMP.reset();
 }
 /* Choosing guns: one of each kind, kept for next time. Not in gun game. */
@@ -9767,17 +9947,18 @@ function endGame(win){
      or they float over the debrief */
   for (const e of enemies) e.tag.sprite.visible = false;
   const es = UI.endScreen;
+  const result = survival.on && survival.result(); if (result) win = result.record;
   const draw = !!localMP?.isDraw(), gg = !!localMP?.gunGame, group = localMP?.group;
   if (group) showStandings(localMP.standings());
   if (gg){ const s = localMP.scores(); gunGame.update(s.us, s.them); gunGame.report(); }
   es.classList.remove('hide','win','lose','draw');
   es.classList.add(draw?'draw':win?'win':'lose');
-  $('endTitle').textContent = localMP?.mode==='pvp' ? (draw?'DRAW':gg||group?(win?'VICTORY':'DEFEAT'):win?'DUEL WON':'DUEL ENDED') :
+  $('endTitle').textContent = result ? result.title : localMP?.mode==='pvp' ? (draw?'DRAW':gg||group?(win?'VICTORY':'DEFEAT'):win?'DUEL WON':'DUEL ENDED') :
     (win ? 'SECTOR CLEARED' : (localMP?.matchReason?.()==='squad-eliminated'?'SQUAD ELIMINATED':
       player.dead?'KILLED IN ACTION':'MISSION FAILED'));
-  $('endTag').textContent = gg?'GUN GAME REPORT':group?(group==='teams'?'2V2 REPORT':'FREE-FOR-ALL REPORT'):localMP?.mode==='pvp'?(localMP.solo?'PRACTICE REPORT':'DUEL REPORT // LOCAL TEST'):
+  $('endTag').textContent = result?result.tag:gg?'GUN GAME REPORT':group?(group==='teams'?'2V2 REPORT':'FREE-FOR-ALL REPORT'):localMP?.mode==='pvp'?(localMP.solo?'PRACTICE REPORT':'DUEL REPORT // LOCAL TEST'):
     (win ? 'MISSION REPORT // SUCCESS' : 'MISSION REPORT // FAILURE');
-  $('sKills').innerHTML = (localMP?.mode==='pvp'?localMP.scores().us:G.kills) + `<span>/${localMP?.winKills||10}</span>`;
+  $('sKills').innerHTML = (localMP?.mode==='pvp'?localMP.scores().us:G.kills) + (result ? '' : `<span>/${localMP?.winKills||10}</span>`);
   // With three or four the table has the scores, so this is only your own.
   if (group) $('sKills').textContent = localMP.standings().find(p=>p.name==='YOU').kills;
   $('sHeads').textContent = G.headshots;
@@ -9809,11 +9990,14 @@ const localMP = (() => {
     console.error('[Ironhold] Missing duo/shot modules or BroadcastChannel');return null;
   }
   let isHost=role==='host',isClient=!isHost; // with three or four players this can change during a match
-  const mode=solo||q.get('mode')==='pvp'?'pvp':'coop';
-  const rules=mode==='pvp'&&q.get('rules')==='gungame'?'gungame':'duel',gunGameOn=rules==='gungame';
+  /* Survival is co-op with rules of its own, for one to four: see SURVIVAL above. */
+  const survivalOn=q.get('rules')==='survival';
+  const mode=!survivalOn&&(solo||q.get('mode')==='pvp')?'pvp':'coop';
+  const rules=survivalOn?'survival':mode==='pvp'&&q.get('rules')==='gungame'?'gungame':'duel',gunGameOn=rules==='gungame';
   const room=(q.get('room')||'ironhold-demo').replace(/[^A-Za-z0-9_-]/g,'').slice(0,32)||'ironhold-demo';
   const openChannel=(moving=false)=>{
     const bot={room,mode,skill,world:mapCollision,body,weapons:GUNS.map(w=>w.base)};
+    if(solo&&survivalOn)return {postMessage(){},nudge(){},close(){}}; // nobody to talk to
     if(solo&&!many)return window.IronholdBot.connect(bot);
     const net=solo?null:openNetwork(moving);
     return isHost&&(bots.length||standIns)?window.IronholdBot.fill(net,{...bot,ids:bots}):net;
@@ -9835,16 +10019,16 @@ const localMP = (() => {
   /* Who is playing. With two, p1 is the host. With three or four, the best connected
      of them is, and `order` is who takes over from whom. With three or four there are two teams, or everyone
      is an enemy. Two players are always p1 and p2, on opposite sides in a duel. */
-  const count=mode==='pvp'&&/^[34]$/.test(q.get('players'))?+q.get('players'):2,many=count>2;
+  const count=survivalOn?solo?1:/^[234]$/.test(q.get('players'))?+q.get('players'):2:mode==='pvp'&&/^[34]$/.test(q.get('players'))?+q.get('players'):2,many=count>(survivalOn?1:2);
   const ids=['p1','p2','p3','p4'].slice(0,count),me=many&&ids.includes(q.get('you'))?q.get('you'):isHost?'p1':'p2';
   /* Places nobody took, played by programs on the host's PC. Always the last ones, and
      everyone else when playing alone. Only people connect to each other, or can host. */
   const bots=many?ids.filter(id=>id!=='p1'&&id!==me&&(solo||(q.get('bots')||'').includes(id.slice(1)))):[],people=ids.filter(id=>!bots.includes(id));
   // Whether a bot takes the place of someone who leaves, until they come back.
-  const standIns=many&&people.length>1&&!!q.get('bot');
+  const standIns=many&&!survivalOn&&people.length>1&&!!q.get('bot');
   const order=(q.get('order')||'').split(','),turns=many&&order.length===people.length&&people.every(id=>order.includes(id))?order:people;
   let hostId=isHost?me:many?turns[0]:'p1',council=null; // council: see host-handover.js
-  const teams=many&&/^[01]+$/.test(q.get('teams')||'')&&q.get('teams').length===count&&new Set(q.get('teams')).size===2?
+  const teams=many&&!survivalOn&&/^[01]+$/.test(q.get('teams')||'')&&q.get('teams').length===count&&new Set(q.get('teams')).size===2?
     Object.fromEntries(ids.map((id,i)=>[id,+q.get('teams')[i]])):null;
   const isFriend=id=>mode==='coop'||id===me||!!teams&&teams[id]===teams[me];
   let kept=[];                             // whose place a bot is keeping
@@ -9870,7 +10054,7 @@ const localMP = (() => {
   let drawTaken=false;                     // a gun was just taken, and comes up into view
   /** After a match, the guns are the chosen ones again. */
   function returnGuns(){if(borrowed){borrowed=false;const n=savedPick();chooseGuns(n);}}
-  const ruleSet=coreAPI.RULES[rules],winKills=mode==='pvp'?ruleSet.winKills*(teams?Math.ceil(count/2):1):10;
+  const ruleSet=coreAPI.RULES[rules],winKills=survivalOn?0:mode==='pvp'?ruleSet.winKills*(teams?Math.ceil(count/2):1):10;
   /** Seconds played, from the ticks left on the clock. */
   const elapsedWith=(ticksLeft,overtime)=>(ruleSet.matchTicks+(overtime?ruleSet.overtimeTicks:0)-ticksLeft)/60;
   let channel=inWorker?null:openChannel();
@@ -10071,6 +10255,7 @@ const localMP = (() => {
       connected,hadSnapshot:!!snap,snapshotAgeMs:snap?now-snap.arrival:0});
     if(link.waiting)Object.assign(ns,{code:'disconnected',title:many?'CONNECTION LOST':'CONNECTION LOST — MATCH PAUSED',
       detail:many?`Reconnecting, or moving to a new host. ${Math.ceil(link.leftMs/1000)}s left.`:`Reconnecting to the other player. ${Math.ceil(link.leftMs/1000)}s left.`});
+    else if(survivalOn&&ns.code==='eliminated')Object.assign(ns,{title:'YOU ARE DOWN',detail:'You come back when this wave is beaten, if someone is still standing.'});
     // The host took this player off the field after losing contact.
     else if(isClient&&missing(snap).includes(me)&&state==='playing')Object.assign(ns,{code:'disconnected',title:'CONNECTION LOST',detail:'You are off the field. Rejoining the match…'});
     const ui=document.getElementById('mpLife');
@@ -10197,7 +10382,9 @@ const localMP = (() => {
       others.forEach(o=>{o.timeline.clear();o.incoming.queue=[];});aiTimelines.forEach(t=>t.clear());status.style.display='none';
     }else if(change==='lost'){
       if(isHost)showStatus('PEER DISCONNECTED');
-      else{connected=false;clientMatchReady=false;showStatus('HOST TIMEOUT');}
+      else{connected=false;clientMatchReady=false;showStatus('HOST TIMEOUT');
+        // With two there is nobody to take over from the host, but how far you got still counts.
+        if(survivalOn&&count===2)hostFinished(false);}
     }
   }
   const outbox=new window.IronholdRepeat.Outbox();
@@ -10262,6 +10449,7 @@ const localMP = (() => {
   /* Co-op enemies still live in the page: they are drawn models with hitboxes. */
   const enemyHooks=mode==='coop'?{
     stepWorld(){
+      if(survivalOn)survival.step(match.core);
       // AI timing belongs to the same host fixed tick as player physics and hits.
       // The variable-rate render loop only animates/presents multiplayer AI.
       updateCombatDirector();
@@ -10273,18 +10461,18 @@ const localMP = (() => {
         eye:{x:e.obj.position.x,y:e.obj.position.y+1.62,z:e.obj.position.z},
         hitboxes:e.dead?[]:e.p.hitboxes.map(m=>box(m,m.userData.part))};
     }),
-    hitActor(id,pellet,aim){
+    hitActor(id,pellet,aim,by){
       const e=enemies.find(e=>e.idx===Number(id.slice(3)));
       if(!e||e.dead)return false;
       damageEnemy(e,pellet.damage,pellet.part==='head',new THREE.Vector3(aim.x,aim.y,aim.z),
-        new THREE.Vector3(pellet.end.x,pellet.end.y,pellet.end.z));
+        new THREE.Vector3(pellet.end.x,pellet.end.y,pellet.end.z),by);
       return {killed:e.dead};
     },
     blast:items.hurtSquad,
     world:core=>({kills:G.kills,
       ai:enemies.map(e=>({x:e.obj.position.x,y:e.obj.position.y,z:e.obj.position.z,
         yaw:e.obj.rotation.y,hp:e.hp,dead:e.dead})),
-      over:core.state==='finished'||G.over,win:G.kills>=10})
+      over:core.state==='finished'||G.over,win:!survivalOn&&G.kills>=10,...(survivalOn?{survival:survival.state(core)}:{})})
   }:{};
   /** Mark a hit once: when this page sees it land, or else when the host says so. */
   function markHit(part,seq){
@@ -10313,8 +10501,9 @@ const localMP = (() => {
     match=new window.IronholdHostMatch.HostMatch({mode,rules,ids,bots,standIn:standIns?(id,yes)=>channel.standIn(id,yes):null,host:me,teams,env:{...motorEnv,...duel},weapons:GUNS.map(w=>w.base),send,
       worldRayDistance:mapCollision.worldRayDistance,surfaceAt:mapCollision.surfaceAt,hooks:{...enemyHooks,hit:hostHit,hurt,news,shot:s=>other(s.by||'p2').incoming.add([s]),
         ticked(core){items.push(core.tick,match.items.list());noteAway(core.ids.filter(id=>core.away.has(id)),[...match.stood]);for(const o of others)o.showAvatar(isAway(o.id)?null:{...core.players[o.id],pose:stability.poseOf(core.players[o.id],core.tick)});localView.tick(core.players[me]);showHost(core.players[me]);},
-        finished:core=>hostFinished(mode==='coop'?G.kills>=10:core.leaders().includes(me))}});
+        finished:core=>hostFinished(mode==='coop'?!survivalOn&&G.kills>=10:core.leaders().includes(me))}});
     hostCore=match.core;link=match.link;
+    if(survivalOn)survival.host({world:mapCollision,body,players:count});
   }
   /* ---- the match in a background worker ---- */
   function startWorkerHost(moving=false){
@@ -10471,6 +10660,7 @@ const localMP = (() => {
       syncLocal(p);updateVitalsUI();updateAmmoUI();}
     G.time=s.remainingTicks/60;G.elapsed=elapsedWith(s.remainingTicks,s.overtime);G.kills=s.kills;
     UI.killCount.textContent=String(G.kills);
+    if(survivalOn&&s.survival)survival.follow(s,me,i=>aiTimelines[i]?.clear());
     if(mode==='coop')s.ai.forEach((state,i)=>{const e=enemies[i];if(!e||!state)return;
       // Death takes effect immediately. Position/orientation are visual-only and
       // interpolated at render time, never applied to hit authority.
@@ -10574,14 +10764,14 @@ const localMP = (() => {
     forgetPackets();dropChannel();council=null;
     hostCore=buildCore();if(live)hostCore.restore(snap);
     taken=live?{snapshot:snap,was,shotSeq:fireSeq}:null;
-    inWorker=q.get('worker')!=='0'&&typeof Worker!=='undefined';
+    inWorker=mode==='pvp'&&q.get('worker')!=='0'&&typeof Worker!=='undefined';
     if(inWorker){
       startWorkerHost(true);
       if(live)link={waiting:true,leftMs:1000};
       if(G.started&&!G.over)workerLink.post('reset',{matchId,matchRevision,resume:taken});
     }else{
       attachChannel(openChannel(true));startPageHost();prediction=null;council=newCouncil();for(const id of people)match.heard(id,performance.now());
-      if(G.started&&!G.over){match.reset({matchId,matchRevision,resume:taken});hostCore=match.core;}
+      if(G.started&&!G.over){match.reset({matchId,matchRevision,resume:taken});hostCore=match.core;if(survivalOn&&live)survival.adopt(snap,hostCore);}
       taken=null;
     }
     if(localReady&&!live&&!G.over){const {guns,kit,gear,skins}=myGuns();if(inWorker)workerLink.post('ready',{guns,kit,gear,skins});else match.setReady(guns,kit,gear,skins);}
@@ -10595,7 +10785,7 @@ const localMP = (() => {
   }
   /** This player was hosting, lost contact, and is back to find that the others went on. */
   function stopHosting(change){
-    if(G.started)snap={...hostCore,mode,remainingTicks:hostCore.matchTicks,away:[...hostCore.away||[]],standIns:hostCore.standIns||[...match.stood],arrival:performance.now()};
+    if(G.started)snap={...hostCore,mode,...(survivalOn?{survival:survival.state(hostCore)}:{}),remainingTicks:hostCore.matchTicks,away:[...hostCore.away||[]],standIns:hostCore.standIns||[...match.stood],arrival:performance.now()};
     workerLink?.stop();workerLink=null;inWorker=false;match=null;hostCore=null;taken=null;
     if(channel)dropChannel();
     role='client';isHost=false;isClient=true;hostId=change.follow;
@@ -10684,9 +10874,9 @@ const localMP = (() => {
     }
   }
   if(solo){
-    lobby.classList.add('solo');lobby.querySelector('strong').textContent=(many?teams?'2V2':'FREE-FOR-ALL':'1V1')+' PRACTICE';
-    if(!many)document.querySelector('.slug.br').textContent='1V1 AGAINST A BOT · 03:00 ON THE CLOCK';
-    if(!many)document.querySelector('#startScreen .hint').textContent='FIRST TO 10 KILLS WINS';
+    lobby.classList.add('solo');lobby.querySelector('strong').textContent=survivalOn?'SURVIVAL':(many?teams?'2V2':'FREE-FOR-ALL':'1V1')+' PRACTICE';
+    if(!many&&!survivalOn)document.querySelector('.slug.br').textContent='1V1 AGAINST A BOT · 03:00 ON THE CLOCK';
+    if(!many&&!survivalOn)document.querySelector('#startScreen .hint').textContent='FIRST TO 10 KILLS WINS';
     if(!many)$('duel').querySelector('.them:last-child').textContent='BOT';
   }
   function requestReload(){reloadRequest=true;reloadPressCounter++;}
@@ -10733,6 +10923,7 @@ const localMP = (() => {
       }};
   }
   function targetForEnemy(e){
+    if(survivalOn){const p=isHost&&e.foe!==me&&hostCore.players[e.foe];return p&&p.alive?p:null;}
     if(!isHost||mode!=='coop'||!hostCore.players.p2.alive)return null;
     const p=hostCore.players.p2;if(!hostCore.players.p1.alive)return p;
     return Math.hypot(e.obj.position.x-p.x,e.obj.position.z-p.z)<
@@ -10760,12 +10951,18 @@ const localMP = (() => {
     document.querySelector('#startScreen .hint').textContent=`FIRST ${teams?'TEAM ':''}TO ${winKills} KILLS WINS`;
     lobby.lastElementChild.textContent='Everyone must ready up to start the countdown.';
   }
+  if(survivalOn){
+    if(many)lobby.querySelector('strong').textContent='SURVIVAL';
+    document.querySelector('.slug.br').textContent='SURVIVAL · '+(count>1?count+' PLAYERS':'ALONE');
+    document.querySelector('#startScreen .hint').textContent=survival.goal(count);
+  }
   if(gunGameOn)document.querySelector('#startScreen .hint').textContent='TWO KILLS WITH EACH GUN — FIRST TO FINISH THE LADDER WINS';
-  return {get role(){return role;},get hostId(){return hostId;},mode,solo,gunGame:gunGameOn,winKills,scores,isDraw,group:many?(teams?'teams':'ffa'):null,standings,get isHost(){return isHost;},get isClient(){return isClient;},others,laserUsers,step,reset,showLobby,requestReload,requestThrow,requestTake,returnGuns,drops:()=>(isHost?hostCore:snap)?.drops||[],myState:()=>(prediction||hostCore)?.players[me],onClientFired:fire,
+  return {get role(){return role;},get hostId(){return hostId;},mode,solo,gunGame:gunGameOn,winKills,scores,isDraw,group:many?(survivalOn?'survival':teams?'teams':'ffa'):null,standings,get isHost(){return isHost;},get isClient(){return isClient;},others,laserUsers,step,reset,showLobby,requestReload,requestThrow,requestTake,returnGuns,drops:()=>(isHost?hostCore:snap)?.drops||[],myState:()=>(prediction||hostCore)?.players[me],onClientFired:fire,
     onLocalFired:fire,markHit,shown:()=>shown,requestJump,targetForEnemy,presentation,recordFrame:ms=>frameMs.add(ms),recordScript:ms=>scriptMs.add(ms),
     isPlaying,viewPos:()=>localView.sample(fixedClock.alpha),
-    remoteState:()=>(isHost?hostCore:snap)?.players[others[0].id],
-    damageRemoteFromAI:dmg=>isHost?hostCore.damage('p2',dmg,'ai'):false,
+    remoteState:()=>(isHost?hostCore:snap)?.players[others[0]?.id],nameOf,me,core:()=>hostCore,
+    survival:survivalOn,count,survivalState:()=>isHost?survival.state(hostCore):snap?.survival,tick:()=>(isHost?hostCore:snap)?.tick||0,
+    damageRemoteFromAI:(dmg,e)=>isHost?hostCore.damage(survivalOn?e.foe:'p2',dmg,'ai'):false,
     damageHostFromAI:dmg=>isHost?hostCore.damage(me,dmg,'ai'):false,
     broadcastEnd:win=>{if(match)match.end(win);}, // a worker has already told the other player
     timeoutWin:()=>{const {us,them}=scores();return isHost&&us>them;},
@@ -11264,7 +11461,7 @@ function frame(now){
   skyUniforms.uTime.value = now*0.001;
   updateSunShafts();
   if (!localMP && G.running && !G.over) items.stepMission(dt);
-  items.frame(dt, now); ground.frame(dt);
+  items.frame(dt, now); ground.frame(dt); survival.frame();
   if (!G.paused || localMP) updateSoldiers(dt);
   updateEnemyTags();
   updateViewmodel(dt, mdx, mdy);
@@ -11281,9 +11478,9 @@ function frame(now){
   if (hudAccum > 0.1){
     hudAccum = 0;
     if (G.running){
-      const t = Math.max(0,G.time);
+      const t = survival.on ? survival.clock() : Math.max(0,G.time);
       UI.timer.textContent = Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
-      UI.timer.classList.toggle('warn', t<30);
+      UI.timer.classList.toggle('warn', survival.on ? survival.resting() : t<30);
     }
   }
   mapAccum += dt;
