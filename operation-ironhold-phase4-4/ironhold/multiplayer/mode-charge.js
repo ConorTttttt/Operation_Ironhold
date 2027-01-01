@@ -4,7 +4,7 @@
  *
  * play: r, the round; atk, the attacking team; sites, [x, z] of A and B; ph, 'fight', 'set' once it
  * is planted, or 'rest'; bomb, [x, y, z]; on, the site it was planted at; do, [player, ticks so far]
- * while someone plants or makes it safe; won, rounds for each team; last, [team, how] of the last
+ * while someone plants or makes it safe; out, who has died this round; won, rounds for each team; last, [team, how] of the last
  * round; aim, the site the attacking bots go for.
  */
 (function(root,factory){
@@ -14,28 +14,34 @@
   'use strict';
   const RADIUS=3,PLANT=180,DEFUSE=300,FIGHT=6000,FUSE=2100,REST=300,REACH=1.8,BLAST=7,NAMES=['A','B'];
   const site=(s,i)=>({x:s.sites[i][0],y:0,z:s.sites[i][1]}),bomb=s=>({x:s.bomb[0],y:s.bomb[1],z:s.bomb[2]});
-  const alive=(core,team)=>core.ids.filter(id=>core.teams[id]===team&&core.players[id].alive);
-  /** Two sites well apart, and a start for the attackers far from both. The same for everyone in a room. */
+  const standing=(core,team)=>core.ids.filter(id=>core.teams[id]===team&&!core.play.out.includes(id));
+  /** Two sites well apart, and a start for the attackers far from both, on foot. */
   function layout(core){
-    const zones=core.zones||[],starts=core.spawnPoints||zones;let best=null,most=-Infinity;
+    const zones=core.zones||[],places=core.spawnPoints||zones;let best=null,most=-Infinity;
     for(let i=0;i<zones.length;i++)for(let j=i+1;j<zones.length;j++){
-      const a=zones[i],b=zones[j],apart=Modes.flat(a,b);
-      for(const from of starts){
-        const score=Math.min(Modes.flat(from,a),Modes.flat(from,b),34)-Math.abs(Modes.flat(from,a)-Modes.flat(from,b))*.5+Math.min(apart,22);
+      const a=zones[i],b=zones[j],apart=Modes.walk(a,b);
+      for(const from of places){
+        const p=Modes.walk(a,from),q=Modes.walk(b,from),score=Math.min(p,q,42)-Math.abs(p-q)-Math.abs(apart-32);
         if(score>most){most=score;best=[a,b];}
       }
     }
     return best||[{x:-8,z:0},{x:8,z:0}];
   }
-  /** Where each side starts a round: the attackers far away, the others between the sites. */
+  /** Where each side starts a round: the attackers far away, the others near both sites. */
   function starts(core,team){
     const s=core.play,all=core.spawnPoints;if(!all)return null;
-    const a=site(s,0),b=site(s,1),far=[...all].sort((p,q)=>Math.min(Modes.flat(q,a),Modes.flat(q,b))-Math.min(Modes.flat(p,a),Modes.flat(p,b)))[0];
-    const attack=Modes.nearest(all,far,3);
-    return team===s.atk?attack:all.filter(p=>!attack.includes(p)).sort((p,q)=>Math.max(Modes.flat(p,a),Modes.flat(p,b))-Math.max(Modes.flat(q,a),Modes.flat(q,b))).slice(0,3);
+    // A new host has only where the sites are, so their zones are looked up again.
+    const [a,b]=[0,1].map(i=>(core.zones||[]).find(z=>z.x===s.sites[i][0]&&z.z===s.sites[i][1])||site(s,i));
+    const from=p=>{const x=Modes.walk(a,p),y=Modes.walk(b,p);return Math.min(x,y,42)-Math.abs(x-y);};
+    // Side by side, and not one of them behind a wall with twice as far to go.
+    const first=[...all].sort((p,q)=>from(q)-from(p))[0],off=p=>Modes.flat(p,first)+Math.abs(from(p)-from(first));
+    const attack=[...all].sort((p,q)=>off(p)-off(q)).slice(0,2);
+    if(team===s.atk)return attack;
+    const reach=p=>Math.max(Modes.walk(a,p),Modes.walk(b,p));
+    return all.filter(p=>!attack.includes(p)).sort((p,q)=>reach(p)-reach(q)).slice(0,3);
   }
   function round(core){
-    const s=core.play;s.r++;s.ph='fight';s.aim=core.random()<.5?0:1;s.atk=(s.r-1)%2;delete s.bomb;delete s.on;delete s.do;
+    const s=core.play;s.r++;s.ph='fight';s.aim=core.random()<.5?0:1;s.atk=(s.r-1)%2;s.out=[];delete s.bomb;delete s.on;delete s.do;
     core.matchTicks=FIGHT;core.drops=[];
     for(const id of core.ids)core.players[id].alive=false; // so that nobody's old place counts as taken
     for(const id of core.ids)if(!core.away.has(id))core.respawn(id);
@@ -43,6 +49,9 @@
   function end(core,team,how){const s=core.play;s.won[team]++;s.last=[team,how];s.ph='rest';delete s.do;core.matchTicks=REST;}
   return {
     begin(core){Object.assign(core.play,{r:0,won:[0,0],sites:layout(core).map(z=>[z.x,z.z])});round(core);},
+    killed:(core,id)=>{core.play.out.push(id);},
+    /** Losing contact isn't dying: whoever is back, or the bot in their place, still has their life. */
+    away:(core,id,gone)=>{if(!gone&&!core.play.out.includes(id))core.respawn(id);},
     places:(core,id)=>starts(core,core.teams[id]),
     /** Nobody is hurt once the round is decided. */
     harm:(core,id,damage)=>core.play.ph==='rest'?0:damage,
@@ -63,8 +72,8 @@
         }
         if(!fight&&s.do[1]>=DEFUSE){end(core,1-s.atk,'safe');return;}
       }
-      if(!alive(core,1-s.atk).length)end(core,s.atk,'down');
-      else if(fight&&!alive(core,s.atk).length)end(core,1-s.atk,'down');
+      if(!standing(core,1-s.atk).length)end(core,s.atk,'down');
+      else if(fight&&!standing(core,s.atk).length)end(core,1-s.atk,'down');
     },
     timeUp(core){
       const s=core.play;

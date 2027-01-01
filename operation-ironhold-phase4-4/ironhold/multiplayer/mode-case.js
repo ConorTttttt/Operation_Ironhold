@@ -1,5 +1,5 @@
 /* Steal the case. One briefcase starts in the middle, and a team scores by carrying it home.
- * Whoever has it can only use their pistol, and drops it where they die.
+ * Whoever has it is slower, can only use their pistol, and drops it where they die.
  *
  * play: mid, [x, z] where it starts; base, [x, z] of each team's base; at, [x, y, z] where it is
  * lying, or missing while someone has it; who, the player carrying it; lie, the tick it goes back to
@@ -11,16 +11,19 @@
   if(node)module.exports=logic;else Modes.define('case',logic);
 })(typeof globalThis!=='undefined'?globalThis:this,function(Modes){
   'use strict';
-  const RADIUS=3,REACH=1.5,PISTOL=2,LIE=1200,BACK=240,SEEN=180;
+  const LIMIT=Modes.get('case').play.limit,RADIUS=3,REACH=1.5,PISTOL=2,PACE=.8,LIE=1200,BACK=240,SEEN=180;
   const spot=([x,z])=>({x,y:0,z}),point=([x,y,z])=>({x,y,z});
-  /** Bases far from each other and about as far from the middle. */
+  /** A middle and two bases as far from it as each other, on foot. Which base is whose is a toss-up. */
   function layout(core){
-    const zones=core.zones||[],mid=zones[0]||{x:0,z:0},rest=zones.slice(1);let best=null,most=-Infinity;
-    for(let i=0;i<rest.length;i++)for(let j=i+1;j<rest.length;j++){
-      const a=rest[i],b=rest[j],score=Modes.flat(a,b)-1.5*Math.abs(Modes.flat(a,mid)-Modes.flat(b,mid));
-      if(score>most){most=score;best=[a,b];}
+    const zones=core.zones||[];let best=null,most=-Infinity;
+    for(const mid of zones)for(let i=0;i<zones.length;i++)for(let j=i+1;j<zones.length;j++){
+      const a=zones[i],b=zones[j];if(a===mid||b===mid)continue;
+      const p=Modes.walk(mid,a),q=Modes.walk(mid,b),score=Math.min(p,q,38)-3*Math.abs(p-q)+Math.min(Modes.walk(a,b),60)*.4-Modes.flat(mid,zones[0])*.7;
+      if(score>most){most=score;best={mid,base:[a,b]};}
     }
-    return {mid,base:best||[{x:0,z:-20},{x:0,z:20}]};
+    best||={mid:{x:0,z:0},base:[{x:0,z:-20},{x:0,z:20}]};
+    if(core.random()<.5)best.base.reverse();
+    return best;
   }
   const seat=s=>{s.at=[s.mid[0],0,s.mid[1]];s.lie=0;};
   /** It falls where its carrier was. */
@@ -34,7 +37,12 @@
       const {mid,base}=layout(core);Object.assign(core.play,{mid:[mid.x,mid.z],base:base.map(b=>[b.x,b.z]),won:[0,0]});seat(core.play);
       for(const id of core.ids)if(!core.away.has(id))core.respawn(id);
     },
-    places(core,id){const s=core.play;return core.spawnPoints&&Modes.nearest(core.spawnPoints,spot(s.base[core.teams[id]]),4);},
+    /** Around their own base, but not where the case is just around the corner. */
+    places(core,id){
+      const s=core.play,zone=q=>(core.zones||[]).find(z=>z.x===q[0]&&z.z===q[1])||spot(q),base=zone(s.base[core.teams[id]]),mid=zone(s.mid);
+      const far=Modes.walk(mid,base)*.7,ok=core.spawnPoints?.filter(p=>Modes.walk(mid,p)>=far);
+      return ok?.sort((p,q)=>Modes.walk(base,p)-Modes.walk(base,q)).slice(0,3);
+    },
     killed:(core,id)=>drop(core,id),
     away:(core,id,gone)=>{if(gone)drop(core,id);},
     step(core){
@@ -50,7 +58,7 @@
       let best=null,least=REACH; // the nearest to it gets it
       for(const id of core.ids){const p=core.players[id],d=Modes.flat(p,point(s.at));if(p.alive&&!p.throwAt&&Math.abs(p.y-s.at[1])<1.2&&d<least){least=d;best=id;}}
       if(!best)return;
-      const p=core.players[best];core.endProtection(best);core.setTraits(best,{only:PISTOL});
+      const p=core.players[best];core.endProtection(best);core.setTraits(best,{only:PISTOL,pace:PACE});
       s.who=best;s.took=core.tick;s.seen=[p.x,p.y,p.z].map(Modes.cm);delete s.at;s.lie=0;
     },
     points:(s,id,{teams})=>s.won?s.won[teams[id]]:0,
@@ -72,8 +80,8 @@
     },
     news(was,now,{mine,me,teams,name}){
       if(!was)return [{text:'GET THE CASE',detail:'AND CARRY IT TO YOUR BASE'}];
-      if(now.won[mine]>was.won[mine])return [{text:'YOUR TEAM BROUGHT IT HOME',detail:`${now.won[mine]} OF 3`,sound:'round'}];
-      if(now.won[1-mine]>was.won[1-mine])return [{text:'THE ENEMY BROUGHT IT HOME',detail:`${now.won[1-mine]} OF 3`,bad:true,sound:'round'}];
+      if(now.won[mine]>was.won[mine])return [{text:'YOUR TEAM BROUGHT IT HOME',detail:`${now.won[mine]} OF ${LIMIT}`,sound:'round'}];
+      if(now.won[1-mine]>was.won[1-mine])return [{text:'THE ENEMY BROUGHT IT HOME',detail:`${now.won[1-mine]} OF ${LIMIT}`,bad:true,sound:'round'}];
       if(now.who&&now.who!==was.who)return [now.who===me?{text:'YOU HAVE THE CASE',detail:'PISTOL ONLY — TAKE IT HOME'}:teams[now.who]===mine?{text:name(now.who)+' HAS THE CASE'}:{text:'THE ENEMY HAS THE CASE',bad:true}];
       if(was.who&&!now.who&&!now.back)return [{text:'THE CASE WAS DROPPED'}];
       return [];

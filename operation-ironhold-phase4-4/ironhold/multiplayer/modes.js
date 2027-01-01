@@ -38,8 +38,8 @@
       note:'One team plants a bomb at A or B, the other stops them. One life each round, and the teams swap. First to 4 rounds.',
       play:play({limit:4,matchTicks:6000,respawnTicks:0,goal:'FIRST TO 4 ROUNDS',hint:'ONE LIFE EACH ROUND — FIRST TEAM TO WIN 4 ROUNDS'})},
     {id:'case',name:'Steal the case',group:'Team against team',sides:'teams',rules:'case',least:4,
-      note:'Carry the briefcase back to your base. Whoever has it can only use a pistol. First team to bring it home 3 times.',
-      play:play({limit:3,matchTicks:28800,overtimeTicks:3600,goal:'FIRST TO 3',hint:'BRING THE CASE TO YOUR BASE — FIRST TEAM TO 3 WINS'})},
+      note:'Carry the briefcase back to your base. Whoever has it is slower and can only use a pistol. First team to bring it home 5 times.',
+      play:play({limit:5,matchTicks:28800,overtimeTicks:3600,goal:'FIRST TO 5',hint:'BRING THE CASE TO YOUR BASE — FIRST TEAM TO 5 WINS'})},
     {id:'ffa',name:'Free-for-all',group:'Everyone for themselves',sides:'ffa',rules:'duel',least:3,note:'First to 10 kills.'},
     {id:'hunted',name:'Hunted',group:'Everyone for themselves',sides:'ffa',rules:'hunted',least:3,hidden:true,note:'',play:play({})},
     {id:'coop',name:'Co-op',group:'Together against the computer',sides:'pair',rules:'duel',least:2,bots:false,note:'Two of you against 10 soldiers.'},
@@ -77,8 +77,10 @@
   /** Is this player in the circle? Upstairs of it doesn't count. */
   const inside=(p,at,r)=>Math.hypot(p.x-at.x,p.z-at.z)<=r&&Math.abs(p.y-(at.y||0))<1.6;
   const flat=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+  /** How far it is to walk from one of core.zones to a place. */
+  const walk=(zone,p)=>{const d=zone.to?.(p);return Number.isFinite(d)?d:flat(zone,p);};
   /** The n places closest to one. */
   const nearest=(list,at,n)=>[...list].sort((a,b)=>flat(a,at)-flat(b,at)).slice(0,n);
   const cm=v=>Math.round(v*100)/100||0;
-  return Object.freeze({inside,flat,nearest,cm,LIST,RULE_NAMES,get:id=>has(id)?BY_ID[id]:null,has,withRules,define,logic,points});
+  return Object.freeze({inside,flat,walk,nearest,cm,LIST,RULE_NAMES,get:id=>has(id)?BY_ID[id]:null,has,withRules,define,logic,points});
 });

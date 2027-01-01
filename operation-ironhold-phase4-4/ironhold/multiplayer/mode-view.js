@@ -70,9 +70,9 @@
 
     /* ---- on the screen ---- */
     function drawMarks(h,where,eye){
-      const w=innerWidth,tall=innerHeight,used=new Set(),side=44,below=Math.max(70,tall*.1),above=Math.max(96,tall*.14);
+      const w=innerWidth,tall=innerHeight,used=new Set(),side=44,below=Math.max(70,tall*.1),above=Math.max(140,tall*.18);
       for(const m of h?.marks||[]){
-        const p=m.player?where(m.player):m;if(!p)continue;
+        const p=m.player?where(m.player):m;if(!p||Math.hypot(p.x-eye.x,p.z-eye.z)<3.2)continue; // standing in it
         used.add(m.key);let el=marks.get(m.key);
         if(!el){el=document.createElement('div');el.className='modeMark';el.append(document.createElement('i'),document.createElement('small'));layer.appendChild(el);marks.set(m.key,el);}
         at.set(p.x,p.y+(m.up||0),p.z).applyMatrix4(camera.matrixWorldInverse);
@@ -95,16 +95,18 @@
       if(b){text(barText,b.text);fill.style.transform=`scaleX(${Math.min(1,b.k)})`;}else if(h?.use)text(barText,key?`HOLD ${key} TO ${h.use}`:`NO KEY SET TO ${h.use}`);
     }
     return {
-      /** view: what the mode's hud() is given; where(id): where a player is drawn; eye: the camera's place. */
-      frame(view,where,eye,t){
+      /** view: what the mode's hud() is given; t: seconds. */
+      frame(view,t){
         if(!view?.play){this.clear();return;}
         if(now!==view.play){
           now=view.play;const copy=JSON.parse(JSON.stringify(now));
           if(view.state==='playing')for(const n of logic.news?.(before,copy,view)||[])say(n);
           if(view.state==='playing')before=copy;
         }
-        shown=logic.hud?.(now,view)||{};draw(shown,t);drawMarks(shown,where,eye);drawText(shown);
+        shown=logic.hud?.(now,view)||{};draw(shown,t);drawText(shown);
       },
+      /** After the camera has moved, or the markers trail behind it. where(id): where a player is drawn; eye: the camera's place. */
+      marks(where,eye){drawMarks(shown,where,eye);},
       /** What the mode last asked to show. */
       get shown(){return shown;},
       clear(){before=now=shown=null;draw(null,0);drawMarks(null);drawText(null);}
