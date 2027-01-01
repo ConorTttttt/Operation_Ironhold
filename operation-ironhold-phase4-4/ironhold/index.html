@@ -274,7 +274,7 @@
     padding:clamp(14px,3.5vh,40px) clamp(28px,7vw,110px);
     background:
       linear-gradient(180deg,rgba(3,5,7,.78) 0%,rgba(3,5,7,0) 26%,rgba(3,5,7,0) 82%,rgba(3,5,7,.55) 100%),
-      linear-gradient(95deg,rgba(4,6,9,.94) 0%,rgba(4,6,9,.86) 30%,rgba(4,6,9,.48) 56%,rgba(4,6,9,.16) 80%,rgba(4,6,9,.28) 100%);
+      linear-gradient(95deg,rgba(4,6,9,.9) 0%,rgba(4,6,9,.78) 30%,rgba(4,6,9,.3) 52%,rgba(4,6,9,0) 72%);
   }
   #startScreen .col{display:flex;flex-direction:column;align-items:flex-start;
     width:min(600px,62vw);max-height:100%;position:relative;z-index:1;}
@@ -398,20 +398,20 @@
   /* fixed key column so every label starts on the same x */
   .keys{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(3px,.9vh,7px) 30px;width:100%;}
   .key{display:grid;grid-template-columns:96px 1fr;align-items:center;gap:11px;
-    font-size:10.5px;letter-spacing:.14em;color:rgba(223,230,236,.58);}
+    font-size:10.5px;letter-spacing:.14em;color:rgba(223,230,236,.82);}
   .key kbd{font-family:inherit;font-size:9.5px;font-weight:700;letter-spacing:.06em;padding:4px 0;text-align:center;
     background:rgba(223,230,236,.06);border:1px solid rgba(223,230,236,.18);border-bottom-width:2px;color:#e8eef3;
     overflow-wrap:anywhere;}
-  .cta{margin-top:clamp(14px,3.4vh,34px);font-size:14px;letter-spacing:.42em;font-weight:700;color:#fff;
-    padding:clamp(10px,1.5vh,15px) 40px;border:1px solid rgba(255,179,64,.5);background:rgba(255,179,64,.08);
-    animation:pulse 2.1s ease-in-out infinite;}
-  @keyframes pulse{0%,100%{box-shadow:0 0 0 rgba(255,179,64,0);background:rgba(255,179,64,.06)}
-                   50%{box-shadow:0 0 34px rgba(255,179,64,.22);background:rgba(255,179,64,.14)}}
-  .hint{margin-top:clamp(7px,1.5vh,15px);font-size:10px;letter-spacing:.2em;color:rgba(223,230,236,.34);}
+  .cta{margin-top:clamp(10px,2vh,20px);font-size:17px;letter-spacing:.2em;font-weight:800;color:#14171a;
+    padding:clamp(11px,1.7vh,16px) 44px;background:#ffb340;animation:pulse 2.1s ease-in-out infinite;}
+  @keyframes pulse{50%{box-shadow:0 0 34px rgba(255,179,64,.45);}}
+  .hint{font-size:13px;letter-spacing:.1em;font-weight:600;color:#e3e9ed;}
+  #startScreen .keys{margin-top:clamp(12px,2.8vh,28px);}
   /* corner slugs sell the frame as a screen rather than a web page */
-  .slug{position:absolute;font-size:9px;letter-spacing:.28em;color:rgba(223,230,236,.26);z-index:1;}
-  .slug.tl{top:26px;left:30px;} .slug.tr{top:26px;right:30px;text-align:right;}
-  .slug.br{bottom:24px;right:30px;text-align:right;}
+  .slug{position:absolute;font-size:9px;letter-spacing:.28em;color:rgba(223,230,236,.6);z-index:1;}
+  .slug.tr{top:26px;right:30px;text-align:right;}
+  /* what is being played, over the name of the map */
+  #startScreen .slug.br{position:static;font-size:13px;letter-spacing:.24em;color:var(--amber);}
   .slug b{color:rgba(255,179,64,.6);font-weight:700;}
 
   #endScreen .title{font-size:clamp(34px,6vw,68px);}
@@ -606,13 +606,13 @@
 </div>
 
 <div class="screen" id="startScreen">
-  <div class="slug tl">IRONHOLD // <span data-map-word="sector">SECTOR 7</span></div>
   <div class="slug tr"><span data-map-word="place">CONTAINER YARD 04</span><br>GRID 118-042</div>
-  <div class="slug br">10 HOSTILES · 03:00 ON THE CLOCK</div>
   <div class="col">
-    <div class="eyebrow">CLASSIFIED // TASK FORCE IRONHOLD</div>
-    <div class="title"><span data-map-word="title">WAREHOUSE<br>DISTRICT</span><small><span data-map-word="sector">SECTOR 7</span> — HOSTILE</small></div>
+    <div class="eyebrow slug br">10 HOSTILES · 03:00 ON THE CLOCK</div>
+    <div class="title"><span data-map-word="title">CONTAINER<br>YARD</span><small><span data-map-word="sector">SECTOR 7</span> — HOSTILE</small></div>
     <div class="rule"></div>
+    <div class="hint">ELIMINATE ALL 10 HOSTILES BEFORE THE CLOCK RUNS OUT</div>
+    <div class="cta" tabindex="-1">PRESS TO START</div>
     <div class="keys">
       <div class="key"><kbd data-key-name="move">W A S D</kbd> <span>MOVE</span></div>
       <div class="key"><kbd data-key-name="look">MOUSE</kbd> <span>LOOK</span></div>
@@ -629,8 +629,6 @@
       <div class="key"><kbd data-key-name="pickup">E</kbd> <span>TAKE A DROPPED GUN</span></div>
       <div class="key"><kbd data-key-name="pause">ESC</kbd> <span>PAUSE</span></div>
     </div>
-    <div class="cta" tabindex="-1">PRESS TO START</div>
-    <div class="hint">ELIMINATE ALL 10 HOSTILES BEFORE THE CLOCK RUNS OUT</div>
     <div class="visual-panel set-panel gfx-panel" data-visual-panel>
       <div class="visual-heading">GRAPHICS <span data-graphics-current>MEDIUM</span></div>
       <div class="visual-buttons" role="group" aria-label="Graphics quality">
@@ -703,7 +701,7 @@
 <div class="screen hide" id="endScreen">
   <div class="eyebrow" id="endTag">MISSION REPORT</div>
   <div class="title" id="endTitle">MISSION FAILED</div>
-  <div id="endSub" data-map-word="end">SECTOR 7 — WAREHOUSE DISTRICT</div>
+  <div id="endSub" data-map-word="end">SECTOR 7 — CONTAINER YARD</div>
   <div class="rule"></div>
   <div id="stats">
     <div class="stat"><div class="v" id="sKills">0<span>/10</span></div><div class="k">ELIMINATIONS</div></div>

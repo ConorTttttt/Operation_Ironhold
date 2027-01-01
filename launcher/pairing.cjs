@@ -7,7 +7,8 @@
 const crypto=require('node:crypto'),net=require('node:net'),fs=require('node:fs'),path=require('node:path');
 const {rank}=require('./quality.cjs');
 // The game is beside this folder in the app, and further away in the repository.
-const Modes=require(['../game','../operation-ironhold-phase4-4/ironhold'].map(d=>path.join(__dirname,d,'multiplayer/modes.js')).find(f=>fs.existsSync(f)));
+const shared=f=>require(['../game','../operation-ironhold-phase4-4/ironhold'].map(d=>path.join(__dirname,d,'multiplayer',f)).find(f=>fs.existsSync(f)));
+const Modes=shared('modes.js'),Maps=shared('maps.js');
 const PORT=47445,MAX_LINE=4096,MAX_WRONG=10,VERSION='ironhold-pair-v1';
 const ALPHABET='0123456789ABCDEFGHJKMNPQRSTVWXYZ'; // no I, L, O or U
 const HEX64=/^[0-9a-f]{64}$/,SAFE=/^[A-Za-z0-9_-]{1,32}$/;
@@ -115,7 +116,7 @@ const goodResults=r=>!!r&&typeof r==='object'&&!Array.isArray(r)&&Object.keys(r)
  *  `start()` closes the lobby and returns {players, bots, skill, teams, order,
  *  links:[{id, role, mine, peer, session}]}, or null if someone is still missing. */
 function hostLobby({secret,build,room,expires,game,mine,bots:skill=null,probe=null,results=()=>({}),changed=()=>{},port=PORT,bind='0.0.0.0'}){
-  const playing=lobbyMode(game);if(playing.bots===false)skill=null;
+  const playing=lobbyMode(game),map=Maps.mapOf(room);if(playing.bots===false)skill=null;
   let members=[],partner=null,over=false;
   const idOf=m=>'p'+(members.indexOf(m)+2);
   const people=()=>['p1',...members.map(idOf)],botIds=()=>skill?mine.map((_,i)=>'p'+(i+2)).slice(members.length):[];
@@ -128,7 +129,7 @@ function hostLobby({secret,build,room,expires,game,mine,bots:skill=null,probe=nu
   // Who to measure. Everyone knows the host's address already, from the code.
   const peers=()=>[{key:mine[0].endpointId,ip:null,port:probe},...members.map(m=>({key:m.peer.endpointId,ip:m.peer.ip,port:m.probe}))].filter(p=>p.port);
   const set=()=>members.length+1>=least()&&members.every(m=>m.places);
-  const view=()=>({game,order:ranked().order,measured:!!ranked().average,set:set(),peers:peers(),most:mine.length+1,least:least(),players:people(),bots:botIds(),skill,teams:teams()});
+  const view=()=>({game,map,order:ranked().order,measured:!!ranked().average,set:set(),peers:peers(),most:mine.length+1,least:least(),players:people(),bots:botIds(),skill,teams:teams()});
   const update=()=>{for(const m of members)m.say({lobby:{...view(),you:idOf(m)}});changed({...view(),ips:members.map(m=>m.peer.ip)});};
   const pair=hostPairing({secret,build,port,bind,admit(s,peer,sign){
     if(over||members.length>=mine.length||members.some(m=>m.peer.endpointId===peer.endpointId)){s.end(JSON.stringify({error:'full'})+'\n');return;}

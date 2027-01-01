@@ -10,16 +10,21 @@
   if(typeof window!=='undefined')window.IronholdMaps=api;
 })(typeof globalThis!=='undefined'?globalThis:this,function(){
   'use strict';
+  /* about and views are for the start page: a sentence, and what each of its pictures shows. The pictures are
+   *   assets/maps/pictures/<id>-1.jpg and so on, with -plan.jpg from above; tools/map-pictures.cjs takes them. */
   /* light: bounced light worked out beforehand (tools/art/light), and the grid it was made for:
    *   from and step in metres, cells across x, y and z, ground in dots. always: on every graphics
    *   level, for a map that would be wrong without it; otherwise only on High and Ultra.
    *   top: the brightest value its file can hold; open: how bright open shade is there. */
   const LIST=Object.freeze([
     {id:'yard',name:'Container yard',note:'Outdoors, daylight',
+      about:'Open ground between rows of stacked containers, with a raised warehouse along one side.',views:['The yard','Between the containers','The warehouse'],
       light:{file:'yard.bin',from:[-33,0,-33],cells:[177,27,177],step:.375,ground:[792,792],top:1.6,open:.62}},
     {id:'depot',name:'Freight depot',note:'Indoors',
+      about:'One big building: tall racks, a sorting hall with an upper floor, a cold store and the loading docks.',views:['Sorting hall','Loading docks','Cold store'],
       light:{file:'depot.bin',from:[-24,0,-30],cells:[161,24,201],step:.3,ground:[576,720],top:1.6,open:.62,always:true,floor:.42}},
     {id:'night',name:'Railhead',note:'Freight station at night',
+      about:'Goods wagons on the tracks, platforms on both sides and a footbridge over the top.',views:['The tracks','Goods platform','Beside the wagons'],
       light:{file:'night.bin',always:true,from:[-33,0,-33],cells:[177,27,177],step:.375,ground:[792,792],top:3.2,open:.14,floor:.5,bounce:1.5,sky:[.100,.122,.168]}},
   ]);
   const has=id=>LIST.some(m=>m.id===id);
@@ -69,7 +74,7 @@
       [[8,-14],[2,-6],[10,2],[14,-10]]                          // roamer
     ],
     upper:[1,6],deck:4.42,
-    words:{sector:'SECTOR 7',place:'CONTAINER YARD 04',title:['WAREHOUSE','DISTRICT'],end:'SECTOR 7 — WAREHOUSE DISTRICT'},
+    words:{sector:'SECTOR 7',place:'CONTAINER YARD 04',title:['CONTAINER','YARD'],end:'SECTOR 7 — CONTAINER YARD'},
     sound:{tail:1.6,wet:.6,wind:.055,hum:0},      // echo in seconds and how loud; wind; buzz of lamps
     /* (t, camera): where the camera is behind the main menu. null is the yard's slow circle. */
     menuCamera:null,
@@ -89,9 +94,10 @@
   /** Which map this page is on, from its address. */
   function mapId(search){
     const q=new URLSearchParams(search),shared=['host','client'].includes(q.get('localmp'));
-    const id=shared?(q.get('room')||'').split('-')[0]:q.get('map');
-    return has(id)?id:'yard';
+    return shared?mapOf(q.get('room')):has(q.get('map'))?q.get('map'):'yard';
   }
+  /** The map of the match with this room name. */
+  function mapOf(room){const id=String(room||'').split('-')[0];return has(id)?id:'yard';}
   /** A room name that puts everyone in it on this map. */
   const roomFor=(id,name)=>has(id)&&id!=='yard'?`${id}-${name}`:name;
   /** A map with its settings filled in. */
@@ -99,5 +105,5 @@
     if(!defined[id])throw Error('this map\'s file was not loaded: '+id);
     return {...LIST.find(m=>m.id===id),...defined[id]};
   }
-  return Object.freeze({LIST,has,define,mapId,roomFor,get});
+  return Object.freeze({LIST,has,define,mapId,mapOf,roomFor,get});
 });
