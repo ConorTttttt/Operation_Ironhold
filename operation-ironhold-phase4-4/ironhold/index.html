@@ -136,6 +136,8 @@
   #hpFill{background:linear-gradient(180deg,#8ef29a,#39b556);}
   #hpFill.low{background:linear-gradient(180deg,#ff8d7a,#e0231a);}
   #apFill{background:linear-gradient(180deg,#8ecbff,#2f7fd4);}
+  #windFill{background:linear-gradient(180deg,#f2f5f7,#aeb9c2);transition:none!important;}
+  #windFill.out{background:linear-gradient(180deg,#ffc86b,#d9860f);}
   #vitals .row{display:flex;justify-content:space-between;align-items:flex-end;}
   #hpNum{font-size:30px;font-weight:700;line-height:.9;letter-spacing:-.01em;text-shadow:0 2px 6px #000;}
   #apNum{font-size:13px;font-weight:600;color:#9fc9f2;text-shadow:0 2px 6px #000;}
@@ -569,6 +571,8 @@
     <div class="bar"><span id="hpFill"></span></div>
     <div class="sub row"><span class="lbl">Armor</span><span id="apNum" class="mono">50</span></div>
     <div class="bar" style="height:8px"><span id="apFill"></span></div>
+    <div class="sub lbl" id="windText">Sprint</div>
+    <div class="bar" style="height:6px"><span id="windFill"></span></div>
   </div>
 
   <div id="slots">
@@ -1452,8 +1456,8 @@ function surfaceUnder(p){
   return surfaceOf(hit && hit.object);
 }
 
-/* Everyone else's boots. In multiplayer also this player's jumps and landings, which
-   the shared movement code decides without going through updatePlayer(). */
+/* Everyone else's boots, and this player's jumps and landings, which the shared
+   movement code decides without going through updatePlayer(). */
 const GAIT = { crouch:{vol:.35, reach:7}, walk:{vol:.85, reach:19}, run:{vol:1.15, reach:27} };
 const walkers = new Map();
 function hearFootfalls(dt){
@@ -1470,9 +1474,9 @@ function hearFootfalls(dt){
     else if (e.type==='jump') SFX.jumpSound(at, surface);
     else SFX.landSound(e.force, at, surface);
   };
+  if (!player.dead) hear('me', player.pos, player.onGround, true);
+  else walkers.delete('me');
   if (localMP){
-    if (!player.dead) hear('me', player.pos, player.onGround && player.mantleT<=0, true);
-    else walkers.delete('me');
     for (const o of localMP.others){
       if (o.avatar.visible){
         const p = o.avatar.position, g = groundAt(p.x, p.z, p.y+0.3);
@@ -3083,7 +3087,7 @@ if (YARD){
 
   /* west + north solid walls */
   box(0.6, 9.5, D+0.6, X0, 0, cz, MAT.wall, {map:'#3b4147'});
-  box(W+0.6, 9.5, 0.6, cx, 0, Z0, MAT.wall, {map:'#3b4147'});
+  box(W, 9.5, 0.6, cx+0.3, 0, Z0, MAT.wall, {map:'#3b4147'});      // starts at the west wall's face, so the corner isn't built twice
   /* partial south wall (leaves the ramp landing open) */
   box(6.2, 9.5, 0.6, X0+3.4, 0, Z1, MAT.wall, {map:'#3b4147'});
 
@@ -3105,15 +3109,10 @@ if (YARD){
   box(2.6, 0.95, 0.5, X1-2.2, DECK, Z0+3.0, MAT.rust);
   box(0.5, 0.95, 2.4, X1-4.6, DECK, Z0+7.4, MAT.rust);
 
-  /* upper walls + roof over half the deck */
-  box(0.6, 5.0, D+0.6, X0, DECK, cz, MAT.wall);
-  box(W+0.6, 5.0, 0.6, cx, DECK, Z0, MAT.wall);
+  /* Roof over half the deck. The walls above already reach up here: a second pair in the
+     same place flickers through the first wherever their bricks don't line up. */
   for (let z=Z0+2; z<=Z1-2; z+=4.2) box(0.5,3.4,0.5, X0+7.2, DECK, z, MAT.concrete);
   box(8.0, 0.4, D+0.4, X0+3.9, 7.82, cz, MAT.concrete, {collide:false, ground:true});
-
-  /* window slits punched in the upper west wall for silhouette interest */
-  for (let z=Z0+3; z<Z1-1; z+=4.0)
-    box(0.9, 1.5, 1.7, X0+0.35, 5.6, z, MAT.glassBroke, {collide:false, solid:false, cast:false});
 
   /* ---- access ramp: triangular prism rising toward -Z ---- */
   const rampLen=9.5, rampW=4.2;
@@ -3180,6 +3179,29 @@ if (YARD){
   const MTRIM = new THREE.MeshStandardMaterial({ color:sRGB(0x3a3f44), roughness:.70, metalness:.14 });
   const MVENT = new THREE.MeshStandardMaterial({ color:sRGB(0x8b8d8a), roughness:.58, metalness:.20 });
   for (const m of [MSHUT,MPIPE,MTRIM,MVENT]) m.name = 'metal';          // for impact sounds
+
+  /* Windows along the upper west wall, seen from the deck and from outside. The wall behind
+     them is whole, so the panes are solid: see-through ones only showed its bricks. It also
+     throws their shadow; casting their own let specks of sun through along the frames. */
+  {
+    const pane = new THREE.MeshStandardMaterial({ color:sRGB(0x66747b), roughness:.34, metalness:.10 });
+    pane.name = 'glass';
+    const panes = [], bars = [], y = 6.35, h = 1.5, w = 1.7;
+    const put = (list, dy, dz, sx, sy, sz, z) => { const g = B.clone(); g.applyMatrix4(T3(X0, y+dy, z+dz, sx, sy, sz)); list.push(g); };
+    for (let z=Z0+3; z<Z1-1; z+=4.0){
+      put(panes, 0, 0, .64, h, w, z);
+      for (const s of [-1,1]){
+        put(bars, s*h/2, 0, .72, .09, w+.09, z);                       // head and sill
+        put(bars, 0, s*w/2, .72, h-.09, .09, z);
+        put(bars, 0, s*w/6, .68, h-.09, .045, z);
+      }
+      put(bars, .12, 0, .67, .045, w-.09, z);
+    }
+    for (const [geos, mat] of [[panes, pane], [bars, MVENT]]){
+      const m = new THREE.Mesh(mergeGeoms(geos), mat);
+      m.receiveShadow = true; scene.add(m); worldSolid.push(m);
+    }
+  }
 
   /* roller shutter, north wall, facing the yard */
   {
@@ -4625,6 +4647,15 @@ function moveSlide(pos, dx, dz, radius, height){
     pos.x += dx; pos.z += dz;
     depenetrate(pos, radius, y0, y1);
     return;
+  }
+  /* Something is in the way: go round its corner or along its face. A hair of
+     clearance keeps rounding from reading as inside it on the next step. */
+  const x = pos.x, z = pos.z, to = {x:x+dx, z:z+dz};
+  if (!blocked(to.x, to.z, y0, y1, radius)){ pos.x = to.x; pos.z = to.z; return; }
+  depenetrate(to, radius+0.002, y0, y1);
+  const mx = to.x-x, mz = to.z-z;
+  if (mx*dx + mz*dz > 0 && Math.hypot(mx,mz) <= Math.hypot(dx,dz) + 0.003 && !blocked(to.x, to.z, y0, y1, radius)){
+    pos.x = to.x; pos.z = to.z; return;
   }
   if (dx !== 0 && !blocked(pos.x+dx, pos.z, y0, y1, radius)) pos.x += dx;
   if (dz !== 0 && !blocked(pos.x, pos.z+dz, y0, y1, radius)) pos.z += dz;
@@ -6663,7 +6694,7 @@ const player = {
   breath:0, breathHeld:false, breathLock:false, swayT:0,
   jumpsLeft:0, spaceEdge:false,
   gear:0, grenades:0, medkits:0,
-  mantleT:0, mantleDur:0, mantleFrom:new THREE.Vector3(), mantleTo:new THREE.Vector3(),
+  mantleT:0, mantleTilt:0, climbK:0, climbRise:0, fell:0, wind:1, winded:false,
   dead:false
 };
 const G = {
@@ -6686,7 +6717,7 @@ const UI = {
   timer:$('timer'), killCount:$('killCount'), lowhp:$('lowhp'), edgeGlow:$('edgeGlow'),
   minimap:$('minimap'), mctx:$('minimap').getContext('2d'),
   slots:[...document.querySelectorAll('.slot')],
-  cross:$('cross'), scope:$('scope'), retWrap:$('retWrap'), breathTag:$('breathTag'),
+  cross:$('cross'), scope:$('scope'), retWrap:$('retWrap'), breathTag:$('breathTag'), windFill:$('windFill'), windText:$('windText'),
   comms:$('comms'),
   _scopeK:-1, _breathTip:null,
   startScreen:$('startScreen'), endScreen:$('endScreen'), pause:$('pause'), boot:$('boot')
@@ -8655,50 +8686,36 @@ function updateEnemy(e, dt){
 /* =========================================================================
    17. PLAYER UPDATE
    ========================================================================= */
-const WALK_SPEED=4.9, SPRINT_SPEED=7.9, CROUCH_SPEED=2.35;
-const ACCEL=64, AIR_ACCEL=11, FRICTION=11.5, GRAVITY=-19.5, JUMP_V=6.95;
-const DOUBLE_JUMP_V=6.05;         // second hop, slightly weaker than the first
+const WALK_SPEED=4.9;             // the rest of how everyone moves is in multiplayer/duo-core.js
 const BREATH_TIME=3.0;            // seconds of steady hold per breath
-/* a ledge this far above the feet can still be pulled up onto */
-const MANTLE_RISE=1.95, MANTLE_MIN=0.45;
 let fovCur = BASE_FOV;
 loadSettings();                 // everything the settings change exists by now
 
-/**
- * Looks for a ledge in front of the player and returns the spot to end up on,
- * or null. Requires a flat-ish top with room to stand and nothing in the way.
- */
-const _mtA = new THREE.Vector3();
-function findMantle(){
-  const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
-  const feet = player.pos.y;
-  for (let i=0;i<3;i++){
-    const reach = 0.55 + i*0.25;
-    const px = player.pos.x + fx*reach, pz = player.pos.z + fz*reach;
-    const top = groundAt(px, pz, feet + MANTLE_RISE);
-    if (top === null) continue;
-    const rise = top - feet;
-    if (rise < MANTLE_MIN || rise > MANTLE_RISE) continue;
-    /* the landing needs standing room and a surface that doesn't just repeat
-       the wall we're hugging */
-    if (blocked(px, pz, top + 0.10, top + STAND_H - 0.06, P_RADIUS*0.92)) continue;
-    const ahead = groundAt(px + fx*0.35, pz + fz*0.35, top + 0.35);
-    if (ahead === null || ahead < top - 0.45) continue;
-    return _mtA.set(px + fx*0.28, top + 0.02, pz + fz*0.28);
+/* The mission has no match to move this player, so it runs the same movement here, in the
+   same 60 steps a second: jumps reach as high and feel the same at any frame rate. */
+const soloMove = (() => {
+  const Duo = window.IronholdDuo, clock = new Duo.FixedClock({rate:60, maxSteps:5}), view = new window.IronholdStability.LocalView();
+  const env = window.IronholdMapCollision.motorEnv({blocked, moveSlide, groundAt, ceilingAt}, {radius:P_RADIUS, standHeight:STAND_H});
+  let p = Duo.createPlayer(0, 0);
+  function step(dt, input){
+    const {pos, vel} = player;
+    clock.advance(dt, () => {
+      Object.assign(p, {x:pos.x, y:pos.y, z:pos.z, vx:vel.x, vy:vel.y, vz:vel.z, pace:input.pace});
+      if (player.spaceEdge){ player.spaceEdge = false; p.prevJump = false; input.jump = !player.dead; }   // a tap between two steps still counts
+      Duo.movePlayer(p, input, env);
+      input.jump = !player.dead && held('jump');
+      pos.set(p.x, p.y, p.z); vel.set(p.vx, p.vy, p.vz); view.tick(p);
+    });
+    player.onGround = p.grounded; player.crouch = p.crouch; player.sprint = p.sprint; player.height = p.height;
+    player.jumpsLeft = p.jumpsLeft; noteBody(p);
   }
-  return null;
-}
-function startMantle(target){
-  player.mantleFrom.copy(player.pos);
-  player.mantleTo.copy(target);
-  const rise = Math.max(0.2, target.y - player.pos.y);
-  player.mantleDur = clamp(0.26 + rise*0.13, 0.28, 0.55);
-  player.mantleT = 1e-4;          // must be > 0: that's the "mantling" flag
-
-  player.vel.set(0,0,0);
-  player.onGround = false;
-  player.jumpsLeft = 0;
-  SFX.footstep(0.5);
+  return {step, viewPos:() => view.sample(clock.alpha), reset(){ p = Duo.createPlayer(0, 0); clock.accumulator = 0; view.clear(); }};
+})();
+/** What the view, the gun and the sprint bar show: how far into a climb, 0 to 1, and the breath left. */
+function noteBody(p){
+  player.mantleT = p.mantleT; player.climbK = p.mantleT ? clamp(p.mantleT/p.mantleDur, 0, 1) : 0;
+  player.climbRise = p.mantleT ? p.mantleTo.y-p.mantleFrom.y : 0;
+  player.wind = window.IronholdDuo.windLeft(p); player.winded = p.wind < 0;
 }
 
 function updatePlayer(dt){
@@ -8763,144 +8780,27 @@ function updatePlayer(dt){
   }
 
   if (!localMP) { // offline path; multiplayer uses shared fixed-tick motor
-  /* ---- stance ---- */
-  const wantCrouch = wantsCrouch();
-  const speedNow = Math.hypot(player.vel.x, player.vel.z);
-  const wantSprint = shiftDown && !wantCrouch && !player.ads &&
-                     push.forward>0 && player.reloadT<=0 && !items.healing();
-  if (!wantCrouch && player.crouch){
-    /* only stand if there's headroom */
-    const ceil = ceilingAt(player.pos.x, player.pos.z, player.pos.y+CROUCH_H);
-    if (ceil - player.pos.y > STAND_H+0.1) player.crouch=false;
-  } else player.crouch = wantCrouch;
-  player.sprint = wantSprint && !player.crouch;
-
-  player.height = damp(player.height, player.crouch?CROUCH_H:STAND_H, 13, dt);
-
-  /* ---- wish direction ---- */
-  const f = push.forward, s = push.strafe;
-  const sy = Math.sin(player.yaw), cy = Math.cos(player.yaw);
-  let wx = (-sy*f) + (cy*s);
-  let wz = (-cy*f) - (sy*s);
-  const wl = Math.hypot(wx,wz);
-  if (wl>0){ wx/=wl; wz/=wl; }
-
-  let maxSpeed = player.crouch?CROUCH_SPEED:(player.sprint?SPRINT_SPEED:WALK_SPEED);
-  if (player.reloadT>0) maxSpeed *= 0.86;
-  maxSpeed *= 1 - 0.40*Math.max(player.adsEase, items.healing()?1:0);
-
-  const accel = player.onGround?ACCEL:AIR_ACCEL;
-  if (wl>0){
-    player.vel.x += wx*accel*dt;
-    player.vel.z += wz*accel*dt;
+  soloMove.step(dt, {forward:push.forward, strafe:push.strafe, yaw:player.yaw, pitch:player.pitch,
+    sprint:shiftDown && !player.ads && player.reloadT<=0, crouch:!player.dead && wantsCrouch(), jump:!player.dead && held('jump'),
+    ads:player.ads, heal:items.healing(), pace:player.reloadT>0 ? 0.86 : 1});
   }
-  /* friction */
+  /* ---- breath left for sprinting ---- */
+  const wind = Math.round(player.wind*100)/100;
+  if (wind!==UI._wind || player.winded!==UI._winded){
+    UI._wind = wind; UI._winded = player.winded;
+    UI.windFill.style.transform = `scaleX(${wind})`; UI.windFill.classList.toggle('out', player.winded);
+    UI.windText.textContent = player.winded ? 'Out of breath' : 'Sprint';
+  }
+  /* ---- landing and climbing, as seen and felt ---- */
   if (player.onGround){
-    const sp = Math.hypot(player.vel.x, player.vel.z);
-    if (sp>0){
-      const drop = sp*FRICTION*dt*(wl>0?0.55:1.0);
-      const k = Math.max(0, sp-drop)/sp;
-      player.vel.x*=k; player.vel.z*=k;
-    }
-  }
-  /* clamp horizontal speed */
-  {
-    const sp = Math.hypot(player.vel.x, player.vel.z);
-    if (sp>maxSpeed){ const k=maxSpeed/sp; player.vel.x*=k; player.vel.z*=k; }
-  }
-
-  /* ---- jump / double jump / mantle ---- */
-  const spacePressed = player.spaceEdge && !player.dead; player.spaceEdge = false;
-  if (player.onGround) player.jumpsLeft = 1;               // the air hop
-  let jumpedNow = false;
-  if (held('jump') && player.onGround && !player.crouch && !player.dead){
-    player.vel.y = JUMP_V;
-    player.onGround = false;
-    player.jumpsLeft = 1;
-    jumpedNow = true;
-    SFX.jumpSound();
-  }
-  if (!jumpedNow && !player.onGround && player.mantleT<=0){
-    /* holding space into a ledge climbs it; a fresh tap does too, so the
-       double jump is only spent when there's nothing to grab */
-    if (held('jump') && player.vel.y < 2.6 && !player.dead){
-      const led = findMantle();
-      if (led) startMantle(led);
-    }
-    if (player.mantleT<=0 && spacePressed && player.jumpsLeft>0){
-      player.jumpsLeft--;
-      player.vel.y = DOUBLE_JUMP_V;
-      SFX.jumpSound();
-      player.shake = Math.min(1.2, player.shake + 0.10);
-    }
-  }
-  player.vel.y += GRAVITY*dt;
-  if (player.vel.y < -46) player.vel.y = -46;
-
-  if (player.mantleT > 0){
-    /* scripted pull-up: rise first, then slide forward over the lip, so it
-       reads as a climb instead of a diagonal float */
-    player.mantleT += dt;
-    const k  = clamp(player.mantleT/player.mantleDur, 0, 1);
-    const ku = easeOutCubic(clamp(k*1.42, 0, 1));
-    const kf = easeInOutCubic(clamp((k-0.30)/0.70, 0, 1));
-    player.pos.y = lerp(player.mantleFrom.y, player.mantleTo.y, ku);
-    player.pos.x = lerp(player.mantleFrom.x, player.mantleTo.x, kf);
-    player.pos.z = lerp(player.mantleFrom.z, player.mantleTo.z, kf);
-    player.vel.set(0,0,0);
-    player.mantleTilt = Math.sin(k*PI)*0.085;
-    if (k>=1){
-      player.mantleT = 0; player.mantleTilt = 0;
-      player.onGround = true; player.jumpsLeft = 1;
-      SFX.footstep(0.7, surfaceUnder(player.pos));
-    } else player.onGround = false;
-  } else {
-  /* ---- horizontal move + collide ---- */
-  moveSlide(player.pos, player.vel.x*dt, player.vel.z*dt, P_RADIUS, player.height);
-  player.pos.x = clamp(player.pos.x, -HALF+0.8, HALF-0.8);
-  player.pos.z = clamp(player.pos.z, -HALF+0.8, HALF-0.8);
-
-  /* ---- vertical ---- */
-  const prevVy = player.vel.y, prevY = player.pos.y;
-  player.pos.y += player.vel.y*dt;
-  if (player.vel.y > 0){
-    const ceil = ceilingAt(player.pos.x, player.pos.z, player.pos.y+player.height);
-    if (player.pos.y + player.height > ceil){
-      player.pos.y = ceil - player.height - 0.01;
-      player.vel.y = 0;
-    }
-  }
-  /* step allowance only applies while grounded, so jumps aren't cancelled */
-  const step = (player.onGround && player.vel.y<=0) ? 0.62 : 0.0;
-  const probeTop = Math.max(prevY, player.pos.y) + step;
-  const gy = groundAt(player.pos.x, player.pos.z, probeTop);
-  const floorY = gy===null ? 0 : gy;
-  if (player.pos.y <= floorY + 0.02){
-    if (!player.onGround && prevVy < -3){
-      const f2 = clamp(-prevVy/16, 0, 1);
+    if (player.fell < -3){
+      const f2 = clamp(-player.fell/16, 0, 1);
       player.landShake = f2*0.9;
       player.shake = Math.min(1.5, player.shake + f2*0.55);
-      SFX.landSound(f2, undefined, surfaceUnder(player.pos));
     }
-    player.pos.y = floorY;
-    player.vel.y = 0;
-    player.onGround = true;
-  } else {
-    player.onGround = false;
-  }
-  }
-
-  /* Standing still inside geometry is the one state moveSlide can't fix, since
-     it only runs while you're moving: a mantle that lands you on a lip, or the
-     ground snap dropping you into a stack, would leave you free to walk out
-     through the far wall. Eject the moment it happens. */
-  {
-    const y0 = player.pos.y+0.30, y1 = player.pos.y+player.height-0.05;
-    if (blocked(player.pos.x, player.pos.z, y0, y1, P_RADIUS))
-      depenetrate(player.pos, P_RADIUS, y0, y1);
-  }
-
-  }
+    player.fell = 0;
+  } else player.fell = player.mantleT>0 ? 0 : Math.min(player.fell, player.vel.y);
+  player.mantleTilt = damp(player.mantleTilt, Math.sin(player.climbK*PI)*0.085*Math.min(1, player.climbRise), 22, dt);
   /* ---- head bob + footsteps ---- */
   const hSpeed = Math.hypot(player.vel.x, player.vel.z);
   const moving = hSpeed>0.6 && player.onGround;
@@ -8934,8 +8834,8 @@ function updatePlayer(dt){
   /* ADS pins the camera down: bob, lean and shake all shrink toward zero */
   const steady = 1 - 0.82*player.adsEase;
 
-  /* multiplayer moves in fixed 60 Hz ticks; draw between them */
-  const viewPos = (localMP && localMP.viewPos()) || player.pos;
+  /* movement runs in fixed 60 Hz steps; draw between them */
+  const viewPos = (localMP || soloMove).viewPos() || player.pos;
   camera.position.set(
     viewPos.x + (bobX*0.4 + sX)*steady,
     viewPos.y + player.eye + (bobY + sY)*steady - player.landShake*0.16,
@@ -9054,6 +8954,9 @@ function weighGun(dt, vm, reload){
     else { const hard = clamp(-g.fell/9, 0, 1.5); g.vy -= hard*1.15; g.vrx -= hard*1.5; g.vrz += hard*.7; }
     g.ground = player.onGround;
   }
+  const climbing = player.mantleT > 0;
+  if (climbing && !g.climbing){ g.vy -= .55; g.vrx -= .7; }
+  g.climbing = climbing; if (climbing) g.fell = 0;
   if (!player.onGround) g.fell = Math.min(g.fell, y);
   g.float = damp(g.float, player.onGround ? 0 : clamp(y*.010, -.09, .09), 13, dt);
   if (reload >= 0 && vm.knocks) for (const [t, hard] of vm.knocks) if (vm.reloaded < t && reload >= t){
@@ -9869,7 +9772,8 @@ function resetWorldState(){
   player.shake=0; player.landShake=0; player.crouch=false; player.height=STAND_H; player.eye=STAND_H;
   player.ads=false; player.adsK=0; player.adsEase=0; player.swayAmp=1;
   player.breath=0; player.breathHeld=false; player.breathLock=false;
-  player.mantleT=0; player.mantleTilt=0; player.jumpsLeft=1; player.spaceEdge=false;
+  player.mantleT=0; player.mantleTilt=0; player.climbK=0; player.fell=0; player.wind=1; player.winded=false; player.jumpsLeft=1; player.spaceEdge=false; player.onGround=true;
+  soloMove.reset();
   sensScale=1; fovCur=BASE_FOV; vmRoot.visible=true;
   vmCamera.position.z=0; vmCamera.fov=VM_FOV; vmCamera.updateProjectionMatrix();
   UI._scopeK=-1; UI.scope.style.opacity=0; compMat.uniforms.scope.value=0; UI.cross.classList.remove('hidden');
@@ -10671,7 +10575,7 @@ const localMP = (() => {
     if(!p)return;
     player.pos.set(p.x,p.y,p.z);player.vel.set(p.vx,p.vy,p.vz);
     player.onGround=p.grounded;player.crouch=p.crouch;player.sprint=p.sprint;
-    player.height=p.height;player.jumpsLeft=p.jumpsLeft;
+    player.height=p.height;player.jumpsLeft=p.jumpsLeft;noteBody(p);
     player.most=p.most;player.hp=p.hp;player.armor=p.armor;player.dead=!p.alive;
     player.gear=p.gear;player.grenades=p.grenades;player.medkits=p.medkits;
     // Mouse angles are local, with the authoritative yaw/pitch capped in the motor.
@@ -11412,7 +11316,6 @@ function keepStillShadows(still){
 {
   scene.updateMatrixWorld(true);
   const casters = new Map(), solids = new Map(), standIns = new Map(), standInCaster = {};
-  let walls = null;
   const put = (map, key, o) => { if (!map.has(key)) map.set(key, []); map.get(key).push(o); };
   const shown = o => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
   scene.traverse(o => {
@@ -11449,14 +11352,13 @@ function keepStillShadows(still){
     }
     const caster = castOnly(mergeGeoms(geos), list[0].material);
     if (standIns.has(key)) standInCaster[key] = caster;
-    if (key==='walls') walls = caster;
+    /* or a thin line of sun gets in along the foot of shaded walls (see MAT.container.shadowSide) */
+    if (key==='walls') caster.material.shadowSide = THREE.FrontSide;
   }
   fitShadowMap(still);
   const redrawStillShadows = keepStillShadows(still);
   IronholdLight.attach(scene, on => {
     contactShadows.baked(on, IronholdLight.still);
-    /* those footprints hid a thin line of sun along the foot of shaded walls (see MAT.container.shadowSide) */
-    if (walls) walls.material.shadowSide = on ? THREE.FrontSide : null;
     IronholdMirror.use(on, vmScene);
     redrawStillShadows();
   });

@@ -503,7 +503,7 @@ function build(kit){
      ========================================================================= */
   {
     const X0=-27.2, X1=-18, Z0=-18, Z1=6, T=.36, H=5.2, top=P+H, cx=(X0+X1)/2, cz=(Z0+Z1)/2;
-    bit(X1-X0,P-.03,Z1-Z0, cx,0,cz, M.tar); bit(X1-X0-.1,.03,Z1-Z0-.1, cx,P-.03,cz, M.sleeper, 0,0,0, false);
+    bit(X1-X0,P-.03,Z1-Z0, cx,0,cz, M.tar); bit(X1-X0-T,.03,Z1-Z0-T, cx,P-.03,cz, M.sleeper, 0,0,0, false);
     hull(X1-X0,P,Z1-Z0, cx,0,cz, M.wood); plan(X0,Z0,X1,Z1,RAISED);
     /* a wall with doorways and windows cut out. along: 'x' or 'z'. holes: [from, to, bottom, top] */
     const cut = (along, at, a, b, holes, mat=M.brick, y0=P, y1=top, t=T) => {
@@ -512,7 +512,7 @@ function build(kit){
     };
     const win = (along, at, f, e, lo, hi, light) => {                     // bars and glass; nobody gets through
       const m=(f+e)/2, l=e-f; const b=(w,h,d,u,y,mat)=> along==='z' ? bit(d,h,w, at,y,u, mat) : bit(w,h,d, u,y,at, mat);
-      b(l,.10,.46,m,lo-.06,MAT.concrete); b(l+.2,.2,.42,m,hi,MAT.concrete);
+      b(l,.10,.46,m,lo-.06,MAT.concrete); b(l+.2,.21,.42,m,hi-.01,MAT.concrete);
       for (let i=0;i<=3;i++) b(.05,hi-lo,.06,f+l*i/3,lo,M.cream); for (const h of [lo,(lo+hi)/2,hi-.05]) b(l,.05,.06,m,h,M.cream);
       look(new THREE.PlaneGeometry(l,hi-lo), light||M.glass, along==='z'?at:m,(lo+hi)/2,along==='z'?m:at, 0,along==='z'?PI/2:0,0, false);
       along==='z' ? addCollider(at,lo,m,.1,hi-lo,l) : addCollider(m,lo,at,l,hi-lo,.1);
@@ -525,9 +525,9 @@ function build(kit){
     /* plinth below the floor, and a concrete band */
     for (const x of [X0,X1]) bit(T,P,Z1-Z0+T, x,0,cz, M.brick); for (const z of [Z0,Z1]) bit(X1-X0,P,T, cx,0,z, M.brick);
     for (const x of [X0,X1]) bit(T+.1,.22,Z1-Z0+.5, x,top-.5,cz, MAT.concrete); for (const z of [Z0,Z1]) bit(X1-X0,.22,T+.1, cx,top-.5,z, MAT.concrete);
-    /* doorways: concrete heads, sliding doors pushed back */
-    for (const z of [-13.8,-1.9]){ bit(T+.12,.3,3.5, X1,P+3.2,z, MAT.concrete); bit(.10,3.1,2.9, X1+.30,P+.05,z-3.15, M.green); bit(.07,.10,6.6, X1+.32,P+3.2,z-1.6, M.iron); hull(.12,3.1,2.9, X1+.30,P+.05,z-3.15, M.green, {ground:false}); }
-    bit(2.7,.28,T+.12, -22.7,P+2.9,Z1, MAT.concrete); bit(T+.12,.26,2.1, X0,P+2.5,-6.2, MAT.concrete);
+    /* doorways: concrete heads, 1 cm below the brick so the two don't flicker; sliding doors pushed back */
+    for (const z of [-13.8,-1.9]){ bit(T+.12,.31,3.5, X1,P+3.19,z, MAT.concrete); bit(.10,3.1,2.9, X1+.30,P+.05,z-3.15, M.green); bit(.07,.10,6.6, X1+.32,P+3.2,z-1.6, M.iron); hull(.12,3.1,2.9, X1+.30,P+.05,z-3.15, M.green, {ground:false}); }
+    bit(2.7,.29,T+.12, -22.7,P+2.89,Z1, MAT.concrete); bit(T+.12,.27,2.1, X0,P+2.49,-6.2, MAT.concrete);
     /* inside: a wall across with a wide gap, racks, sacks, a weighbridge desk */
     cut('x', -7.6, X0+T/2,X1-T/2, [[-25.4,-20.4,P,P+3.4]], M.brick, P, top, .24);
     const rack = (x,z,l) => { for (const k of [-l/2,0,l/2]) for (const s of [-.45,.45]) bit(.07,2.5,.07, x+s,P,z+k, M.iron); for (const y of [.35,1.2,2.05]){ bit(1,.05,l, x,P+y,z, M.wood); for (let i=0;i<l/.75;i++) if (dice()<.8) bit(rand(.4,.8),rand(.25,.55),rand(.35,.6), x,P+y+.05,z-l/2+.4+i*.75, [M.cream,M.wood,M.rust,M.green][dice()*4|0], 0,rand(-.1,.1),0); } hull(1.05,2.55,l, x,P,z, M.wood, {map:CARS}); };
