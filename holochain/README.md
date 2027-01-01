@@ -33,7 +33,8 @@ Everyone on the network can read all of this, and it cannot be deleted from othe
   The game should advise against using a real name.
 - **Match start:** match id, mode, game version, start time, the players' keys and teams, and their
   signatures.
-- **Report:** how the match ended and the kills of each player.
+- **Report:** how the match ended, the kills of each player, and which guns its author made their own
+  kills with.
 
 Win records are worked out from the reports each time and are not stored.
 
@@ -42,6 +43,8 @@ Win records are worked out from the reports each time and are not stored.
 - **That the score is honest.** The host's PC decides every hit. The other players only confirm the
   score that they were shown.
 - **That a match was played at all.** Friends, or one person with several PCs, can sign made-up results.
+- **Which guns somebody used.** Only the player's own game knows, so the others do not confirm it. The
+  rules only make sure that it does not add up to more kills than everyone agreed on.
 - **Who quit.** A crash, a lost connection and leaving on purpose look the same.
 
 So do not use it for ranked play or prizes. It does stop somebody adding a player who did not agree to
@@ -60,15 +63,22 @@ Zome `records`. `local: true` reads what this PC already has and does not wait f
 | `get_profile` | `{player, local}` | `{nickname}` or null |
 | `sign_match` | terms | Signature |
 | `start_match` | `{terms, signatures}` | Hash of the match |
-| `report_match` | `{match_hash, result}` | The match, with its status |
+| `report_match` | `{match_hash, result, guns}` | The match, with its status |
 | `get_matches` | `{player, limit, local}` | Matches, newest first |
-| `get_record` | `{player, local}` | Wins, draws, defeats and kills per mode |
+| `get_record` | `{player, local}` | Wins, draws, defeats and kills per mode, and kills per gun |
+| `sign_owner` | A key from another network | Signature that this player has that key too |
+| `check_owner` | `{player, owner, signature}` | Whether the signature holds |
 
 - Terms: `{match_id, mode, game_version, started_at, players, teams}`. `match_id` is 32 lowercase hex
   characters. `mode` is `duel`, `gun_game`, `teams`, `free_for_all` or `coop`. `started_at` is in
   microseconds. `players` has the host first. `teams` is a 0 or 1 for each player, or empty.
 - Result: `{ending, kills}`. `ending` is `finished`, or `cleared` or `failed` in co-op, or `cut_short`,
   which has no kills.
+- Guns: `[{gun, kills}]` with the gun's id in the game, such as `rifle` or `sa8`, for the player's own
+  kills. It can be left out.
+
+A player has another key here than in Game Hub's lobby or in a clan. To show friends whose record is
+whose, the hub sends them `sign_owner` of its lobby key. Nothing about that is stored here.
 
 ## Connecting it to Game Hub
 

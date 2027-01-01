@@ -4,7 +4,8 @@
 use holochain::prelude::*;
 use holochain::sweettest::*;
 use ironhold_records_integrity::{
-    signed_part, Ending, MatchReport, MatchResult, MatchStart, MatchTerms, Mode, Outcome, Profile,
+    signed_part, Ending, GunKills, MatchReport, MatchResult, MatchStart, MatchTerms, Mode, Outcome,
+    Profile,
 };
 use std::path::Path;
 
@@ -23,6 +24,7 @@ struct Played {
     terms: MatchTerms,
     status: Status,
     reports: Vec<Option<MatchResult>>,
+    guns: Vec<Vec<GunKills>>,
     outcomes: Vec<Outcome>,
 }
 #[derive(Serialize, Deserialize, Debug)]
@@ -36,6 +38,7 @@ struct Row {
 #[derive(Serialize, Deserialize, Debug)]
 struct Record {
     modes: Vec<Row>,
+    guns: Vec<GunKills>,
     cut_short: u32,
     disputed: u32,
     unconfirmed: u32,
@@ -206,7 +209,23 @@ fn report(hash: &EntryHash, ending: Ending, kills: &[u32]) -> MatchReport {
             ending,
             kills: kills.into(),
         },
+        guns: vec![],
     }
+}
+
+fn guns(list: &[(&str, u32)]) -> Vec<GunKills> {
+    let one = |(gun, kills): &(&str, u32)| GunKills {
+        gun: gun.to_string(),
+        kills: *kills,
+    };
+    list.iter().map(one).collect()
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+struct OwnerClaim {
+    player: AgentPubKey,
+    owner: AgentPubKey,
+    signature: Signature,
 }
 
 fn named(nickname: &str) -> Profile {
@@ -266,6 +285,61 @@ async fn a_duel_that_both_players_report_counts_for_everyone_who_looks() {
     assert_eq!(p.matches(spectator, 0).await[0].status, Status::Confirmed);
     assert_eq!(p.record(spectator, 1).await.modes[0].lost, 1);
     assert_eq!(p.profile(spectator, 0).await, None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_career_shows_the_favourite_guns_and_whose_it_is() {
+    let p = Players::join(2).await;
+    let mine = [
+        ([10, 2], guns(&[("rifle", 4), ("sa8", 6)])),
+        ([5, 10], guns(&[("rifle", 5)])),
+    ];
+    for (kills, own) in mine {
+        let hash = p.start(Mode::Duel, &[0, 1], &[]).await;
+        let mut with_guns = report(&hash, Ending::Finished, &kills);
+        with_guns.guns = own;
+        let _: Played = p.call(0, "report_match", with_guns).await;
+        // The other game does not say what its player used, and still agrees.
+        let done = p.report(1, &hash, Ending::Finished, &kills).await;
+        p.sync().await;
+        assert_eq!(p.matches(1, 0).await[0].status, Status::Confirmed);
+        assert_eq!(done.guns.len(), 2);
+    }
+    // One that only one player reported does not count, for guns either.
+    let open = p.start(Mode::Duel, &[0, 1], &[]).await;
+    let mut alone = report(&open, Ending::Finished, &[9, 0]);
+    alone.guns = guns(&[("pistol", 9)]);
+    let _: Played = p.call(0, "report_match", alone).await;
+    p.sync().await;
+    assert_eq!(p.record(1, 0).await.guns, guns(&[("rifle", 9), ("sa8", 6)]));
+    assert!(p.record(0, 1).await.guns.is_empty());
+
+    // More than the kills that both agreed on.
+    let mut boast = report(&open, Ending::Finished, &[9, 0]);
+    boast.guns = guns(&[("rifle", 10)]);
+    let why = p.refused(0, "forge", "write_report", boast).await;
+    assert!(why.contains("do not fit the player's kills"), "{why}");
+
+    // My key signs who I am in the lobby, and nobody else can use that.
+    let lobby_key = |n: u8| AgentPubKey::from_raw_36(vec![n; 36]);
+    let signature = p.call(0, "sign_owner", lobby_key(1)).await;
+    let claim = OwnerClaim {
+        player: p.key(0),
+        owner: lobby_key(1),
+        signature,
+    };
+    let holds = |c: OwnerClaim| p.call::<_, bool>(1, "check_owner", c);
+    assert!(holds(claim.clone()).await);
+    let other_owner = OwnerClaim {
+        owner: lobby_key(2),
+        ..claim.clone()
+    };
+    assert!(!holds(other_owner).await);
+    let other_player = OwnerClaim {
+        player: p.key(1),
+        ..claim
+    };
+    assert!(!holds(other_player).await);
 }
 
 #[tokio::test(flavor = "multi_thread")]

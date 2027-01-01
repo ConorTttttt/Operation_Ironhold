@@ -79,10 +79,10 @@ fn check_entry(entry: &EntryTypes, author: &AgentPubKey, at: Timestamp) -> Exter
         }
         EntryTypes::MatchReport(report) => Ok(match start_of_match(report.match_hash.clone())? {
             Err(problem) => Err(problem),
-            Ok(start) if start.terms.seat(author).is_none() => {
-                Err("only a player may report a match".into())
-            }
-            Ok(start) => report.result.check(&start.terms),
+            Ok(start) => match start.terms.seat(author) {
+                None => Err("only a player may report a match".into()),
+                Some(seat) => report.check(&start.terms, seat),
+            },
         }),
     }
 }

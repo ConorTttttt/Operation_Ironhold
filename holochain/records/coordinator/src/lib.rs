@@ -18,6 +18,33 @@ pub fn my_key() -> ExternResult<AgentPubKey> {
     Ok(agent_info()?.agent_initial_pubkey)
 }
 
+// ---- Who a player is elsewhere ----
+
+/// Somebody who shows me their record could name a better player's key as theirs.
+/// So the key itself signs whose it is.
+fn owner_part(owner: &AgentPubKey) -> (&'static str, &AgentPubKey) {
+    ("ironhold-owner-1", owner)
+}
+
+/// Signs that my key here belongs to whoever has the key `owner` in another
+/// network. Nothing is written: only those who are sent the signature learn it.
+#[hdk_extern]
+pub fn sign_owner(owner: AgentPubKey) -> ExternResult<Signature> {
+    sign(my_key(())?, owner_part(&owner))
+}
+
+#[derive(Serialize, Deserialize, Debug)]
+pub struct OwnerClaim {
+    pub player: AgentPubKey,
+    pub owner: AgentPubKey,
+    pub signature: Signature,
+}
+
+#[hdk_extern]
+pub fn check_owner(claim: OwnerClaim) -> ExternResult<bool> {
+    verify_signature(claim.player, claim.signature, owner_part(&claim.owner))
+}
+
 // ---- Profile ----
 
 /// `local` reads what this PC already has, without waiting for others.
@@ -162,7 +189,7 @@ pub fn report_match(report: MatchReport) -> ExternResult<PlayedMatch> {
     let Some(seat) = start.terms.seat(&me) else {
         return refuse("you are not a player of this match");
     };
-    accept(report.result.check(&start.terms))?;
+    accept(report.check(&start.terms, seat))?;
 
     let hash = report.match_hash.clone();
     match &played(HERE, vec![(hash.clone(), start.clone())])?.reports[seat] {
@@ -206,6 +233,8 @@ pub struct PlayedMatch {
     pub status: MatchStatus,
     /// What each player reported, in the order of the players.
     pub reports: Vec<Option<MatchResult>>,
+    /// What each player says they made their own kills with.
+    pub guns: Vec<Vec<GunKills>>,
     /// How it went for each player. Empty unless the match is confirmed.
     pub outcomes: Vec<Outcome>,
 }
@@ -216,7 +245,7 @@ fn played(read: Reader, starts: Vec<(EntryHash, MatchStart)>) -> ExternResult<Pl
     let Some((match_hash, MatchStart { terms, .. })) = starts.first().cloned() else {
         return refuse("a match needs a start");
     };
-    let mut first: Vec<Option<(u32, MatchResult)>> = vec![None; terms.players.len()];
+    let mut first: Vec<Option<(u32, MatchReport)>> = vec![None; terms.players.len()];
     for (hash, _) in &starts {
         for link in read.links(hash.clone(), LinkTypes::MatchToReport)? {
             let Some(target) = link.target.into_action_hash() else {
@@ -237,14 +266,17 @@ fn played(read: Reader, starts: Vec<(EntryHash, MatchStart)>) -> ExternResult<Pl
                 .as_ref()
                 .is_none_or(|(earlier, _)| order < *earlier)
             {
-                first[seat] = Some((order, report.result));
+                first[seat] = Some((order, report));
             }
         }
     }
-    let reports: Vec<_> = first
+    let (reports, guns): (Vec<_>, Vec<_>) = first
         .into_iter()
-        .map(|r| r.map(|(_, result)| result))
-        .collect();
+        .map(|r| match r {
+            Some((_, report)) => (Some(report.result), report.guns),
+            None => (None, vec![]),
+        })
+        .unzip();
     let mut given = reports.iter().flatten();
     let agreed = given
         .next()
@@ -267,6 +299,7 @@ fn played(read: Reader, starts: Vec<(EntryHash, MatchStart)>) -> ExternResult<Pl
         terms,
         status,
         reports,
+        guns,
         outcomes,
     })
 }
@@ -333,6 +366,8 @@ pub struct ModeRecord {
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq)]
 pub struct PlayerRecord {
     pub modes: Vec<ModeRecord>,
+    /// Kills with each gun in the confirmed matches, the favourite first.
+    pub guns: Vec<GunKills>,
     pub cut_short: u32,
     pub disputed: u32,
     pub unconfirmed: u32,
@@ -345,6 +380,7 @@ pub fn get_record(input: ReadPlayer) -> ExternResult<PlayerRecord> {
     let read = Reader { local: input.local };
     let mut record = PlayerRecord::default();
     let mut modes: BTreeMap<Mode, ModeRecord> = BTreeMap::new();
+    let mut guns: BTreeMap<String, u32> = BTreeMap::new();
     for starts in starts_of(read, input.player.clone())? {
         let m = played(read, starts)?;
         let Some(seat) = m.terms.seat(&input.player) else {
@@ -374,9 +410,17 @@ pub fn get_record(input: ReadPlayer) -> ExternResult<PlayerRecord> {
                     Outcome::Lost => row.lost += 1,
                 }
                 row.kills += m.reports[seat].as_ref().map_or(0, |r| r.kills[seat]);
+                for GunKills { gun, kills } in &m.guns[seat] {
+                    *guns.entry(gun.clone()).or_default() += kills;
+                }
             }
         }
     }
     record.modes = modes.into_values().collect();
+    record.guns = guns
+        .into_iter()
+        .map(|(gun, kills)| GunKills { gun, kills })
+        .collect();
+    record.guns.sort_by_key(|g| std::cmp::Reverse(g.kills));
     Ok(record)
 }

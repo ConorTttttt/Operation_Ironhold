@@ -6,6 +6,8 @@ pub const MAX_NICKNAME: usize = 24;
 pub const MAX_VERSION: usize = 40;
 /// Far above any real score. It only keeps nonsense out.
 pub const MAX_KILLS: u32 = 1000;
+pub const MAX_GUNS: usize = 32;
+pub const MAX_GUN_ID: usize = 24;
 /// The clocks of two PCs differ.
 pub const CLOCK_SKEW_MICROS: i64 = 10 * 60 * 1_000_000;
 
@@ -74,6 +76,14 @@ pub struct MatchResult {
     pub kills: Vec<u32>,
 }
 
+/// How many kills one player made with one gun, by the gun's id in the game.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct GunKills {
+    pub gun: String,
+    pub kills: u32,
+}
+
 /// One player's word on how a match ended.
 #[hdk_entry_helper]
 #[derive(Clone, PartialEq, Eq)]
@@ -81,6 +91,11 @@ pub struct MatchResult {
 pub struct MatchReport {
     pub match_hash: EntryHash,
     pub result: MatchResult,
+    /// What the author made their own kills with. The others do not know that, so
+    /// it is not part of the result that all have to agree on. It can only divide
+    /// up the kills that they did agree on.
+    #[serde(default)]
+    pub guns: Vec<GunKills>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
@@ -153,6 +168,31 @@ impl MatchTerms {
 
     fn side(&self, seat: usize) -> usize {
         self.teams.get(seat).map_or(seat, |t| *t as usize)
+    }
+}
+
+impl MatchReport {
+    /// The rules for a report by the player in this seat.
+    pub fn check(&self, terms: &MatchTerms, seat: usize) -> Result<(), String> {
+        self.result.check(terms)?;
+        require(self.guns.len() <= MAX_GUNS, "the game has fewer guns")?;
+        let plain = |c: u8| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-' || c == b'_';
+        let mut left = self.result.kills.get(seat).copied().unwrap_or(0);
+        for (i, GunKills { gun, kills }) in self.guns.iter().enumerate() {
+            require(
+                !gun.is_empty() && gun.len() <= MAX_GUN_ID && gun.bytes().all(plain),
+                "this is not the id of a gun",
+            )?;
+            require(
+                self.guns[..i].iter().all(|g| g.gun != *gun),
+                "a gun is listed twice",
+            )?;
+            left = (*kills > 0)
+                .then(|| left.checked_sub(*kills))
+                .flatten()
+                .ok_or("the guns do not fit the player's kills")?;
+        }
+        Ok(())
     }
 }
 
@@ -309,6 +349,36 @@ mod tests {
         assert!(bad(&duel, Ending::Cleared, &[10, 1]));
         assert!(bad(&duel, Ending::CutShort, &[10, 1]));
         assert!(bad(&terms(Mode::Coop, 2, &[]), Ending::Finished, &[10, 1]));
+    }
+
+    #[test]
+    fn guns_only_divide_up_the_authors_own_kills() {
+        let duel = terms(Mode::Duel, 2, &[]);
+        let check = |seat, ending, kills: &[u32], guns: &[(&str, u32)]| {
+            let guns = guns.iter().map(|(gun, kills)| GunKills {
+                gun: gun.to_string(),
+                kills: *kills,
+            });
+            MatchReport {
+                match_hash: EntryHash::from_raw_36(vec![0; 36]),
+                result: MatchResult {
+                    ending,
+                    kills: kills.into(),
+                },
+                guns: guns.collect(),
+            }
+            .check(&duel, seat)
+            .is_ok()
+        };
+        let ok = |seat, guns: &[(&str, u32)]| check(seat, Ending::Finished, &[10, 7], guns);
+        assert!(ok(0, &[]) && ok(0, &[("rifle", 6), ("sa8", 4)]) && ok(0, &[("rifle", 3)]));
+        assert!(ok(1, &[("rifle", 7)]) && !ok(1, &[("rifle", 8)]));
+        assert!(!ok(0, &[("rifle", 6), ("sa8", 5)]) && !ok(0, &[("rifle", u32::MAX)]));
+        assert!(!ok(0, &[("rifle", 1), ("rifle", 1)]) && !ok(0, &[("rifle", 0)]));
+        assert!(!ok(0, &[("", 1)]) && !ok(0, &[("My gun!", 1)]));
+        assert!(!ok(0, &[(&"x".repeat(25), 1)]));
+        assert!(check(0, Ending::CutShort, &[], &[]));
+        assert!(!check(0, Ending::CutShort, &[], &[("rifle", 1)]));
     }
 
     #[test]
