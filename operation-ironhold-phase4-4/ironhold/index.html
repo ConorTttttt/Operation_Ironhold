@@ -734,6 +734,7 @@
 <script src="multiplayer/maps.js"></script>
 <script src="assets/maps/depot.js"></script>
 <script src="assets/maps/night.js"></script>
+<script src="assets/maps/harbour.js"></script>
 <script src="assets/light/baked-light.js"></script>
 <script src="assets/light/mirror.js"></script>
 <script src="assets/characters/soldier.js"></script>
@@ -11241,7 +11242,8 @@ function keepStillShadows(still){
    1. All static shadow casters become one mesh per face side. Shadows only need
       positions, so materials don't matter. Its draw range is emptied for the
       normal pass, so it is only ever drawn into the shadow map.
-   2. Opaque static meshes sharing a material become one mesh.
+   2. Opaque static meshes sharing a material become one mesh. A large map has already put
+      its own together by area (userData.area), so that what is behind you isn't drawn.
 
    The originals of (2) are hidden, not removed: bullets, sight lines and the
    player's footing all raycast against them, and raycasts ignore visibility. */
@@ -11258,7 +11260,7 @@ function keepStillShadows(still){
     const standIn = o.userData.standIn;
     if (o.castShadow && !m.alphaTest) put(casters, standIn || (m===MAT.wall || m===MAT.concrete ? 'walls' : m.shadowSide===null ? m.side : 's'+m.shadowSide), o);
     if (standIn){ put(standIns, standIn, o); return; }
-    if (m.isMeshStandardMaterial && !m.transparent && !m.alphaTest && !o.isInstancedMesh &&
+    if (m.isMeshStandardMaterial && !m.transparent && !m.alphaTest && !o.isInstancedMesh && !o.userData.area &&
         o.renderOrder===0 && !o.children.length)
       put(solids, m.uuid + (o.receiveShadow ? 'r' : ''), o);
   });

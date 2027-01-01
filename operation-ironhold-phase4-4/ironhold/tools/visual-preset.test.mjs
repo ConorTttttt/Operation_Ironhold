@@ -25,7 +25,7 @@ function fixture(saved = {}, MAP = Maps.get('yard')) {
   const floor=material(), crate=material();
   const storage = new Map(Object.entries(saved)), timers=[], done=[];
   const canvas = listen({}), page = listen({});
-  const context = {MAP, document:doc, canvas, addEventListener:page.addEventListener.bind(page),
+  const context = {MAP, HALF:MAP.half, MAXSHADOW:4096*2, document:doc, canvas, addEventListener:page.addEventListener.bind(page),
     dustField:{points:{visible:false}}, sunShafts:[{visible:false}], relief:[[floor,{id:'floor'}],[crate,{id:'crate'}]], grained:[floor,crate],
     sun:{shadow:{mapSize:{x:2048,y:2048,set(x,y){this.x=x;this.y=y;}},map:null}}, renderer:{shadowMap:{needsUpdate:false}},
     isGL2:true, IronholdMirror:{}, IronholdLight:{on:false, use(on){this.on=on;}}, finePictures:[()=>done.push('fine')], PACKED:{resize:()=>done.push('pictures')}, allocTargets:()=>done.push('targets'),

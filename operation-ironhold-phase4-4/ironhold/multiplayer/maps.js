@@ -26,6 +26,9 @@
     {id:'night',name:'Railhead',note:'Freight station at night',
       about:'Goods wagons on the tracks, platforms on both sides and a footbridge over the top.',views:['The tracks','Goods platform','Beside the wagons'],
       light:{file:'night.bin',always:true,from:[-33,0,-33],cells:[177,27,177],step:.375,ground:[792,792],top:3.2,open:.14,floor:.5,bounce:1.5,sky:[.100,.122,.168]}},
+    {id:'harbour',name:'Ironhold Quay',note:'Large harbour, daylight',
+      about:'The one large map: a ship you can board, a quay crane, container lanes, a customs house, a cargo shed and fuel tanks.',views:['The quay','Aboard the ship','Cargo shed'],
+      light:{file:'harbour.bin',from:[-48,0,-48],cells:[193,23,193],step:.5,ground:[1152,1152],top:1.6,open:.62}},
   ]);
   const has=id=>LIST.some(m=>m.id===id);
 

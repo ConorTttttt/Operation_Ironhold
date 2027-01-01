@@ -7,11 +7,12 @@ let chromium;try{({chromium}=require('playwright'));}catch{({chromium}=require('
 const http=require('node:http'),fs=require('node:fs'),path=require('node:path');
 const ROOT=path.join(__dirname,'..'),THREE_JS=path.resolve(process.argv[2]),only=process.argv[3],OUT=path.resolve(process.argv[4]||path.join(ROOT,'assets/maps/pictures'));
 /* Where the camera stands, what it looks at, and its height of view in degrees. plan: from above, without anything higher than that many metres. */
-const PLAN=cut=>[0,110,0, 0,0,0, 30,cut];
+const PLAN=(cut,high=110)=>[0,high,0, 0,0,0, 30,cut];
 const VIEWS={
   yard:[[10,8,26, -4,1,-4, 52],[16.8,1.7,26, 15.5,1.9,0, 65],[-9,2,15, -22,3,-4, 65],PLAN(12)],
   depot:[[-4.2,4.4,9.5, 4,1.9,-8, 62],[18,3.4,13.5, -10,1,23, 62],[-20,2.6,-12.8, -8,1,-27, 62],PLAN(3.2)],
-  night:[[3,7,27, 2,1.5,-12, 55],[-22,1.8,21, 0,2,-4, 62],[11,1.8,26, -4,2.5,-6, 62],PLAN(12)]
+  night:[[3,7,27, 2,1.5,-12, 55],[-22,1.8,21, 0,2,-4, 62],[11,1.8,26, -4,2.5,-6, 62],PLAN(12)],
+  harbour:[[-6,8,40, -18,3.5,0, 58],[-38.8,7.2,24, -31,2.5,-10, 70],[14,2,31, 30,2,11, 68],PLAN(13,170)]
 };
 const MAPS=require('../multiplayer/maps.js').LIST.map(m=>m.id).filter(id=>!only||id===only);
 const DRAFT=!!process.env.DRAFT,types={'.html':'text/html','.js':'text/javascript','.jpg':'image/jpeg','.png':'image/png'};

@@ -8,8 +8,9 @@
 })(typeof globalThis!=='undefined'?globalThis:this,function(){
   'use strict';
   const STEP=.5,ROOM=.9,EYE=1.58,COUNT=14,MORE=22,APART=7,PROTECT_TICKS=120;
-  /* With only two players, a large map would be mostly walking, so lives start within this far of its middle. */
-  const PAIR=26;
+  /* With only two players, a large map would be mostly walking, so lives start within this far of its middle.
+   * Places to fight over are within it too, and a little further out with more players. */
+  const PAIR=26,FOUR=36;
   /** The squares a map is looked at in, which stop 2 m short of its ends. */
   const grid=world=>{const edge=(world.half||30)-2,side=Math.round(edge*2/STEP)+1;
     return {edge,side,at:i=>i*STEP-edge,cell:v=>Math.round((v+edge)/STEP)};};
@@ -80,11 +81,11 @@
    *  nearest the middle first and then as far from each other as the map allows. to(place) is how
    *  far it is to walk there. */
   const ZONE=Object.freeze({radius:3,count:8,apart:9,open:.72});
-  function findZones(world,body,from={x:0,z:24}){
+  function findZones(world,body,from={x:0,z:24},within=Infinity){
     const g=grid(world),{edge:EDGE,side:SIDE,cell}=g,floor=reachable(world,body,from),has=new Set(floor.map(p=>cell(p.z)*SIDE+cell(p.x))),r=Math.round(ZONE.radius/STEP),round=[];
     for(let j=-r;j<=r;j++)for(let i=-r;i<=r;i++)if(Math.hypot(i,j)<=r)round.push([i,j]);
     const good=floor.filter(p=>{
-      if(Math.abs(p.x)>EDGE-ZONE.radius||Math.abs(p.z)>EDGE-ZONE.radius)return false;
+      if(Math.max(Math.abs(p.x),Math.abs(p.z))>Math.min(within,EDGE-ZONE.radius))return false;
       const i=cell(p.x),j=cell(p.z);
       if(round.filter(([a,b])=>has.has((j+b)*SIDE+i+a)).length<round.length*ZONE.open)return false;
       const ground=world.groundAt(p.x,p.z,.5);
@@ -104,10 +105,10 @@
   /** Options for DuoHost: places to appear, whether two of them can see each other, and protection. */
   function duelOptions(world,body,rules='duel',players=2){
     const pair=players===2&&rules!=='survival'&&world.half>30,spawnPoints=findSpawnPoints(world,body,undefined,pair?PAIR:undefined);
-    return {spawnPoints,zones:['duel','gungame'].includes(rules)?null:findZones(world,body),protectTicks:PROTECT_TICKS,canSee(a,b){
+    return {spawnPoints,zones:['duel','gungame'].includes(rules)?null:findZones(world,body,undefined,world.half>30?pair?PAIR:FOUR:undefined),protectTicks:PROTECT_TICKS,canSee(a,b){
       const d={x:b.x-a.x,y:(b.y||0)-(a.y||0),z:b.z-a.z},n=Math.hypot(d.x,d.y,d.z);if(n<.5)return true;
       return world.worldRayDistance({x:a.x,y:(a.y||0)+EYE,z:a.z},{x:d.x/n,y:d.y/n,z:d.z/n},n)>=n-.01;
     }};
   }
-  return Object.freeze({findSpawnPoints,findZones,duelOptions,ZONE});
+  return Object.freeze({PAIR,FOUR,findSpawnPoints,findZones,duelOptions,ZONE});
 });
