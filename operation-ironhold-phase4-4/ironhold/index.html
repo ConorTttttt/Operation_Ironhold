@@ -722,6 +722,7 @@
 <script src="vendor/GLTFLoader.js"></script>
 <!-- The maps: each has a file of its own in assets/maps. Before baked-light.js, which needs to know which one this is. -->
 <script src="multiplayer/maps.js"></script>
+<script src="assets/maps/depot.js"></script>
 <script src="assets/maps/night.js"></script>
 <script src="assets/light/baked-light.js"></script>
 <script src="assets/light/mirror.js"></script>
@@ -746,6 +747,7 @@
 <script src="multiplayer/map-collision.js"></script>
 <script src="multiplayer/spawn-points.js"></script>
 <script src="multiplayer/host-match.js"></script>
+<script src="multiplayer/host-handover.js"></script>
 <script src="multiplayer/worker-host.js"></script>
 <script src="multiplayer/ws-bridge.js"></script>
 <script src="multiplayer/moq-bridge.js"></script>
@@ -9662,22 +9664,28 @@ function endGame(win){
    A browser tab is NOT a protected process; native-host migration is required.
    ========================================================================= */
 const localMP = (() => {
-  const q=new URLSearchParams(location.search),role=q.get('localmp');
+  const q=new URLSearchParams(location.search);let role=q.get('localmp');
   if(!['host','client'].includes(role))return null;
   const transport=q.get('transport');
   /* Practice: a duel whose other player is a program on this PC. See bot-player.js. */
   const solo=transport==='bot'&&role==='host',skill=q.get('bot')||'regular';
   const useMoQ=transport==='moq',useGateway=transport==='ws';
   if(!(solo?window.IronholdBot:useMoQ?window.IronholdMoQ:useGateway?window.IronholdLAN:window.BroadcastChannel)||!window.IronholdDuo||!window.IronholdHits||!window.IronholdAccuracy||!window.IronholdMapSeed||
-     !window.IronholdRepeat||!window.IronholdLink||!window.IronholdRemoteShots||!window.IronholdFootfalls||!window.IronholdMapCollision||!window.IronholdSpawns||!window.IronholdHostMatch||!window.IronholdWorkerHost||!window.IronholdGroupTabs){
+     !window.IronholdRepeat||!window.IronholdLink||!window.IronholdRemoteShots||!window.IronholdFootfalls||!window.IronholdMapCollision||!window.IronholdSpawns||!window.IronholdHostMatch||!window.IronholdHandover||!window.IronholdWorkerHost||!window.IronholdGroupTabs){
     console.error('[Ironhold] Missing duo/shot modules or BroadcastChannel');return null;
   }
-  const isHost=role==='host',isClient=!isHost;
+  let isHost=role==='host',isClient=!isHost; // with three or four players this can change during a match
   const mode=solo||q.get('mode')==='pvp'?'pvp':'coop';
   const rules=mode==='pvp'&&q.get('rules')==='gungame'?'gungame':'duel',gunGameOn=rules==='gungame';
   const room=(q.get('room')||'ironhold-demo').replace(/[^A-Za-z0-9_-]/g,'').slice(0,32)||'ironhold-demo';
-  const openChannel=()=>solo?window.IronholdBot.connect({room,mode,skill,world:mapCollision,body,weapons:GUNS.slice(0,4).map(w=>w.base)}):useMoQ?window.IronholdMoQ.connect({
-    role,room,mode,token:q.get('moqToken')||'',players:many?ids:null,
+  const openChannel=(moving=false)=>{
+    const bot={room,mode,skill,world:mapCollision,body,weapons:GUNS.slice(0,4).map(w=>w.base)};
+    if(solo&&!many)return window.IronholdBot.connect(bot);
+    const net=solo?null:openNetwork(moving);
+    return isHost&&bots.length?window.IronholdBot.fill(net,{...bot,ids:bots}):net;
+  };
+  const openNetwork=moving=>useMoQ?window.IronholdMoQ.connect({
+    role,room,mode,token:q.get('moqToken')||'',players:many?people.filter(id=>id!==me):null,moving,
     url:q.get('sidecar')||'ws://127.0.0.1:9564/game'
   }):useGateway?window.IronholdLAN.connect({
     role,room,mode,ticket:q.get('ticket')||'',
@@ -9690,14 +9698,20 @@ const localMP = (() => {
   const mapCollision=window.IronholdMapCollision.create({THREE,colliders,worldSolid,groundMesh,ceilMesh});
   const body={radius:P_RADIUS,standHeight:STAND_H};
   const motorEnv=window.IronholdMapCollision.motorEnv(mapCollision,body);
-  /* Who is playing. p1 is the host. With three or four there are two teams, or everyone
+  /* Who is playing. With two, p1 is the host. With three or four, the best connected
+     of them is, and `order` is who takes over from whom. With three or four there are two teams, or everyone
      is an enemy. Two players are always p1 and p2, on opposite sides in a duel. */
   const count=mode==='pvp'&&/^[34]$/.test(q.get('players'))?+q.get('players'):2,many=count>2;
-  const ids=['p1','p2','p3','p4'].slice(0,count),me=isHost?'p1':many&&ids.slice(1).includes(q.get('you'))?q.get('you'):'p2';
+  const ids=['p1','p2','p3','p4'].slice(0,count),me=many&&ids.includes(q.get('you'))?q.get('you'):isHost?'p1':'p2';
+  /* Places nobody took, played by programs on the host's PC. Always the last ones, and
+     everyone else when playing alone. Only people connect to each other, or can host. */
+  const bots=many?ids.filter(id=>id!=='p1'&&id!==me&&(solo||(q.get('bots')||'').includes(id.slice(1)))):[],people=ids.filter(id=>!bots.includes(id));
+  const order=(q.get('order')||'').split(','),turns=many&&order.length===people.length&&people.every(id=>order.includes(id))?order:people;
+  let hostId=isHost?me:many?turns[0]:'p1',council=null; // council: see host-handover.js
   const teams=many&&/^[01]+$/.test(q.get('teams')||'')&&q.get('teams').length===count&&new Set(q.get('teams')).size===2?
     Object.fromEntries(ids.map((id,i)=>[id,+q.get('teams')[i]])):null;
   const isFriend=id=>mode==='coop'||id===me||!!teams&&teams[id]===teams[me];
-  const nameOf=id=>id===me?'YOU':many?'PLAYER '+id.slice(1):mode==='pvp'?'ENEMY':'TEAMMATE';
+  const nameOf=id=>id===me?'YOU':bots.includes(id)?'BOT'+(bots.length>1?' '+(bots.indexOf(id)+1):''):many?'PLAYER '+id.slice(1):mode==='pvp'?'ENEMY':'TEAMMATE';
   /** guns: with this player's own, for the copy that predicts them. */
   const buildCore=mine=>{const core=new coreAPI.DuoHost({mode,rules,ids,teams,...motorEnv});if(mine){if(mine.guns)core.setGuns(me,mine.guns,mine.kit);core.setGear(me,mine.gear||0);core.setSkins(me,mine.skins);}return core;};
   const myGuns=()=>({...(gunGameOn?{}:{guns:pickedGuns(),kit:pickedKit(),gear:pickedGear()}),skins:pickedSkins()});
@@ -9905,14 +9919,14 @@ const localMP = (() => {
   if(isHost){try{matchRevision=Number(sessionStorage.getItem(epochKey))||0;}catch{matchRevision=0;}}
   function refreshLifeNotice(now=performance.now()){
     if(!G.started||G.over){document.getElementById('mpLife').classList.remove('on');return;}
-    const p=isHost?hostCore?.players.p1:(snap?.players?.[me]||prediction?.players[me]);
+    const p=isHost?hostCore?.players[me]:(snap?.players?.[me]||prediction?.players[me]);
     const state=isHost?hostCore?.state:(snap?.state||'lobby');
     const latestTick=isHost?hostCore?.tick:(snap?.tick??prediction?.tick??0);
     const ns=stability.notice({mode,state,alive:p?.alive!==false,respawnAt:p?.respawnAt||0,
       tick:latestTick,reason:isHost?hostCore?.reason:snap?.reason,
       connected,hadSnapshot:!!snap,snapshotAgeMs:snap?now-snap.arrival:0});
     if(link.waiting)Object.assign(ns,{code:'disconnected',title:many?'CONNECTION LOST':'CONNECTION LOST — MATCH PAUSED',
-      detail:`Reconnecting to the ${many?'match':'other player'}. ${Math.ceil(link.leftMs/1000)}s left.`});
+      detail:many?`Reconnecting, or moving to a new host. ${Math.ceil(link.leftMs/1000)}s left.`:`Reconnecting to the other player. ${Math.ceil(link.leftMs/1000)}s left.`});
     // The host took this player off the field after losing contact.
     else if(isClient&&snap?.away?.includes(me)&&state==='playing')Object.assign(ns,{code:'disconnected',title:'CONNECTION LOST',detail:'You are off the field. Rejoining the match…'});
     const ui=document.getElementById('mpLife');
@@ -10010,7 +10024,7 @@ const localMP = (() => {
     lastModeState=state;if(state==='playing')status.style.display='none';else showStatus(state.toUpperCase());
   }
   if(mode==='pvp')$('duel').classList.add('on');
-  const waitText=many?'WAITING FOR ALL PLAYERS':'WAITING FOR BOTH PLAYERS';
+  const waitText=many&&bots.length<count-2?'WAITING FOR ALL PLAYERS':'WAITING FOR BOTH PLAYERS';
   if(many){
     $('duel').querySelector('.us').textContent=teams?'YOUR TEAM':'YOU';
     $('duel').querySelector('.them:last-child').textContent=teams?'ENEMY TEAM':'BEST ENEMY';
@@ -10020,7 +10034,7 @@ const localMP = (() => {
   let link=new window.IronholdLink.LinkHealth(); // the host's is kept by its match
   /** Freeze the match while the other computer is silent, and carry on when it is back. */
   function watchLink(now,frameMs){
-    if(isHost){linkChanged(match.service(now,frameMs));connected=match.connected;rtt=match.rtt;return;}
+    if(isHost){const change=match.service(now,frameMs);link=match.link;linkChanged(change);connected=match.connected;rtt=match.rtt;return;}
     linkChanged(link.update({active:!ended&&snap?.state==='playing',quietMs:now-(snap?.arrival??now),frameMs}));
   }
   function linkChanged(change){
@@ -10034,7 +10048,7 @@ const localMP = (() => {
   }
   const outbox=new window.IronholdRepeat.Outbox();
   /* A joining player says hello and ready with the guns they chose. */
-  const send=(type,payload={},to)=>channel.postMessage({type,role,mode,room,...payload,...(type==='hello'||type==='ready')&&myGuns()},to);
+  const send=(type,payload={},to)=>channel.postMessage({type,role,mode,room,...payload,...(type==='hello'||type==='ready')&&myGuns()},to||(many&&isClient?hostId:undefined));
   function makeInput(seq){
     const active=G.running&&!G.paused&&!player.dead;
     const wantedWeapon=player.switchTo>=0?player.switchTo:player.weapon;
@@ -10135,26 +10149,26 @@ const localMP = (() => {
   }
   function startPageHost(){
     const duel=mode==='pvp'?window.IronholdSpawns.duelOptions(mapCollision,body):{};
-    match=new window.IronholdHostMatch.HostMatch({mode,rules,ids,teams,env:{...motorEnv,...duel},weapons:GUNS.map(w=>w.base),send,
+    match=new window.IronholdHostMatch.HostMatch({mode,rules,ids,bots,host:me,teams,env:{...motorEnv,...duel},weapons:GUNS.map(w=>w.base),send,
       worldRayDistance:mapCollision.worldRayDistance,surfaceAt:mapCollision.surfaceAt,hooks:{...enemyHooks,hit:hostHit,hurt,news,shot:s=>other(s.by||'p2').incoming.add([s]),
-        ticked(core){items.push(core.tick,match.items.list());noteAway(core.ids.filter(id=>core.away.has(id)));for(const o of others)o.showAvatar(isAway(o.id)?null:{...core.players[o.id],pose:stability.poseOf(core.players[o.id],core.tick)});localView.tick(core.players.p1);showHost(core.players.p1);},
-        finished:core=>hostFinished(mode==='coop'?G.kills>=10:core.leaders().includes('p1'))}});
+        ticked(core){items.push(core.tick,match.items.list());noteAway(core.ids.filter(id=>core.away.has(id)));for(const o of others)o.showAvatar(isAway(o.id)?null:{...core.players[o.id],pose:stability.poseOf(core.players[o.id],core.tick)});localView.tick(core.players[me]);showHost(core.players[me]);},
+        finished:core=>hostFinished(mode==='coop'?G.kills>=10:core.leaders().includes(me))}});
     hostCore=match.core;link=match.link;
   }
   /* ---- the match in a background worker ---- */
-  function startWorkerHost(){
+  function startWorkerHost(moving=false){
     // Plain numbers and text only: a weapon also holds its drawn model.
     const weapons=GUNS.map(w=>Object.fromEntries(Object.entries(w.base).filter(([,v])=>['number','string','boolean'].includes(typeof v))));
     workerLink=window.IronholdWorkerHost.connect({url:'multiplayer/host-worker.js',onmessage:fromWorker,onfail:workerFailed,
       setup:{three:document.querySelector('script[src*="three"]').src,weapons,body,
         map:window.IronholdMapCollision.describe({THREE,colliders,worldSolid,groundMesh,ceilMesh}),
-        config:{role,mode,rules,ids,teams,room,transport,skill,moqToken:q.get('moqToken')||'',sidecar:q.get('sidecar')||'ws://127.0.0.1:9564/game',
+        config:{role,mode,rules,ids,me,bots,order:turns,epoch:matchRevision,moving,teams,room,transport,skill,moqToken:q.get('moqToken')||'',sidecar:q.get('sidecar')||'ws://127.0.0.1:9564/game',
           ticket:q.get('ticket')||'',gateway:q.get('gateway')||'wss://127.0.0.1:9443/game'}}});
   }
   function fromWorker(m){
     if(m.type==='tick'){
       if(m.matchId!==matchId)return;           // still in flight from before a restart
-      workerTick=m;hostCore=m.core;link=m.link;connected=m.connected;rtt=m.rtt;workerDropped=m.dropped;
+      workerTick=m;hostCore=m.core;taken=null;link=m.link;connected=m.connected;rtt=m.rtt;workerDropped=m.dropped;
       if(m.stepMs!==undefined)tickMs.add(m.stepMs);
       noteAway(m.core.away);items.push(m.core.tick,m.core.items);
       if(G.started&&!G.over)for(const o of others){const p=m.core.players[o.id];
@@ -10167,21 +10181,23 @@ const localMP = (() => {
     else if(m.type==='change')linkChanged(m.change);
     else if(m.type==='link')linkStatus(m.event);
     else if(m.type==='closed')linkClosed();
+    else if(m.type==='handover')stopHosting(m);
   }
   function workerFailed(error){
     console.error('[Ironhold] Background match unavailable:',error);
-    const inMatch=G.started&&hostCore.state!=='lobby';
+    const inMatch=!taken&&G.started&&hostCore.state!=='lobby';
     if(inMatch){showStatus('MATCH STOPPED — RESTART REQUIRED');hostFinished(false);}
     // Carry on in the drawing loop, as before the worker existed.
-    inWorker=false;workerLink=null;prediction=null;attachChannel(openChannel());startPageHost();
-    if(G.started){match.reset({matchId,matchRevision});hostCore=match.core;if(localReady){const {guns,kit,gear,skins}=myGuns();match.setReady(guns,kit,gear,skins);}}
+    inWorker=false;workerLink=null;prediction=null;attachChannel(openChannel(many));startPageHost();
+    if(many)council=newCouncil();
+    if(G.started){match.reset({matchId,matchRevision,resume:taken});taken=null;hostCore=match.core;if(localReady){const {guns,kit,gear,skins}=myGuns();match.setReady(guns,kit,gear,skins);}}
   }
   /* The host player moves at once, like the joining player: predict here, then
      replay whatever the worker had not played yet on top of its answer. */
   function followWorker(){
     const m=workerTick;if(!m)return;
     workerTick=null;
-    const p=prediction.players.p1,a=hostCore.players.p1;
+    const p=prediction.players[me],a=hostCore.players[me];
     hostTickOffset=hostCore.tick-prediction.tick;
     // Rounds already fired here that the worker had not counted yet.
     a.mag=Math.max(0,a.mag-(fireSeq-m.shotSeq));a.inventory[a.weapon].mag=a.mag;
@@ -10197,8 +10213,8 @@ const localMP = (() => {
   function tickWorkerHost(){
     if(hostCore.state!=='playing')return;
     const input=makeInput(++inputSeq);
-    prediction.accept(input,'p1');predict(prediction.players.p1);
-    localView.tick(prediction.players.p1);syncLocal(prediction.players.p1);
+    prediction.accept(input,me);predict(prediction.players[me]);
+    localView.tick(prediction.players[me]);syncLocal(prediction.players[me]);
     unackedInputs.push(input);
     if(unackedInputs.length>40)unackedInputs.shift();
     workerLink.post('input',{input});
@@ -10235,7 +10251,7 @@ const localMP = (() => {
       // The joining player sends nothing else during the countdown.
       pingEvery=link.waiting||snap?.state==='countdown'?window.IronholdLink.LINK.pingMs:1000;
     if(isClient){
-      if(!connected&&now-lastReceived>350){send(localReady?'ready':'hello');lastReceived=now;}
+      if(!connected&&now-lastReceived>350){send('hello');lastReceived=now;}
       if(localReady&&!readyAcked&&matchId&&now-lastReadyRequest>700){
         lastReadyRequest=now;send('ready',{matchId,revision:readyRevision});
       }
@@ -10306,17 +10322,23 @@ const localMP = (() => {
   }
   function receive(ev){
     const m=ev.data;
-    if(!m||m.room!==room||m.mode!==mode||m.role===role||typeof m.type!=='string')return;
+    if(!m||m.room!==room||m.mode!==mode||typeof m.type!=='string')return;
     const now=performance.now();
+    if(council){
+      council.heard(ev.from,now);if(m.type==='peer'){council.hear(ev.from,m,now);if(m.epoch>council.epoch&&m.host!==hostId)councilTick();return;}
+      if(isClient&&ev.from!==hostId)return;
+    }
+    if(m.role===role)return;
     if(isHost){
       match.receive(m,now,ev.from);connected=match.connected;rtt=match.rtt;
     }else{
       if(m.type==='ack'&&Number.isSafeInteger(m.matchRevision)&&m.matchRevision>=matchRevision){
         // A host-issued revision is the only authority to begin another match.
         if(m.matchRevision>matchRevision){
-          matchRevision=m.matchRevision;matchId=m.matchId;lastSnapshotTick=-1;
+          matchRevision=m.matchRevision;matchId=m.matchId;lastSnapshotTick=-1;if(council)council.epoch=matchRevision;
           lastInputAck=-1;unackedInputs=[];outbox.clear();hurtBy.clear();hostTickOffset=0;readyAcked=false;
           items.clear();others.forEach(o=>o.clear());aiTimelines.forEach(t=>t.clear());
+          send('hello'); // one sent before the host started this match was for the last one
         }
         if(m.matchId===matchId){
           connected=true;lastReceived=now;
@@ -10346,11 +10368,12 @@ const localMP = (() => {
   // readiness. Never continue presenting a connected lobby after sidecar
   // loss; there is deliberately no WebSocket gameplay fallback.
   function linkStatus(event){
-    if(event.state==='ready')showStatus('NATIVE MOQ VERIFIED — WAITING FOR MATCH');
-    else if(event.player){ // one of several: the rest play on
-      if(match)match.peers[event.player].connected=false;
-      if(hostCore?.state!=='playing')showStatus(nameOf(event.player)+' DISCONNECTED');
+    if(many){
+      const about=event.player===hostId||isHost,busy=(isHost?hostCore:snap)?.state==='playing';
+      if(event.state!=='ready'){council?.left(event.player);if(match)match.peers[event.player].connected=false;else if(isClient&&event.player===hostId)connected=false;}
+      if(about&&!busy)showStatus(event.state==='ready'?waitText:nameOf(event.player)+' DISCONNECTED');
     }
+    else if(event.state==='ready')showStatus('NATIVE MOQ VERIFIED — WAITING FOR MATCH');
     else {
       linkLost();
       showStatus('NATIVE MOQ '+String(event.state||'UNAVAILABLE').toUpperCase()+
@@ -10358,13 +10381,71 @@ const localMP = (() => {
     }
   }
   function linkClosed(){linkLost();showStatus('LOCAL MOQ SIDECAR DISCONNECTED — RESTART REQUIRED');}
-  function linkLost(){connected=false;clientMatchReady=false;if(match)match.connected=false;refreshLifeNotice();}
+  function linkLost(){connected=false;clientMatchReady=false;match?.lostPeople();refreshLifeNotice();}
   function attachChannel(c){
     channel=c;channel.onmessage=receive;
     if(useMoQ){channel.onstatus=linkStatus;channel.onclose=linkClosed;}
   }
+  /* ---- a new host during the match ---- */
+  let taken=null;                          // what this player took over, until the worker has it
+  const newCouncil=()=>new window.IronholdHandover.Council({ids:people,me,order:turns,host:hostId,epoch:matchRevision,now:performance.now()});
+  const newMatchId=()=>(typeof crypto!=='undefined'&&crypto.randomUUID)?crypto.randomUUID():String(performance.now());
+  function councilTick(){
+    if(!council)return;
+    const now=performance.now(),change=council.update(now,snap?.state==='playing'?snap.away:[]);
+    if(change?.lead)startHosting();
+    else if(change?.follow)isHost?stopHosting(change):followHost(change);
+    const said=council?.message(now);
+    if(said)for(const id of people)if(id!==me)send('peer',said,id);
+  }
+  function dropChannel(){channel.onmessage=channel.onstatus=channel.onclose=null;channel.close();channel=null;}
+  function forgetPackets(){
+    lastInputAck=-1;unackedInputs=[];outbox.clear();workerTick=null;hostTickOffset=0;connected=false;readyAcked=false;
+    others.forEach(o=>o.clear());
+  }
+  /** The host is gone and it is this player's turn. */
+  function startHosting(){
+    const was=hostId,live=G.started&&!G.over&&['countdown','playing'].includes(snap?.state);
+    role='host';isHost=true;isClient=false;hostId=me;
+    matchId=newMatchId();matchRevision=stability.nextMatchRevision(matchRevision);
+    // Said before the worker is up, so that the others turn to this player at once.
+    council.lead(matchRevision);for(const id of people)if(id!==me)send('peer',council.message(performance.now()),id);
+    forgetPackets();dropChannel();council=null;
+    hostCore=buildCore();if(live)hostCore.restore(snap);
+    taken=live?{snapshot:snap,was,shotSeq:fireSeq}:null;
+    inWorker=q.get('worker')!=='0'&&typeof Worker!=='undefined';
+    if(inWorker){
+      startWorkerHost(true);
+      if(live)link={waiting:true,leftMs:1000};
+      if(G.started&&!G.over)workerLink.post('reset',{matchId,matchRevision,resume:taken});
+    }else{
+      attachChannel(openChannel(true));startPageHost();prediction=null;council=newCouncil();
+      if(G.started&&!G.over){match.reset({matchId,matchRevision,resume:taken});hostCore=match.core;}
+      taken=null;
+    }
+    if(localReady&&!live&&!G.over){const {guns,kit,gear,skins}=myGuns();if(inWorker)workerLink.post('ready',{guns,kit,gear,skins});else match.setReady(guns,kit,gear,skins);}
+    if(G.started&&!G.over)feedNote('YOU ARE NOW THE HOST');
+  }
+  /** Another player has taken over from the host this player had. */
+  function followHost({follow,epoch}){
+    hostId=follow;council.follow(follow,epoch);connected=false;readyAcked=false;lastReceived=0;
+    if(!G.started)return;
+    send('hello');if(!G.over)feedNote(nameOf(follow)+' IS NOW THE HOST');
+  }
+  /** This player was hosting, lost contact, and is back to find that the others went on. */
+  function stopHosting(change){
+    if(G.started)snap={...hostCore,mode,remainingTicks:hostCore.matchTicks,away:[...hostCore.away||[]],arrival:performance.now()};
+    workerLink?.stop();workerLink=null;inWorker=false;match=null;hostCore=null;taken=null;
+    if(channel)dropChannel();
+    role='client';isHost=false;isClient=true;hostId=change.follow;
+    if(!prediction){prediction=buildCore(myGuns());prediction.startImmediately();}
+    forgetPackets();link=new window.IronholdLink.LinkHealth();clientMatchReady=snap?.state==='playing';
+    attachChannel(openChannel(true));council=newCouncil();followHost(change);
+  }
   if(inWorker)startWorkerHost();
-  else{attachChannel(channel);if(isHost)startPageHost();}
+  else{attachChannel(channel);if(isHost)startPageHost();if(many)council=newCouncil();}
+  // Not in the drawing loop, which stops in a hidden window.
+  if(many)setInterval(councilTick,window.IronholdHandover.HANDOVER.everyMs);
   function reset(){
     ready=true;halted=false;localReady=false;reloadRequest=false;ended=false;enteredMatch=false;fireSeq=0;lastSnapshotTick=-1;previousLifeId=-1;
     snap=null;endScore=null;lastSnapshotArrival=0;lastLifeNotice='';lastInputAck=-1;unackedInputs=[];facedLife=-1;
@@ -10373,8 +10454,8 @@ const localMP = (() => {
     if(mode==='pvp'){duelShown.us=duelShown.them=-1;showDuelScore(0,0);}G.time=ruleSet.matchTicks/60;if(gunGameOn)gunGame.reset();$('killMsg').className='';aiTimelines.forEach(t=>t.clear());
     correctionCount=0;document.getElementById('mpLife').classList.remove('on');
     if(isHost){connected=false;
-      matchId=(typeof crypto!=='undefined'&&crypto.randomUUID)?crypto.randomUUID():String(performance.now());
-      matchRevision=stability.nextMatchRevision(matchRevision);
+      matchId=newMatchId();
+      matchRevision=stability.nextMatchRevision(matchRevision);taken=null;if(council)council.epoch=matchRevision;
       try{sessionStorage.setItem(epochKey,String(matchRevision));}catch{}
       if(inWorker){workerTick=null;hostCore=buildCore();
         prediction=buildCore(myGuns());prediction.startImmediately();inputSeq=0;link={waiting:false,leftMs:0};
@@ -10419,7 +10500,7 @@ const localMP = (() => {
     readyButton.disabled=localReady;
     readyButton.textContent=localReady?'READY ✓':'READY UP';
     lobbyText.textContent=state==='countdown'?'MATCH BEGINS IN '+Math.ceil(countdown/60)+'…':
-      localReady?'READY — WAITING FOR OTHER PLAYER'+(many?'S':''):waitText+' TO READY UP';
+      localReady?'READY — WAITING FOR OTHER PLAYER'+(many&&bots.length<count-2?'S':''):waitText+' TO READY UP';
   }
   readyButton.addEventListener('click',e=>{
     e.stopPropagation();if(!ready)return;
@@ -10442,10 +10523,10 @@ const localMP = (() => {
     }
   }
   if(solo){
-    lobby.classList.add('solo');lobby.querySelector('strong').textContent='1V1 PRACTICE';
-    document.querySelector('.slug.br').textContent='1V1 AGAINST A BOT · 03:00 ON THE CLOCK';
-    document.querySelector('#startScreen .hint').textContent='FIRST TO 10 KILLS WINS';
-    $('duel').querySelector('.them:last-child').textContent='BOT';
+    lobby.classList.add('solo');lobby.querySelector('strong').textContent=(many?teams?'2V2':'FREE-FOR-ALL':'1V1')+' PRACTICE';
+    if(!many)document.querySelector('.slug.br').textContent='1V1 AGAINST A BOT · 03:00 ON THE CLOCK';
+    if(!many)document.querySelector('#startScreen .hint').textContent='FIRST TO 10 KILLS WINS';
+    if(!many)$('duel').querySelector('.them:last-child').textContent='BOT';
   }
   function requestReload(){reloadRequest=true;reloadPressCounter++;}
   function requestThrow(){throwPressCounter++;}
@@ -10458,7 +10539,7 @@ const localMP = (() => {
     const seq=++fireSeq,aim=vec(dir),w=WEAPONS[player.weapon];
     const weapon=w.id,view=at&&Number.isFinite(at.view)?Math.round(at.view*1000)/1000:undefined;
     if(inWorker){
-      prediction.players.p1.mag=Math.max(0,prediction.players.p1.mag-1);
+      prediction.players[me].mag=Math.max(0,prediction.players[me].mag-1);
       workerLink.post('shot',{seq,aim,weapon,view});
     }else if(isHost)match.fire({seq,aim,weapon});
     else if(connected&&matchId){
@@ -10518,12 +10599,12 @@ const localMP = (() => {
     lobby.lastElementChild.textContent='Everyone must ready up to start the countdown.';
   }
   if(gunGameOn)document.querySelector('#startScreen .hint').textContent='TWO KILLS WITH EACH GUN — FIRST TO FINISH THE LADDER WINS';
-  return {role,mode,solo,gunGame:gunGameOn,winKills,scores,isDraw,group:many?(teams?'teams':'ffa'):null,standings,isHost,isClient,others,laserUsers,step,reset,showLobby,requestReload,requestThrow,onClientFired:fire,
+  return {get role(){return role;},get hostId(){return hostId;},mode,solo,gunGame:gunGameOn,winKills,scores,isDraw,group:many?(teams?'teams':'ffa'):null,standings,get isHost(){return isHost;},get isClient(){return isClient;},others,laserUsers,step,reset,showLobby,requestReload,requestThrow,onClientFired:fire,
     onLocalFired:fire,markHit,shown:()=>shown,requestJump,targetForEnemy,presentation,recordFrame:ms=>frameMs.add(ms),recordScript:ms=>scriptMs.add(ms),
     isPlaying,viewPos:()=>localView.sample(fixedClock.alpha),
     remoteState:()=>(isHost?hostCore:snap)?.players[others[0].id],
     damageRemoteFromAI:dmg=>isHost?hostCore.damage('p2',dmg,'ai'):false,
-    damageHostFromAI:dmg=>isHost?hostCore.damage('p1',dmg,'ai'):false,
+    damageHostFromAI:dmg=>isHost?hostCore.damage(me,dmg,'ai'):false,
     broadcastEnd:win=>{if(match)match.end(win);}, // a worker has already told the other player
     timeoutWin:()=>{const {us,them}=scores();return isHost&&us>them;},
     matchReason:()=>isHost?hostCore?.reason:snap?.reason,

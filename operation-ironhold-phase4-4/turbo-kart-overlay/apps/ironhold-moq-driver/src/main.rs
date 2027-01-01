@@ -5,7 +5,7 @@
 use std::{fs, io::{Read, Write}, net::SocketAddr, path::Path, sync::Arc, time::{Duration, SystemTime, UNIX_EPOCH}};
 use anyhow::{anyhow, bail, Context, Result};
 use futures::StreamExt;
-use holochain_moq_mesh::{DeliveryMode, MeshConfig, MeshSession, PeerBinding, RaceId, TrackName};
+use holochain_moq_mesh::{DeliveryMode, DialPolicy, MeshConfig, MeshSession, PeerBinding, RaceId, TrackName};
 use holochain_moq_mesh_iroh::{EndpointAddr, EndpointId, IrohConfig, IrohMeshTransport, Reach, SecretKey};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -27,6 +27,11 @@ struct Config {
     peer_endpoint_id: String, peer_ip: SocketAddr,
     bind_ip: SocketAddr, key_file: String,
     content_sha256: String, expires_unix: u64,
+    /// Three or four players: any of them may have to host, so both ends may send
+    /// what a host sends and what a joining player sends. `role` then only tells
+    /// the two ends apart. Who is hosting is for the game to decide.
+    #[serde(default)]
+    either: bool,
 }
 
 fn now_secs() -> Result<u64> { Ok(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs()) }
@@ -67,8 +72,14 @@ fn packet_track(c: &Config, role: &str, kind: &str) -> String {
     format!("{GAME}/v2/{}/{}/{role}/{kind}", c.room, c.mode)
 }
 fn opposite(c: &Config) -> &'static str { if c.role == "host" { "client" } else { "host" } }
+/// The role a packet is sent in. Fixed by the config, or either of the two.
+fn sender_role<'a>(p: &Value, c: &Config, fixed: &'a str) -> &'a str {
+    if !c.either { return fixed; }
+    match p.get("role").and_then(Value::as_str) { Some("host") => "host", Some("client") => "client", _ => fixed }
+}
 fn text<'a>(v: &'a Value, name: &str) -> Option<&'a str> { v.get(name)?.as_str() }
 fn kind_for_packet(p: &Value, c: &Config, role: &str) -> Result<&'static str> {
+    let role = sender_role(p, c, role);
     if p.get("version") != Some(&json!(2)) || text(p,"game") != Some(GAME)
         || text(p,"room") != Some(c.room.as_str()) || text(p,"mode") != Some(c.mode.as_str())
         || text(p,"role") != Some(role) || text(p,"session_id") != Some(c.session_id.as_str()) { bail!("envelope/session mismatch"); }
@@ -87,6 +98,7 @@ fn kind_for_packet(p: &Value, c: &Config, role: &str) -> Result<&'static str> {
             "shot" | "hello" | "ready" if role=="client" => "events",
             "ack" | "hit-confirmed" | "match-end" if role=="host" => "events",
             "ping" | "pong" => "control",
+            "peer" if c.either => "control",
             _ => bail!("message type disallowed for this peer role"),
         }
     };
@@ -118,12 +130,12 @@ fn decompress(raw: &[u8], kind: &str) -> Result<Value> {
 fn proof(c: &Config) -> Value {
     json!({"game":GAME,"app_protocol":2,"role":c.role,"room":c.room,"mode":c.mode,
         "session_id":c.session_id,"content_sha256":c.content_sha256,"expires_unix":c.expires_unix,
-        "local_agent":c.local_agent,"peer_agent":c.peer_agent})
+        "local_agent":c.local_agent,"peer_agent":c.peer_agent,"either":c.either})
 }
 fn verify_proof(v: &Value,c: &Config) -> Result<()> {
     let expected=json!({"game":GAME,"app_protocol":2,"role":opposite(c),"room":c.room,"mode":c.mode,
         "session_id":c.session_id,"content_sha256":c.content_sha256,"expires_unix":c.expires_unix,
-        "local_agent":c.peer_agent,"peer_agent":c.local_agent});
+        "local_agent":c.peer_agent,"peer_agent":c.local_agent,"either":c.either});
     if v != &expected || now_secs()? >= c.expires_unix { bail!("peer did not prove pinned session parameters"); }
     Ok(())
 }
@@ -167,7 +179,9 @@ async fn main() -> Result<()> {
     let transport=IrohMeshTransport::bind(conf,&c.local_agent).await?;
     eprintln!("Ironhold MoQ draft16 listening at {:?}; pinned remote {}",transport.addr(Duration::ZERO).await,c.peer_endpoint_id);
     let peer=EndpointAddr::new(peer_id).with_ip_addr(c.peer_ip);
-    let mesh_config=MeshConfig{dial_attempts:24,dial_retry:Duration::from_secs(1),dial_deadline:Some(Duration::from_secs(40)),..MeshConfig::default()};
+    // Between two joining players, dialing from both ends also opens each one's firewall.
+    let dial_policy=if c.either {DialPolicy::BothDial} else {DialPolicy::LowerDials};
+    let mesh_config=MeshConfig{dial_policy,dial_attempts:24,dial_retry:Duration::from_secs(1),dial_deadline:Some(Duration::from_secs(40)),..MeshConfig::default()};
     eprintln!("IRONHOLD_MOQ_STAGE mesh_start role={}", c.role);
     let (mesh,_events)=MeshSession::start(transport,c.local_agent.clone(),RaceId::new(c.session_id.clone())?,
         vec![PeerBinding{agent:c.peer_agent.clone(),addr:peer}],mesh_config)?;
@@ -201,7 +215,7 @@ async fn main() -> Result<()> {
     // against the pinned remote role and session before crossing native IPC.
     let mut subscriptions = Vec::new();
     for lane in ["inputs","snapshots","events","control","receipts"] {
-        let wanted=if c.role=="host" {lane!="snapshots"} else {lane!="inputs"};
+        let wanted=c.either || if c.role=="host" {lane!="snapshots"} else {lane!="inputs"};
         if !wanted {continue;}
         let mode=if ["inputs","snapshots"].contains(&lane) {DeliveryMode::Latest} else {DeliveryMode::ReliableOrdered};
         let mut sub=mesh.subscribe(&c.peer_agent,track(lane)?,mode)?;
@@ -239,7 +253,9 @@ async fn main() -> Result<()> {
     }
 
     // All publisher objects live until the process terminates. No self-echo.
-    let mut latest=mesh.publish(track(if c.role=="host" {"snapshots"}else{"inputs"})?,DeliveryMode::Latest)?;
+    let own=if c.role=="host" {"snapshots"}else{"inputs"};
+    let mut latest=mesh.publish(track(own)?,DeliveryMode::Latest)?;
+    let mut other=if c.either {Some(mesh.publish(track(if own=="inputs" {"snapshots"}else{"inputs"})?,DeliveryMode::Latest)?)}else{None};
     let mut events=mesh.publish(track("events")?,DeliveryMode::ReliableOrdered)?;
     let mut control=mesh.publish(track("control")?,DeliveryMode::ReliableOrdered)?;
     let mut receipts=mesh.publish(track("receipts")?,DeliveryMode::ReliableOrdered)?;
@@ -267,7 +283,8 @@ async fn main() -> Result<()> {
             eprintln!("IRONHOLD_MOQ_PACKET published role={} lane={} bytes={}", c.role, lane, data.len());
         }
         match lane {
-            "inputs"|"snapshots"=>{latest.send(data)?;},
+            "inputs"|"snapshots" if lane==own=>{latest.send(data)?;},
+            "inputs"|"snapshots"=>{other.as_mut().ok_or_else(||anyhow!("lane not open"))?.send(data)?;},
             "events"=>{events.send(data)?;},
             "control"=>{control.send(data)?;},
             "receipts"=>{receipts.send(data)?;},
@@ -290,7 +307,7 @@ mod tests {
             local_agent:"uhCAk-ironhold-host".into(),peer_agent:"uhCAk-ironhold-client".into(),
             peer_endpoint_id:"not-used".into(),peer_ip:"127.0.0.1:1234".parse().unwrap(),
             bind_ip:"127.0.0.1:1235".parse().unwrap(),key_file:"/no/file".into(),
-            content_sha256:"f".repeat(64),expires_unix:now_secs().unwrap()+3600}
+            content_sha256:"f".repeat(64),expires_unix:now_secs().unwrap()+3600,either:false}
     }
     #[test]
     fn packet_gating() {
@@ -318,6 +335,23 @@ mod tests {
         let packet=json!({"version":2,"game":GAME,"room":c.room,"mode":c.mode,"role":"client",
             "session_id":c.session_id,"track":packet_track(&c,"client","snapshots"),"payload":msg.to_string()});
         assert!(kind_for_packet(&packet,&c,"client").is_err());
+    }
+    #[test]
+    fn either_end_may_host_only_when_the_config_says_so() {
+        let mut c=config();c.role="client".into();
+        let packet=|kind:&str,lane:&str,role:&str|{let msg=json!({"type":kind,"room":"room1","mode":"coop","role":role});
+            json!({"version":2,"game":GAME,"room":"room1","mode":"coop","role":role,"session_id":"abc123",
+                "track":packet_track(&config(),role,lane),"payload":msg.to_string()})};
+        assert!(kind_for_packet(&packet("snapshot","snapshots","host"),&c,"client").is_err());
+        assert!(kind_for_packet(&packet("peer","control","client"),&c,"client").is_err());
+        c.either=true;
+        assert_eq!(kind_for_packet(&packet("snapshot","snapshots","host"),&c,"client").unwrap(),"snapshots");
+        assert_eq!(kind_for_packet(&packet("input","inputs","client"),&c,"client").unwrap(),"inputs");
+        assert_eq!(kind_for_packet(&packet("peer","control","client"),&c,"client").unwrap(),"control");
+        assert!(kind_for_packet(&packet("snapshot","snapshots","client"),&c,"client").is_err());
+        let mut proven=proof(&c);proven["role"]=json!("host");proven["local_agent"]=json!(c.peer_agent);proven["peer_agent"]=json!(c.local_agent);
+        assert!(verify_proof(&proven,&c).is_ok());
+        proven["either"]=json!(false);assert!(verify_proof(&proven,&c).is_err());
     }
     #[test]
     fn pinned_proof() {

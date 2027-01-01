@@ -14,7 +14,7 @@ ul{list-style:none;margin:10px 0 14px;padding:0}li{padding:7px 0;border-top:1px 
 <main><h1>OPERATION IRONHOLD</h1>
 <p id="error" role="alert" hidden></p>
 <div id="idle">
-<section><h2>Host a match</h2><p>You get a code to read out to whoever is joining. Free-for-all is for three or four players.</p>
+<section><h2>Host a match</h2><p>You get a code to read out to whoever is joining. 2v2 and free-for-all are for up to four players, and bots can take the empty places.</p>
 <p><label>Map: <select id="map">__MAPS__</select></label></p>
 <div class="row"><button id="pvp">Host 1v1</button><button id="gungame" class="plain">Host gun game</button><button id="teams" class="plain">Host 2v2</button><button id="ffa" class="plain">Host free-for-all</button><button id="coop" class="plain">Host co-op</button></div></section>
 <section><h2>Join a match</h2><p>Type the code from the host's screen.</p>
@@ -32,6 +32,7 @@ ul{list-style:none;margin:10px 0 14px;padding:0}li{padding:7px 0;border-top:1px 
 <p>Everyone else opens Ironhold, types this code and clicks Join.</p>
 <p id="groupNets" hidden><label>If someone can't connect, try another network: <select id="groupNet"></select></label></p></div>
 <h2 id="lobbyTitle"></h2><ul id="lobbyList"></ul>
+<p id="fills" hidden><label>Empty places: <select id="fill"><option value="easy">Easy bots</option><option value="regular">Regular bots</option><option value="hard">Hard bots</option><option value="">Leave empty</option></select></label></p>
 <p id="mates" hidden><label>Your teammate: <select id="mate"></select></label></p>
 <p id="lobbyNote" role="status"></p><div class="row"><button id="go">Start match</button><button class="plain stop">Leave</button></div></section>
 <section id="busy" hidden><h2 id="busyText"></h2><p>If your firewall asks, allow Ironhold on private networks.</p><button class="plain stop">Cancel</button></section>
@@ -78,18 +79,24 @@ function drawGroup(s){
   if(host&&groupCodes!==JSON.stringify(s.codes)){groupCodes=JSON.stringify(s.codes);
     $('groupNet').replaceChildren(...s.codes.map(c=>new Option(`${c.name} (${c.ip})`,c.code)));
     $('groupNets').hidden=s.codes.length<2;$('groupShow').textContent=s.codes[0].code;}
-  const n=s.players.length,number=id=>'Player '+id.slice(1),full=s.teams&&n===s.most,rest=s.players.filter(id=>id!==s.you);
+  const n=s.players.length,number=id=>'Player '+id.slice(1),all=[...s.players,...s.bots],full=s.teams&&all.length===s.most,rest=s.players.filter(id=>id!==s.you);
   $('lobbyTitle').textContent=(s.game==='teams'?'2v2':'Free-for-all')+`: ${n} of ${s.most} players`;
-  $('lobbyList').replaceChildren(...s.players.map((id,i)=>{const li=document.createElement('li');
-    li.textContent=number(id)+(id===s.you?' (you)':'')+(id==='p1'&&!host?' (host)':'')+(host&&i?`, ${s.ips[i-1]}`:'')
+  const named=id=>s.bots.includes(id)?'Bot'+(s.bots.length>1?' '+(s.bots.indexOf(id)+1):''):number(id);
+  $('lobbyList').replaceChildren(...all.map((id,i)=>{const li=document.createElement('li');
+    li.textContent=named(id)+(id===s.you?' (you)':'')+(id==='p1'&&!host?' (started the lobby)':'')+(s.measured&&id===s.order[0]?', best connection':'')+(host&&i&&i<n?`, ${s.ips[i-1]}`:'')+(s.bots.includes(id)?`, until someone joins`:'')
       +(full&&id!==s.you?s.teams[id]===s.teams[s.you]?', your teammate':', opponent':'');return li;}));
-  $('mates').hidden=!(host&&full);$('mate').replaceChildren(...rest.map(id=>new Option(number(id),id)));
-  if(full)$('mate').value=rest.find(id=>s.teams[id]===s.teams[s.you]);
-  $('go').hidden=!host;$('go').disabled=n<s.least;
-  $('lobbyNote').textContent=n<s.least?`Waiting for ${s.least-n} more.`:host?(n<s.most?'You can start now or wait for one more.':'Everyone is in.'):'Waiting for the host to start.';
+  $('fills').hidden=!(host&&n<s.most);$('fill').value=s.skill||'';
+  $('mates').hidden=!(host&&full&&rest.length);$('mate').replaceChildren(...rest.map(id=>new Option(number(id),id)),...(s.bots.length?[new Option('A bot','bot')]:[]));
+  if(full)$('mate').value=rest.find(id=>s.teams[id]===s.teams[s.you])||'bot';
+  $('go').hidden=!host;$('go').disabled=!s.set;
+  $('lobbyNote').textContent=host&&n===1&&s.set?'Wait for others to join, or start now to play with the bots alone.':n<s.least?`Waiting for ${s.least-n} more.`:host?(!s.set?'Getting everyone connected…':n<s.most?`You can start now or wait for ${s.most-n>1?'more players':'one more'}.`:'Everyone is in.'):'Waiting for Player 1 to start.';
+  if(s.measured&&n>1&&n>=s.least)$('lobbyNote').textContent+=s.order[0]===s.you?' You have the best connection, so your PC will run the match.':` ${number(s.order[0])} has the best connection, so their PC will run the match.`;
 }
 {const drawPair=draw;draw=s=>{drawPair(s);drawGroup(s);};}
 $('groupNet').onchange=()=>$('groupShow').textContent=$('groupNet').value;
 $('mate').onchange=()=>call('partner',{id:$('mate').value});$('go').onclick=()=>call('start');
-$('teams').onclick=()=>call('lobby',{game:'teams',map:map()});$('ffa').onclick=()=>call('lobby',{game:'ffa',map:map()});
+// Who takes the empty places is remembered for next time.
+let fill='regular';try{fill=localStorage.getItem('ironhold-fill')??fill;}catch{}
+$('fill').onchange=()=>{fill=$('fill').value;try{localStorage.setItem('ironhold-fill',fill);}catch{}call('bots',{bots:fill||null});};
+$('teams').onclick=()=>call('lobby',{game:'teams',bots:fill||null,map:map()});$('ffa').onclick=()=>call('lobby',{game:'ffa',bots:fill||null,map:map()});
 </script></html>

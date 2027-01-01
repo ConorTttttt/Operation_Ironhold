@@ -1,4 +1,5 @@
-/* A practice opponent for a player on their own. It stands in for the connection to a
+/* A bot: a practice opponent, or a stand-in for an empty place in a match of three or
+ * four. It stands in for the connection to a
  * joining player: the match sends it the same snapshots and it answers with the same
  * inputs and shots, so it moves, reloads, aims and dies by the rules everyone else does.
  * It can only miss, wait or look the wrong way, never cheat on speed, ammo or damage.
@@ -107,10 +108,11 @@
 
   /* ---- deciding what to do ------------------------------------------------ */
   class Brain{
-    constructor({world,body,weapons,skill='regular',random=Math.random,paths=null}){
-      Object.assign(this,{world,weapons,random,skill:SKILLS[skill]||SKILLS.regular});
+    constructor({world,body,weapons,skill='regular',random=Math.random,paths=null,turnOf=0}){
+      // turnOf: 0 to 3. Looking around is the slow part, so several bots take turns at it.
+      Object.assign(this,{world,weapons,random,turnOf,skill:SKILLS[skill]||SKILLS.regular});
       this.paths=paths||new Paths(world,body);
-      this.lifeId=null;this.seq=0;this.shots=0;this.reload=0;this.jump=0;this.toss=0;this.smoke=[];this.newLife(null);
+      this.foeId=null;this.pickAt=0;this.lifeId=null;this.seq=0;this.shots=0;this.reload=0;this.jump=0;this.toss=0;this.smoke=[];this.newLife(null);
     }
     between([a,b]){return a+(b-a)*this.random();}
     newLife(p){
@@ -128,11 +130,50 @@
       const d={x:to.x-from.x,y:to.y-from.y,z:to.z-from.z},n=Math.hypot(d.x,d.y,d.z);
       return n<.1||!Items.hidden(from,to,this.smoke)&&this.world.worldRayDistance(from,{x:d.x/n,y:d.y/n,z:d.z/n},n)>=n-.05;
     }
-    /** One 60th of a second. me and foe are players from the snapshot; shots are the
-     *  other player's recent ones. Returns an input, and a shot when it fires. */
-    think({me,foe,tick,shots=[],items=[]}){
+    /** Starts on another enemy knowing nothing about them, as if they had just come along. */
+    face(id){
+      if(id===this.foeId)return;
+      Object.assign(this,{foeId:id,sees:false,headOnly:false,onTarget:0,unseen:Infinity,known:null,way:[],goal:null,thinkAt:0,
+        trail:[],stale:0,foeHealth:0,duck:false,tossUntil:0,heardShot:-1});
+    }
+    /** Which of several enemies to fight: the nearest in sight, or else the nearest it can
+     *  hear shooting. It stays with the one it has unless another is clearly nearer, and
+     *  doesn't look away from a fight for someone it can't see. */
+    choose({me,foes,tick,shots}){
+      const ids=Object.keys(foes),now=foes[this.foeId];
+      if(now?.alive&&tick<this.pickAt)return;
+      if(ids.length<2){this.face(ids[0]);return;}
+      this.pickAt=tick+12-(tick+this.turnOf)%12;
+      const eye=this.eye(me);let best=null,least=Infinity;
+      const away=id=>Math.hypot(foes[id].x-me.x,foes[id].y-me.y,foes[id].z-me.z)-(id===this.foeId?6:0);
+      for(const id of ids.filter(id=>foes[id].alive).sort((a,b)=>away(a)-away(b))){
+        const foe=foes[id],near=away(id),mine=id===this.foeId;
+        if(near>=least)break; // even in plain sight it would come second
+        const dist=near+(mine?6:0);
+        const ahead=Math.abs(turn(Math.atan2(me.x-foe.x,me.z-foe.z),this.yaw))<.95;
+        const seen=mine&&this.sees||dist<62&&ahead&&this.clear(eye,{x:foe.x,y:foe.y+(foe.crouch?1.08:1.72)*.63,z:foe.z});
+        const heard=shots.some(s=>s.by===id&&tick-s.tick<20);
+        const score=near+(seen?0:heard?40:80);
+        if(score<least){least=score;best=id;}
+      }
+      if(best)this.face(best);else if(!now)this.face(ids[0]); // all down: wait near the one it has
+    }
+    /** Would a shot that way go into a friend who is nearer than the target? */
+    friendInWay(eye,aim,dist,friends){
+      return friends.some(f=>{
+        if(!f.alive)return false;
+        const x=f.x-eye.x,y=f.y+.95-eye.y,z=f.z-eye.z,along=x*aim.x+y*aim.y+z*aim.z;
+        return along>0&&along<dist&&Math.hypot(x-aim.x*along,z-aim.z*along)<.55&&Math.abs(y-aim.y*along)<1.05;
+      });
+    }
+    /** One 60th of a second. me, foes and friends are players from the snapshot, foes by id;
+     *  shots are everyone else's recent ones. Returns an input, and a shot when it fires. */
+    think({me,foes,friends=[],tick,shots=[],items=[]}){
       const s=this.skill;
       if(this.lifeId!==me.lifeId)this.newLife(me);
+      if(me.alive)this.smoke=Items.clouds(items,tick);
+      if(me.alive||!foes[this.foeId])this.choose({me,foes,tick,shots});
+      const foe=foes[this.foeId];shots=shots.filter(x=>!x.by||x.by===this.foeId);
       const idle={seq:++this.seq,forward:0,strafe:0,yaw:this.yaw,pitch:this.pitch,sprint:false,crouch:false,
         jump:false,reload:false,weapon:this.gun,ads:false,jumpPress:this.jump,reloadPress:this.reload,throwPress:this.toss,heal:false};
       if(!me.alive)return {input:idle};
@@ -141,7 +182,6 @@
       const gun=this.weapons[me.weapon],like=GUNS[gun.id]||GUNS.rifle;
       const eye=this.eye(me),dist=Math.hypot(foe.x-me.x,foe.y-me.y,foe.z-me.z);
       this.trail.push({x:foe.x,y:foe.y,z:foe.z});if(this.trail.length>s.lag+1)this.trail.shift();
-      this.smoke=Items.clouds(items,tick);
       this.notice({me,foe,eye,dist,tick,shots});
       const run=this.flee(me,items,tick),throwing=!run&&this.lob(me,eye,tick);this.mend(me,!!run||throwing);
 
@@ -206,8 +246,9 @@
         weapon:this.gun,reloadPress:this.reload,jumpPress:this.jump,throwPress:this.toss,heal:this.heal};
       let shot=null;
       if(engaged&&aimed&&!busy&&me.mag>0&&!foe.shield&&foe.alive&&tick>=this.nextShot&&dist<gun.range*.8){
-        shot={seq:++this.shots,after:input.seq,weapon:gun.id,view:tick,
-          aim:{x:-Math.sin(this.yaw)*Math.cos(this.pitch),y:Math.sin(this.pitch),z:-Math.cos(this.yaw)*Math.cos(this.pitch)}};
+        const aim={x:-Math.sin(this.yaw)*Math.cos(this.pitch),y:Math.sin(this.pitch),z:-Math.cos(this.yaw)*Math.cos(this.pitch)};
+        if(this.friendInWay(eye,aim,dist,friends)){if(!this.side)this.sideFor=0;return {input,shot};}
+        shot={seq:++this.shots,after:input.seq,weapon:gun.id,view:tick,aim};
         if(gun.auto){
           if(this.left<=0)this.left=Math.round(this.between(s.burst));
           this.nextShot=tick+(--this.left>0?Math.ceil(3600/gun.rpm):this.between(s.rest)/TICK);
@@ -219,7 +260,7 @@
     notice({me,foe,eye,dist,tick,shots}){
       const total=me.hp+me.armor,hurt=total<this.hp-.01;this.hp=total;
       if(tick>=this.thinkAt){
-        this.thinkAt=tick+4;
+        this.thinkAt=tick+4-(tick+this.turnOf)%4;
         const bearing=Math.abs(turn(Math.atan2(me.x-foe.x,me.z-foe.z),this.yaw));
         const inView=bearing<(this.unseen<4?1.4:.95),head=foe.crouch?1.08:1.72;
         const was=this.sees;
@@ -302,7 +343,7 @@
       }
       // Drop squares already passed, then cut across to the furthest one in a straight line.
       while(this.way.length>1&&Math.hypot(this.way[0].x-me.x,this.way[0].z-me.z)<.45)this.way.shift();
-      if(tick%6===0)for(let i=Math.min(14,this.way.length-1);i>0;i--)
+      if((tick+this.turnOf)%6===0)for(let i=Math.min(14,this.way.length-1);i>0;i--)
         if(this.paths.straight(me,this.way[i])){this.way.splice(0,i);break;}
       const to=this.way[0];
       return {yaw:Math.atan2(me.x-to.x,me.z-to.z),far:this.way.length>4};
@@ -322,8 +363,8 @@
   }
 
   /* ---- posing as a connection --------------------------------------------- */
-  /** The same shape as the real connections: see link-health.js. */
-  function connect({room,mode='pvp',...options}){
+  /** The same shape as the real connections: see link-health.js. me: which player it is. */
+  function connect({room,mode='pvp',me='p2',...options}){
     const brain=new Brain(options);let matchId=null;
     const send=(type,data)=>channel.onmessage?.({data:{type,role:'client',mode,room,...data}});
     const channel={onmessage:null,close(){channel.onmessage=null;},
@@ -333,11 +374,26 @@
         if(m.type==='ack'&&m.matchId!==matchId){matchId=m.matchId;brain.newLife(null);send('ready',{matchId,revision:1});}
         else if(m.type==='ping'){send('pong',{nonce:m.nonce});channel.nudge();}
         else if(m.type==='snapshot'&&m.snapshot.state==='playing'&&m.snapshot.matchId===matchId){
-          const {players,tick,shots,items}=m.snapshot,{input,shot}=brain.think({me:players.p2,foe:players.p1,tick,shots,items});
+          const {players,teams,tick,shots,items}=m.snapshot,foes={},friends=[];
+          for(const id in players)if(id!==me){if(teams&&teams[id]===teams[me])friends.push(players[id]);else foes[id]=players[id];}
+          const {input,shot}=brain.think({me:players[me],foes,friends,tick,shots,items});
           send('input',{matchId,input});if(shot)send('shot',{matchId,...shot});
         }
       }};
     return channel;
   }
-  return Object.freeze({connect,Brain,Paths,SKILLS});
+  /** Puts bots in some places of a match of three or four. `net` is the connection to the
+   *  real players, which already says who each message is to and from, or null when there
+   *  are none. Messages for a bot never reach it. */
+  function fill(net,{ids,...options}){
+    const all=net||{onmessage:null,postMessage(){},close(){}},paths=new Paths(options.world,options.body);
+    const bots=Object.fromEntries(ids.map((id,i)=>[id,connect({...options,paths,me:id,turnOf:i})]));
+    const send=all.postMessage.bind(all),close=all.close.bind(all);
+    for(const id of ids)bots[id].onmessage=({data})=>all.onmessage?.({data,from:id});
+    all.postMessage=(m,to)=>{if(bots[to])bots[to].postMessage(m);else send(m,to);};
+    all.nudge=()=>{for(const id of ids)bots[id].nudge();};
+    all.close=()=>{for(const id of ids)bots[id].close();close();};
+    return all;
+  }
+  return Object.freeze({connect,fill,Brain,Paths,SKILLS});
 });

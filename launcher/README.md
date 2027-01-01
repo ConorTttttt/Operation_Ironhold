@@ -11,6 +11,12 @@ The first page also opens two kinds of practice, with no code, connection or sec
 - **Fight a bot** is a 1v1 under the multiplayer rules, against an easy, regular or hard bot. The bot (`multiplayer/bot-player.js`) takes the place of the connection, so the match itself runs the same code as a real one.
 - **Fight the squad** is the original mission: one life, three minutes, 10 soldiers.
 
+## Bots in empty places
+
+In the lobby for 2v2 and free-for-all, the host chooses who takes the places nobody joins: easy, regular or hard bots, or nobody. Someone who joins takes a bot's place until the match starts. With bots on, the host can also start alone.
+
+Bots run in the background match on the host's PC and use no connection, so they take the last player numbers and can't host. If another player takes over as host, their PC runs the bots from then on. `multiplayer/bot-player.js` has the bots, and `tests/bots.cjs` plays whole matches with them.
+
 ## How it works
 
 - `main.cjs` unpacks the game, launcher and network driver to the player's app data folder and starts `app.cjs`.
@@ -19,11 +25,13 @@ The first page also opens two kinds of practice, with no code, connection or sec
 - Both PCs must have the same build. The app compares versions and says so if they differ.
 - A connection lasts up to 4 hours. Only for a home network: there is no relay and no Holochain admission.
 
-Network use: TCP 47445 on the host while it waits for a player, and UDP from 47443 up on both PCs for the match. A host of three or four players uses one UDP port per joining player: 47443, 47453 and 47463.
+Network use: TCP 47445 on the host while it waits for a player, and UDP from 47443 up on both PCs for the match. With three or four players every PC uses one UDP port per other player, 47443, 47453 and 47463, and 47473 to measure connections in the lobby.
 
 ## Three or four players
 
-2v2 needs four players and free-for-all three or four. Everyone joins a lobby with one code, and the host starts the match. The host runs one network driver per joining player, so each link is pinned to one player and the driver is the same as for two. The game page opens with `players`, `you` and, for 2v2, `teams` in its address, and every message between the host's page and the sidecar starts with the player's id, as in `p3{...}`.
+2v2 needs four players and free-for-all three or four. Everyone joins a lobby with one code, and whoever opened it starts the match. Every pair of players gets its own link, with one network driver per link on each PC, pinned to that one player. The page opens with `players`, `you`, `order` and, for 2v2, `teams` in its address, and every message between a page and its sidecar starts with the other player's id, as in `p3{...}`.
+
+**Who hosts.** In the lobby the PCs send each other small signed UDP packets (`quality.cjs`). The player with the best connections on average, slow answers and losses included, hosts, unless whoever opened the lobby is nearly as good. `order` in the address is that ranking. If the host goes silent for 2.5 seconds, or closes the game, the next in `order` who can reach more than half of the players on the field carries on from the last update they received. An old host who comes back plays on as an ordinary player. A grenade in the air at that moment is lost. See `multiplayer/host-handover.js`. In 1v1, gun game and co-op the host never changes.
 
 If someone drops out, the others play on. The missing player stands still for 3 seconds, then leaves the field until their messages come back.
 
@@ -40,4 +48,4 @@ The files land in `dist/`. Neither is signed. From the repository, with a driver
 
 ## Test
 
-`node --test launcher/tests/*.test.cjs` checks pairing. `launcher/tests/group-link.cjs` runs four copies through a lobby and a match with real network drivers and no browser, and `launcher/tests/group-match.cjs` plays a whole match in four browser pages. `launcher/tests/two-player.cjs` plays a short match between two running copies. The `Playtest app` workflow builds both files and does this on a real Windows machine.
+`node --test launcher/tests/*.test.cjs` checks pairing. `launcher/tests/group-link.cjs` runs four copies through a lobby and a match with real network drivers and no browser, and `launcher/tests/group-match.cjs` plays a whole match in four browser pages. `launcher/tests/host-handover.cjs` cuts off and then closes the host in such a match. `launcher/tests/two-player.cjs` plays a short match between two running copies. The `Playtest app` workflow builds both files and does this on a real Windows machine.

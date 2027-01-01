@@ -8,8 +8,8 @@ const {IDS:GUN_IDS,validPick,validKit}=require('../multiplayer/arsenal.js'),{val
 const {validGear,MAX_ITEMS}=require('../multiplayer/items.js');
 const PROTOCOL=1, MAX_MESSAGE=16384;
 const INPUT_FIELDS=new Set(['seq','forward','strafe','yaw','pitch','sprint','crouch','jump','reload','weapon','jumpPress','reloadPress','ads','heal','throwPress']);
-const FROM_CLIENT=new Set(['hello','ready','input','shot','ping','pong']);
-const FROM_HOST=new Set(['ack','snapshot','hit-confirmed','match-end','ping','pong']);
+const FROM_CLIENT=new Set(['peer','hello','ready','input','shot','ping','pong']);
+const FROM_HOST=new Set(['peer','ack','snapshot','hit-confirmed','match-end','ping','pong']);
 const ID=/^[a-zA-Z0-9_-]{1,48}$/;
 const goodNum=(v,lim=100000)=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=lim;
 const goodInt=v=>Number.isSafeInteger(v)&&v>=0;
@@ -50,6 +50,8 @@ function validateMessage(m,source){
  if(m.type==='shot'&&(m.after!==undefined&&!goodInt(m.after)))return false;
  if(m.type==='shot'&&(!goodInt(m.seq)||!ID.test(m.matchId||'')||(m.weapon!==undefined&&!GUN_IDS.includes(m.weapon))||(m.aim!==undefined&&!goodAim(m.aim))||(m.view!==undefined&&!goodView(m.view))))return false;
  if((m.type==='ping'||m.type==='pong')&&!goodInt(m.nonce))return false;
+ // Who a player can hear and whom they take for the host. See multiplayer/host-handover.js.
+ if(m.type==='peer'&&(!PLAYER.test(m.host||'')||!goodInt(m.epoch)||!Array.isArray(m.hears)||m.hears.length>3||!m.hears.every(id=>PLAYER.test(id))))return false;
  if(m.type==='snapshot'){
    const s=m.snapshot;
    if(!isObj(s)||!goodInt(s.tick)||!ID.test(s.matchId||'')||!['lobby','countdown','playing','finished'].includes(s.state)||!goodGroup(s)||!Array.isArray(s.ai)||s.ai.length>64)return false;
@@ -65,10 +67,11 @@ function validateMessage(m,source){
  if(m.type==='hit-confirmed'&&(!goodInt(m.seq)||!PLAYER.test(m.shooter)||!ID.test(m.target||'')))return false;
  return true;
 }
+/** source: the role the sender must have, or null when it may be either. */
 function parse(text,source,room,mode){
  if(typeof text!=='string'||Buffer.byteLength(text,'utf8')>MAX_MESSAGE)return null;
  let msg;try{msg=unpack(JSON.parse(text));}catch{return null;}
- return isObj(msg)&&msg.room===room&&msg.mode===mode&&validateMessage(msg,source)?msg:null;
+ return isObj(msg)&&msg.room===room&&msg.mode===mode&&validateMessage(msg,source??msg.role)?msg:null;
 }
 function encode(msg,role,{compact=false}={}){
  if(!validateMessage(msg,role))throw Error('invalid '+role+' gameplay message');
