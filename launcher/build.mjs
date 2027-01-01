@@ -3,7 +3,7 @@
  * Needs postject (npm), and osslsigncode for Windows. The Node binary must be the same version as the Node
  * running this script. See README.md.
  */
-import fs from 'node:fs';import path from 'node:path';import os from 'node:os';import {execFileSync} from 'node:child_process';
+import fs from 'node:fs';import path from 'node:path';import os from 'node:os';import {execFileSync} from 'node:child_process';import {gzipSync} from 'node:zlib';
 import {createRequire} from 'node:module';import {fileURLToPath} from 'node:url';
 const here=path.dirname(fileURLToPath(import.meta.url)),{sourceFiles,fingerprint,sha256,THREE}=createRequire(import.meta.url)('./files.cjs');
 const [target,driver,node,three,out]=process.argv.slice(2);
@@ -16,7 +16,13 @@ const entries=sourceFiles(path.resolve(here,'..')),driverPath=`driver/ironhold-m
 const build=fingerprint(entries.map(e=>({path:e.path,data:fs.readFileSync(e.from)})));
 const assets={...Object.fromEntries(entries.map(e=>[e.path,e.from])),[THREE.path]:path.resolve(three),[driverPath]:path.resolve(driver)};
 const manifest=path.join(work,'manifest.json');
-fs.writeFileSync(manifest,JSON.stringify({build,driver:driverPath,files:Object.keys(assets)}));
+// Packed where that helps: postject gives up on a Linux app with about 300 MB added to it.
+const files=Object.entries(assets).map(([file,from],i)=>{
+  const data=fs.readFileSync(from),small=gzipSync(data,{level:9}),packed=small.length<data.length*.95;
+  if(packed){assets[file]=path.join(work,`${i}.gz`);fs.writeFileSync(assets[file],small);}
+  return {path:file,sha256:sha256(data),packed};
+});
+fs.writeFileSync(manifest,JSON.stringify({build,driver:driverPath,files}));
 fs.writeFileSync(path.join(work,'sea.json'),JSON.stringify({main:path.join(here,'main.cjs'),output:path.join(work,'app.blob'),
   disableExperimentalSEAWarning:true,useCodeCache:false,useSnapshot:false,assets:{...assets,'manifest.json':manifest}}));
 execFileSync(process.execPath,['--experimental-sea-config',path.join(work,'sea.json')],{stdio:'inherit'});
