@@ -24,7 +24,7 @@ function start({three,config,weapons,map,body}){
     many?IronholdGroupTabs.connect({room,me}):new BroadcastChannel('ironhold-phase35-'+room);
   if(bots.length||standIns)channel=IronholdBot.fill(channel,{...bot,world,ids:bots});
   match=new IronholdHostMatch.HostMatch({mode,rules,ids,bots,host:me,teams,bufferHost:true,weapons,worldRayDistance:world.worldRayDistance,surfaceAt:world.surfaceAt,
-    env:{...IronholdMapCollision.motorEnv(world,body),...IronholdSpawns.duelOptions(world,body,rules)},
+    env:{...IronholdMapCollision.motorEnv(world,body),...IronholdSpawns.duelOptions(world,body,rules,ids.length)},
     rivals:transport==='bot'?ids.filter(id=>id!==me):[],send:(type,payload,to)=>channel.postMessage({type,role,mode,room,...payload},to),standIn:standIns?(id,yes)=>channel.standIn(id,yes):null,
     hooks:{hit:e=>post('hit',e),hurt:e=>post('hurt',e),news:e=>post('news',e),shot:shot=>post('remote-shot',{shot}),
       finished:core=>{const win=core.leaders().includes(me);match.end(win);

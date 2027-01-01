@@ -31,6 +31,8 @@
 
   /* The yard's own settings, and what any other map gets for those it leaves out. */
   const YARD={
+    /* how far the map reaches from its middle, each way, in metres */
+    half:30,
     /* ~31° elevation. Low enough that a 2.85m container throws a 4.7m shadow, which
        is what gives the yard its shape, and high enough that the warehouse doesn't
        drop a single black wedge across half the play area. */

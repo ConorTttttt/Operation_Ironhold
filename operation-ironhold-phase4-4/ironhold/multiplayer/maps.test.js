@@ -25,7 +25,7 @@ test('each map has a file the page loads before the light, and everything a matc
       assert.ok(at>html.indexOf('multiplayer/maps.js')&&at<html.indexOf('assets/light/baked-light.js'),id);
     }
     assert.equal(map.routes.length,10,'one round for each soldier');
-    for(const [x,z] of map.routes.flat())assert.ok(Math.abs(x)<=28&&Math.abs(z)<=28);
+    for(const [x,z] of map.routes.flat())assert.ok(Math.abs(x)<=map.half-2&&Math.abs(z)<=map.half-2);
     assert.ok(map.upper.every(i=>i<10));
   }
 });

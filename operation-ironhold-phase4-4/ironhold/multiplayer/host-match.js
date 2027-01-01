@@ -83,7 +83,7 @@
       this.shotQueue=[];this.shotInbox={};this.recentShots={};this.localShotSeq=0;this.matchId=matchId;this.matchRevision=matchRevision;
       this.core=new Duo.DuoHost({mode:this.mode,bufferInputs:true,rules:this.rules,bufferHost:this.bufferHost,ids:this.ids,host:this.host,teams:this.teams,...this.env,
         onThrow:(id,p)=>this.items.throwFrom(p,p.gear,id,this.core.tick)});
-      this.items=new Items.Field({ray:this.surfaceAt,onBlast:item=>this.blast(item)});
+      this.items=new Items.Field({half:this.env.half,ray:this.surfaceAt,onBlast:item=>this.blast(item)});
       this.history=new Hits.HitHistory({maxHistoryTicks:LAG.maxHistoryTicks});
       this.shots=new Hits.ShotAuthority({history:this.history,mode:this.mode,tickRate:60,maxRewindTicks:LAG.maxRewindTicks,
         weapons:this.weapons.map(w=>({id:w.id,rpm:w.rpm,range:w.range,damage:w.damage,
