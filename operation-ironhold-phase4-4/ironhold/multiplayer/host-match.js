@@ -106,7 +106,7 @@
           core.setReady(from);ack.readyRevision=m.revision;
         }
         this.send('ack',ack,from);
-      }else if(!peer.connected)return;
+      }else if(!peer.connected&&m.type!=='ping')return;   // a ping counts: a player who said hello before this match was made won't say it again
       else if(m.type==='input'&&m.matchId===this.matchId&&playing){
         peer.lastReceived=now;
         for(const c of m.prev||[])core.accept(c,from);
@@ -116,7 +116,7 @@
         peer.lastReceived=now;
         this.receiveShot(m,from);
       }else if(m.type==='ping'&&Number.isSafeInteger(m.nonce)){
-        peer.lastReceived=now;this.send('pong',{nonce:m.nonce},from);
+        peer.connected=true;peer.lastReceived=now;this.send('pong',{nonce:m.nonce},from);
       }else if(m.type==='pong'&&Number.isSafeInteger(m.nonce)&&m.nonce===peer.pingSeq){
         const took=Math.max(0,now-peer.lastPing);
         peer.rtt=Math.min(500,peer.rtt?peer.rtt*.8+took*.2:took);

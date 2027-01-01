@@ -198,3 +198,10 @@ test('the sniper kills with one shot to the head or upper chest, but not lower d
     assert.equal(n,kills,`${part} ${crouch?'crouched':'standing'}`);
   }
 });
+test('a player who said hello before the host opened the match is still seen',()=>{
+  const sent=[],m=new HostMatch({mode:'pvp',env:flat,weapons:WEAPONS,worldRayDistance:(o,d,r)=>r,send:(type,p)=>sent.push({type,...p})});
+  m.receive({type:'hello'},0);assert.equal(m.connected,true);
+  m.reset({matchId:'m1',matchRevision:1});assert.equal(m.connected,false);
+  m.receive({type:'input',matchId:'m1',input:{}},10);assert.equal(m.connected,false,'only a ping or a greeting counts');
+  m.receive({type:'ping',nonce:1},20);assert.equal(m.connected,true);assert.deepEqual(sent.at(-1),{type:'pong',nonce:1});
+});
