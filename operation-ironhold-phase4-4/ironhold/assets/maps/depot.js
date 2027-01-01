@@ -38,7 +38,7 @@
   const SKYLIGHTS=[[-14,-11.4,-6,8],[-7,-4.4,16.5,26.5],[9.6,11.4,-1,8],[.5,3,-21,-13.5]];
 
   function build(kit){
-    const {THREE,MAT,TEX,scene,worldSolid,groundMesh,ceilMesh,mapRects,farOff,addCollider,sRGB,cvs,finishTex,mergeGeoms}=kit;
+    const {THREE,MAT,TEX,scene,worldSolid,groundMesh,ceilMesh,mapRects,farOff,addCollider,addTurned,sRGB,cvs,finishTex,mergeGeoms}=kit;
     const PI=Math.PI;
     let seed=7;                                               // its own dice, so that the stock never changes
     const dice=()=>(seed=(seed*16807)%2147483647)/2147483647, between=(a,b)=>a+dice()*(b-a), one=a=>a[dice()*a.length|0];
@@ -346,7 +346,7 @@
       const g=mergeGeoms([[1,.7,1.7,.62,0],[1,.07,1.25,2.2,0],[.8,2.5,.14,1.3,1.02]].map(([w,h,d,y,z])=>{ const b=new THREE.BoxGeometry(w,h,d); b.translate(0,y,z); return b; }));
       g.rotateY(2.5); g.translate(11,0,15.9);
       const m=new THREE.Mesh(g,MAT.metal); m.castShadow=m.receiveShadow=true; m.userData.standIn='forklift'; scene.add(m); worldSolid.push(m);
-      addCollider(11,0,15.9,1.9,2.4,2.3); mapRects.push({x:11,z:15.9,w:1.9,d:2.3,c:'#5a6068'});
+      addTurned(11,15.9,2.5,-.65,.65,-.92,1.1,2.4); mapRects.push({x:11,z:15.9,w:1.9,d:2.3,c:'#5a6068'});
     }
 
     /* crates and drums, as in the yard */
@@ -385,6 +385,7 @@
       b(M.desk,0,.7,0,w,.05,.8); b(M.dark,-w/2+.05,0,0,.06,.7,.74); b(M.dark,w/2-.25,0,0,.44,.7,.7); b(M.dark,0,.2,-.34,w,.5,.03);
       b(M.black,-.15,.95,-.18,.56,.34,.04); b(M.black,-.15,.75,-.18,.08,.24,.05); b(M.black,-.15,.755,.12,.42,.02,.15); b(M.white,.42,.75,.05,.22,.02,.3);
       b(M.cloth,between(-.2,.2),.42,.72,.46,.08,.46); b(M.cloth,0,.55,.95,.44,.5,.07); b(M.black,0,.02,.72,.06,.42,.06);
+      { const [cx,cz]=at(0,.76); addCollider(cx,y,cz,.5,1.05,.5); } // the chair
       turn%2?stop('wood',x,y,z,.82,.76,w,{map:!y}):stop('wood',x,y,z,w,.76,.82,{map:!y});
     }
     function cabinet(x,z,y=0,turn=0,h=1.35,n=3,mat=M.steel){
