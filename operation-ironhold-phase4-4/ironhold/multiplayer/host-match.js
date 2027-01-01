@@ -241,7 +241,7 @@
         this.history.record(core.tick,[...this.ids.map(id=>playerActor(id,core.players[id],
           mode==='coop'?'allies':'side-'+(core.teams?core.teams[id]:id))),...(hooks.actors?.()||[])]);
         for(const id of this.ids){
-          this.matchGun(id);
+          this.matchGun(id,core.swapped.delete(id));
           this.accuracy[id].step(core.players[id],core.lastCommand[id]?.ads,core.tick,Duo.DT);
         }
         this.resolveShots();

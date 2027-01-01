@@ -4,10 +4,10 @@
  */
 (function (root, factory) {
   const dep=(name,file)=>typeof module==='object'&&module.exports?require(file):root[name];
-  const api=factory(dep('IronholdArsenal','./arsenal.js'),dep('IronholdItems','./items.js'),dep('IronholdSkins','./gun-skins.js'));
+  const api=factory(dep('IronholdArsenal','./arsenal.js'),dep('IronholdItems','./items.js'),dep('IronholdSkins','./gun-skins.js'),dep('IronholdDrops','./drops.js'));
   if(typeof module==='object' && module.exports)module.exports=api;
   if(typeof window!=='undefined')window.IronholdDuo=api;
-})(typeof globalThis!=='undefined'?globalThis:this,function(Arsenal,Items,Skins){
+})(typeof globalThis!=='undefined'?globalThis:this,function(Arsenal,Items,Skins,Drops){
   'use strict';
   const DT=1/60, RATE=60, MAX_PLAYERS=4;
   const finite=Number.isFinite, clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -39,14 +39,14 @@
   /** The gun a player with this many kills carries, as a WEAPON_LOADOUT index. */
   function ladderGun(kills,rules=RULES.gungame){
     return rules.ladder[Math.min(rules.ladder.length-1,Math.floor(kills/rules.killsPerGun))];}
-  const allowed=['seq','forward','strafe','yaw','pitch','sprint','crouch','jump','reload','weapon','jumpPress','reloadPress','ads','heal','throwPress'];
+  const allowed=['seq','forward','strafe','yaw','pitch','sprint','crouch','jump','reload','weapon','jumpPress','reloadPress','ads','heal','throwPress','take'];
   function validateInput(c){
     if(!c||typeof c!=='object'||Array.isArray(c)||Object.keys(c).some(k=>!allowed.includes(k)))return false;
     if(!Number.isSafeInteger(c.seq)||c.seq<0 || !finite(c.forward)||Math.abs(c.forward)>1 ||
        !finite(c.strafe)||Math.abs(c.strafe)>1 || !finite(c.yaw)||Math.abs(c.yaw)>1e6 ||
        !finite(c.pitch)||Math.abs(c.pitch)>PI/2)return false;
     return ['sprint','crouch','jump','reload'].every(k=>typeof c[k]==='boolean') &&
-      ['jumpPress','reloadPress','throwPress'].every(k=>c[k]===undefined||(Number.isSafeInteger(c[k])&&c[k]>=0&&c[k]<=c.seq+1)) && ['ads','heal'].every(k=>c[k]===undefined||typeof c[k]==='boolean') && (c.weapon===undefined || (Number.isInteger(c.weapon)&&c.weapon>=0&&c.weapon<WEAPON_LOADOUT.length));
+      ['jumpPress','reloadPress','throwPress'].every(k=>c[k]===undefined||(Number.isSafeInteger(c[k])&&c[k]>=0&&c[k]<=c.seq+1)) && ['ads','heal'].every(k=>c[k]===undefined||typeof c[k]==='boolean') && (c.take===undefined||(Number.isSafeInteger(c.take)&&c.take>=0)) && (c.weapon===undefined || (Number.isInteger(c.weapon)&&c.weapon>=0&&c.weapon<WEAPON_LOADOUT.length));
   }
   const zero=Object.freeze({seq:0,forward:0,strafe:0,yaw:0,pitch:0,sprint:false,crouch:false,jump:false,reload:false});
   /** guns: the four this player chose, by number. Left out for the standard four.
@@ -228,6 +228,7 @@
       this.inputBuffer=bufferInputs?Object.fromEntries(ids.filter(id=>id!==host).map(id=>[id,new InputBuffer()])):{};
       // The host player is only buffered when their page predicts movement too.
       if(bufferHost)this.inputBuffer[host]=new InputBuffer();
+      this.drops=[];this.nextDrop=1;this.keyBefore={};this.swapped=new Set();
       this.tick=0;this.score=each(()=>0);this.state='lobby';this.away=new Set();
       this.ready=each(()=>false);this.countdownTicks=0;this.matchTicks=this.rules.matchTicks;
     }
@@ -267,7 +268,7 @@
     /** Someone else plays this place from now on, and counts their inputs from the start. */
     newHands(id){
       this.lastSeq[id]=this.lastConsumedSeq[id]=-1;this.lastCommand[id]=this.actionCounters[id]=null;this.commandAge[id]=Infinity;
-      this.pendingActions[id]={jump:false,reload:false,toss:false};if(this.inputBuffer[id])this.inputBuffer[id]=new InputBuffer();
+      this.pendingActions[id]={jump:false,reload:false,toss:false};delete this.keyBefore[id];if(this.inputBuffer[id])this.inputBuffer[id]=new InputBuffer();
     }
     /** Carry on a match that another player was hosting, from the last snapshot of it. */
     restore(s){
@@ -280,6 +281,7 @@
       }
       Object.assign(this,{tick:s.tick,state:s.state,reason:s.reason,matchTicks:s.remainingTicks,countdownTicks:s.countdownTicks,overtime:!!s.overtime});
       this.away=new Set(s.away||[]);
+      this.drops=(s.drops||[]).map(d=>({...d}));this.nextDrop=Math.max(0,...this.drops.map(d=>d.id))+1;
     }
     accept(c,id='p2'){
       if(!this.players[id]||!validateInput(c)||c.seq<=this.lastSeq[id])return false;
@@ -345,6 +347,7 @@
             const near=foes.filter(o=>alive.includes(o)),at=list=>list.map(o=>this.players[o]);
             this.spawns[id]=this.chooseSpawn(at(near.length?near:foes),at(alive));
           }
+          Drops.restore(p);delete this.keyBefore[id]; // a gun picked up is lost with the life
           const next=createPlayer(this.spawns[id].x,this.spawns[id].z,p.guns,p.kit);
           Object.assign(p,next,{y:this.spawns[id].y||0,yaw:this.spawns[id].yaw||0,lifeId:p.lifeId+1,kills:p.kills,deaths:p.deaths,gear:p.gear});this.restock(id);
           if(this.rules.ladder)giveGun(p,ladderGun(p.kills,this.rules),this.tick,true);
@@ -370,6 +373,7 @@
         this.commandAge[id]++;
         this.playCommand(id);
       }
+      this.stepDrops();
       if(this.mode==='coop'&&this.ids.every(id=>!this.players[id].alive))this.finish('squad-eliminated');
       else if(this.mode==='pvp'&&this.ids.some(id=>this.sideScore(id)>=this.scoreLimit))this.finish('score-limit');
       else if(this.overtime&&this.leaders().length)this.finish('next-kill');
@@ -396,7 +400,10 @@
           this.pendingActions[id]={jump:false,reload:false,toss:false};
           this.lastConsumedSeq[id]=c.seq;
           movePlayer(p,command,this.env);
-          if(!this.rules.ladder&&command.weapon!==undefined&&c.weapon!==p.weapon)equip(p,c.weapon,this.tick);
+          // Until a player has heard that the gun they took is in their hands, they still ask for the old key.
+          if(this.keyBefore[id]!==c.weapon)delete this.keyBefore[id];
+          if(!this.rules.ladder&&command.weapon!==undefined&&c.weapon!==p.weapon&&this.keyBefore[id]===undefined)equip(p,c.weapon,this.tick);
+          if(c.take)this.takeGun(id,c.take,c.weapon);
           this.useItems(id,command,pending.toss);
           const w=gunOf(p);
           if(command.reload&&!p.reloadUntil&&!p.healT&&this.tick>=p.switchUntil&&p.mag<w.magSize&&p.reserve>0){
@@ -417,11 +424,44 @@
       if(!this.onThrow){p.healT=Items.HEAL.ticks-1;return;}
       p.healT=0;p.medkits--;p.hp=Math.min(100,p.hp+Items.HEAL.health);
     }
+    /* ---- guns on the ground: see drops.js ---- */
+    leaveGun(gun,at,ammo){
+      this.drops.push({id:this.nextDrop++,...gun,ammo,until:this.tick+Drops.DROP.ticks,x:at.x,y:at.y,z:at.z});
+      if(this.drops.length>Drops.DROP.most)this.drops.shift();
+    }
+    /** Someone died: their gun, and ammunition, on the floor under them. */
+    dropFrom(p){
+      saveAmmo(p);
+      // Moved there as the player would be, so it can't land inside a wall, and not over an edge.
+      const aside=this.env.move({x:p.x,y:p.y,z:p.z},Math.cos(p.yaw)*Drops.DROP.aside,-Math.sin(p.yaw)*Drops.DROP.aside,p.height);
+      const floorAt=q=>{const y=this.env.ground(q.x,q.z,p.y+.3);return finite(y)?y:0;},under=floorAt(p);
+      const at=aside&&finite(aside.x)&&finite(aside.z)&&Math.abs(floorAt(aside)-under)<.3?aside:p;
+      this.leaveGun(Drops.gunAt(p,p.weapon),{x:Drops.cm(at.x),y:Drops.cm(floorAt(at)),z:Drops.cm(at.z)},true);
+    }
+    /** The player asks for the gun with this number. Whoever is played first gets it. */
+    takeGun(id,wanted,key){
+      const p=this.players[id],d=this.drops.find(d=>d.id===wanted);
+      if(!d||!p.alive||p.throwAt||this.tick<p.switchUntil||Drops.away(p,d)>Drops.DROP.take+.3||Drops.same(p,d))return false;
+      saveAmmo(p);p.reloadUntil=0;p.reloadWeapon=-1;p.healT=0;
+      this.drops=this.drops.filter(o=>o!==d);this.leaveGun(Drops.swap(p,d),d,d.ammo);
+      p.switchUntil=this.tick+gunOf(p).drawTicks;this.swapped.add(id);
+      if(key!==undefined&&key!==p.weapon)this.keyBefore[id]=key;
+      return true;
+    }
+    /** Ammunition goes to whoever walks over it and has room for some. */
+    stepDrops(){
+      if(!this.drops.length)return;
+      this.drops=this.drops.filter(d=>this.tick<d.until);
+      for(const d of this.drops)if(d.ammo)for(const id of this.ids){
+        const p=this.players[id];if(!p.alive||Drops.away(p,d)>Drops.DROP.walk)continue;
+        saveAmmo(p);if(Drops.addAmmo(p,gunOf)){d.ammo=false;break;}
+      }
+    }
     damage(id,damage,attacker='ai'){
       const p=this.players[id];if(!p||!finite(damage)||damage<0||damage>500||!p.alive||p.shield||
         (attacker!==id&&this.players[attacker]&&!this.areEnemies(attacker,id)))return false;
       const absorbed=Math.min(p.armor,damage*.5);p.armor-=absorbed;p.hp=Math.max(0,p.hp-(damage-absorbed));
-      if(p.hp===0){p.alive=false;p.deaths++;if(attacker!==id&&this.players[attacker]){
+      if(p.hp===0){p.alive=false;p.deaths++;if(!this.rules.ladder)this.dropFrom(p);if(attacker!==id&&this.players[attacker]){
         this.score[attacker]++;const killer=this.players[attacker];killer.kills++;
         if(this.rules.ladder&&ladderGun(killer.kills,this.rules)!==killer.weapon)giveGun(killer,ladderGun(killer.kills,this.rules),this.tick);}
         p.respawnAt=this.mode==='pvp'?this.tick+this.rules.respawnTicks:0;}
@@ -430,7 +470,7 @@
     damageRemote(dmg,attacker='p1'){return this.damage('p2',dmg,attacker);}
     snapshot(){return {tick:this.tick,mode:this.mode,state:this.state,remainingTicks:this.matchTicks,
       countdownTicks:this.countdownTicks,players:Object.fromEntries(this.ids.map(id=>[id,{...this.players[id]}])),
-      remote:{...this.players.p2},score:{...this.score},...(this.overtime?{overtime:true}:{}),
+      remote:{...this.players.p2},score:{...this.score},...(this.overtime?{overtime:true}:{}),...(this.drops.length?{drops:this.drops.map(d=>({...d}))}:{}),
       ...(this.teams?{teams:{...this.teams}}:{}),...(this.away.size?{away:this.ids.filter(id=>this.away.has(id))}:{}),
       ...(this.state==='finished'?{reason:this.reason||'complete'}:{})};}
   }

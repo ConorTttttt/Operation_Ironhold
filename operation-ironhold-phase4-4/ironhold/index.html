@@ -166,6 +166,10 @@
   #healBar{display:none;position:absolute;bottom:37%;left:50%;transform:translateX(-50%);text-align:center;
     font-size:12px;letter-spacing:.14em;font-weight:700;color:#eafff0;text-shadow:0 1px 3px #000;white-space:nowrap;}
   #healBar.on{display:block;}
+  /* a gun on the ground within reach, and ammunition just picked up */
+  #takeBar,#ammoGot{position:absolute;left:50%;transform:translateX(-50%);text-align:center;font-size:12px;letter-spacing:.14em;font-weight:700;color:#fff3d6;text-shadow:0 1px 3px #000;white-space:nowrap;opacity:0;transition:opacity .15s;}
+  #takeBar{bottom:31%;padding:6px 12px;background:rgba(8,12,16,.5);} #ammoGot{bottom:27%;color:#ffd27a;} #takeBar.on,#ammoGot.on{opacity:1;}
+  #takeBar small{display:block;margin-top:3px;font-size:10px;font-weight:600;opacity:.8;}
   #healBar i{display:none;height:5px;width:230px;margin:7px auto 0;background:rgba(0,0,0,.55);}
   #healBar.busy i{display:block;} #healFill{display:block;height:100%;background:#6fdc92;transform-origin:left;}
   /* a frag close enough to hurt: points at it, and turns as you do */
@@ -556,6 +560,8 @@
     <div id="gearHud"><div><b data-key-name="grenade">G</b><span id="grenadeName">FRAG</span><span id="grenadeNum" class="mono">× 1</span></div><div><b data-key-name="medkit">Q</b><span>MEDICAL KIT</span><span id="kitNum" class="mono">× 1</span></div></div>
   </div>
   <div id="healBar"><span id="healText"></span><i><span id="healFill"></span></i></div>
+  <div id="takeBar"><span id="takeText"></span><small id="takeMore"></small></div>
+  <div id="ammoGot">+ AMMO</div>
   <div id="fragWarn"><span>GRENADE</span></div>
 
   <div id="ammo">
@@ -620,6 +626,7 @@
       <div class="key"><kbd data-key-name="mode">V</kbd> <span>FIRE MODE</span></div>
       <div class="key"><kbd data-key-name="grenade">G</kbd> <span>THROW GRENADE</span></div>
       <div class="key"><kbd data-key-name="medkit">Q</kbd> <span>MEDICAL KIT</span></div>
+      <div class="key"><kbd data-key-name="pickup">E</kbd> <span>TAKE A DROPPED GUN</span></div>
       <div class="key"><kbd data-key-name="pause">ESC</kbd> <span>PAUSE</span></div>
     </div>
     <div class="cta" tabindex="-1">PRESS TO START</div>
@@ -734,6 +741,7 @@
 <script src="multiplayer/hit-authority.js"></script>
 <script src="multiplayer/weapon-accuracy.js"></script>
 <script src="multiplayer/items.js"></script>
+<script src="multiplayer/drops.js"></script>
 <script src="multiplayer/smoke-shader.js"></script>
 <script src="multiplayer/effects.js"></script>
 <script src="multiplayer/duo-core.js"></script>
@@ -1270,6 +1278,8 @@ const SFX = (function(){
     noise({type:'lowpass',freq:900,sweep:200,gain:.55*v,dur:.16,atk:.002,at,precise:true});
     noise({type:'bandpass',freq:4600,sweep:2600,q:.6,gain:.26*v,dur:3.2,atk:.05,at,precise:true});
   }
+  /** Magazines going into a pouch. */
+  function ammo(){ for (const t of [0,.11]){ noise({type:'bandpass',freq:1900,q:1.6,gain:.16,dur:.05,atk:.001,delay:t}); tone({type:'triangle',f0:900,f1:520,dur:.05,gain:.10,delay:t}); } noise({type:'highpass',freq:3000,gain:.07,dur:.09,atk:.02,delay:.17}); }
   /** Using the medical kit: 0 opened, 1 and 2 on the way, 3 done. */
   function kit(n){
     if (n===0) for (let i=0;i<4;i++) noise({type:'highpass',freq:2600+i*350,gain:.10,dur:.035,atk:.002,delay:.05+i*.035});
@@ -1352,7 +1362,7 @@ const SFX = (function(){
   function resume(){ if (ctx && ctx.state==='suspended') ctx.resume(); }
 
   return { init, setVolume, listen, useGun, gunshot, whizz, radio, dryFire, magOut, magIn, boltClick, draw, select,
-           pumpSound, boltCycle, caseLand, caseSettle, caseEject, gunDrop, footstep, jumpSound, landSound, impactWall, impactFlesh, hitBeep, pin, blast, bounce, hiss, kit,
+           pumpSound, boltCycle, caseLand, caseSettle, caseEject, gunDrop, footstep, jumpSound, landSound, impactWall, impactFlesh, hitBeep, pin, blast, bounce, hiss, kit, ammo,
            killChime, enemyDeath, death, heartbeat, damageTaken, alarm, suspend, resume,
            get state(){ return {context:ctx&&ctx.state, voices, missing:Object.entries(SOUNDS)
              .filter(([n,c])=>(buffers[n]||[]).length!==(c||1)).map(([n])=>n)}; },
@@ -5876,6 +5886,7 @@ function loadGun(w){
     dressGuns();
     fittable(w, gltf); paintGun(w); drawSkinScreen();
     if (warmed) sendTextures([gltf.scene]);
+    if (w === spareGun) compileHeld();
   });
 }
 function freeModel(root){
@@ -5927,6 +5938,30 @@ const pickedSkins = () => WEAPONS.map(w => w.skin);
 const pickedGuns = () => WEAPONS.map(w => w.number);
 const pickedKit = () => WEAPONS.map(w => w.kit);
 savedPick().forEach((n, slot) => { const w = WEAPONS[slot] = GUNS[n]; fitGun(w, savedFit(n)); w.skin = savedSkin(n); loadGun(w); });
+/* A gun on the ground nearby is loaded before it is taken, so that it is ready in the hands at once. One at a time. */
+let spareGun = null;
+function keepReady(n, skin = 0){
+  const w = n===null ? null : GUNS[n];
+  if (w && w.vm) return readySkin(w, skin);
+  if (w === spareGun) return;
+  if (spareGun && !WEAPONS.includes(spareGun)) putBack(spareGun);
+  spareGun = w; if (w){ w.skin = skin; loadGun(w); }
+}
+/** Shaders built here don't hold up the frame in which the gun is taken. */
+function compileHeld(){
+  const was = renderer.getRenderTarget();
+  renderer.setRenderTarget(sceneRT); renderer.compile(vmScene, vmCamera); renderer.setRenderTarget(was);
+}
+/** The same for a skin that a loaded gun doesn't have on. */
+function readySkin(w, skin){
+  const {vm} = w, done = vm.skins || (vm.skins = new Set([0]));
+  if (!vm.model || w.skin===skin || done.has(skin)) return;
+  done.add(skin);
+  const copies = [];
+  vm.model.traverse(o => { if (o.isMesh && window.IronholdSkins.isGunMaterial(o.material)){
+    const c = new THREE.Mesh(o.geometry, paintedFor(o.material, w.number, skin)); c.receiveShadow = o.receiveShadow; copies.push(c); vmScene.add(c); } });
+  compileHeld(); for (const c of copies) vmScene.remove(c);
+}
 /** The four guns this player uses, by number, one for each key, what is fitted to each, and their skins. Before a match only. */
 function chooseGuns(pick, kit = pick.map(savedFit), skins = pick.map(savedSkin)){
   pick.forEach((n, slot) => {
@@ -5934,7 +5969,8 @@ function chooseGuns(pick, kit = pick.map(savedFit), skins = pick.map(savedSkin))
     skinGun(w, skins[slot]);
     if (was === w && w.vm){ if (w.kit !== kit[slot]) fitGun(w, kit[slot]); return; }
     if (was.vm) putBack(was);
-    WEAPONS[slot] = w; fitGun(w, kit[slot]); loadGun(w);
+    WEAPONS[slot] = w; fitGun(w, kit[slot]); if (!w.vm) loadGun(w); else dressGuns();
+    if (w === spareGun) spareGun = null;
     w.vm.group.visible = slot === player.weapon;
     UI.slots[slot].lastElementChild.textContent = w.name;
   });
@@ -7028,6 +7064,7 @@ function press(code){
   else if (action==='aim'){ items.stopHealing(); toggleADS(); }
   else if (action==='grenade') items.throwGrenade();
   else if (action==='medkit') items.useKit();
+  else if (action==='pickup') ground.take();
   else if (action==='next' || action==='previous'){
     const n = WEAPONS.length;
     switchWeapon((player.weapon+(action==='next'?1:-1)+n)%n);
@@ -7280,6 +7317,7 @@ const controller = (() => {
   }
   function letGo(){
     for (let i=0;i<P.BUTTONS;i++) { const code = 'Pad'+i; if (keys[code]) release(code); }
+    ground.holdToTake(false);
     if (padState.aim) setADS(false);
     Object.assign(padState, {forward:0, strafe:0, sprint:false, crouch:false, aim:false});
   }
@@ -7333,6 +7371,7 @@ const controller = (() => {
         press(code);
       }
     }
+    ground.holdToTake(held('reload') && !padBinds.slots('pickup')[0], dt);
     if (player.dead) padState.crouch = padState.sprint = false;
     if (padState.forward < .5) padState.sprint = false;
     /* reloading and changing guns lower the sights; they come back while the trigger is held */
@@ -9327,10 +9366,104 @@ const items = (() => {
   };
 })();
 
+/* Guns on the ground in a match, and taking one. The host decides who gets what: see
+   multiplayer/drops.js. Here they are drawn, and the one within reach is offered. */
+const ground = (() => {
+  const Drops = window.IronholdDrops, lying = new Map(), FALL = .32, HOLD = .35;
+  const pouch = (() => {
+    const mat = c => new THREE.MeshStandardMaterial({color:sRGB(c), roughness:.75}), g = new THREE.Group();
+    const put = (w,h,d,m,x,y,z,turn=0) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), m); o.position.set(x,y,z); o.rotation.y = turn; g.add(o); };
+    const cloth = mat(0x6b6a45), steel = mat(0x3a3d40), brass = mat(0xc79a3a);
+    put(.20,.075,.13,cloth,0,.0375,0); put(.205,.014,.135,mat(0x4c4b30),0,.078,0);      // a pouch, and two magazines beside it
+    for (const [x,z,t] of [[.17,.03,.35],[.19,-.07,-.2]]){ put(.032,.028,.16,steel,x,.014,z,t); put(.014,.012,.03,brass,x-Math.sin(t)*.09,.016,z-Math.cos(t)*.09,t); }
+    return g;
+  })();
+  let offered = null, heldFor = 0, took = false, was = null, gotT = 0;
+  const shown = {};
+  const set = (id, text) => { if (shown[id]!==text){ shown[id] = text; $(id).textContent = text; } };
+  const gone = (id, o) => { scene.remove(o.group); lying.delete(id); };
+  function lay(d){
+    const o = {group:new THREE.Group(), pouch:pouch.clone(), gun:null, loaded:undefined, age:0};
+    o.group.position.set(d.x, d.y, d.z); o.group.rotation.y = d.id*2.399;
+    o.pouch.position.set(.16,0,.26); o.group.add(o.pouch); scene.add(o.group); lying.set(d.id, o);
+    return o;
+  }
+  /* Bare metal only shows where the sun strikes it. Indoors and at night a gun on the floor would be a black
+     shape, so here it also takes some of the light around it. Shared by all that lie there. */
+  const dulled = new Map();
+  function dull(mat){
+    if (!(mat.metalness > .3)) return mat;
+    if (!dulled.has(mat.uuid)){
+      const m = mat.clone(); m.onBeforeCompile = mat.onBeforeCompile; m.customProgramCacheKey = mat.customProgramCacheKey; m.metalness = .3; dulled.set(mat.uuid, m);
+    }
+    return dulled.get(mat.uuid);
+  }
+  /** The gun itself, again once its file has loaded: until then it borrows the built shapes. */
+  function dress(o, d){
+    const ready = fittedSoldierGun(d.gun, d.kit)||null;
+    if (o.loaded===ready) return;
+    o.loaded = ready; if (o.gun) o.group.remove(o.gun);
+    o.gun = new THREE.Group(); const {object} = soldierGun(d.gun, d.kit, d.skin); object.visible = true;
+    object.rotation.z = PI/2; object.traverse(m => { m.castShadow = false; if (m.isMesh) m.material = dull(m.material); });         // on its side
+    o.gun.add(object); o.group.add(o.gun);
+  }
+  function draw(list, dt){
+    for (const d of list){
+      const o = lying.get(d.id) || lay(d); o.used = true;
+      dress(o, d); o.pouch.visible = d.ammo; o.age += dt;
+      const k = clamp(o.age/FALL,0,1), up = 1-k*k;                                       // it falls from the hands
+      o.gun.position.y = .035+up*1.05; o.gun.rotation.z = -up*1.5;
+    }
+    for (const [id, o] of lying) if (!o.used) gone(id, o); else o.used = false;
+  }
+  /** What happened to this player's own guns shows in their numbers, so the host needn't say so. */
+  function notice(p){
+    const now = p && p.alive ? {life:p.lifeId, guns:JSON.stringify([p.guns, p.kit, p.skins]), spare:p.inventory.reduce((n, s) => n+s.reserve, 0)} : null;
+    if (now && was && now.life===was.life && now.guns===was.guns && now.spare>was.spare){ gotT = 1.6; SFX.ammo(); }
+    was = now;
+  }
+  const free = () => G.running && !G.paused && !player.dead && player.switching<=0 && !items.throwing() && localMP.isPlaying();
+  function take(){
+    if (!localMP || !offered || !free()) return false;
+    items.stopHealing(); localMP.requestTake(offered.id); return true;
+  }
+  function prompt(){
+    const el = $('takeBar'), can = offered && free(); el.classList.toggle('on', !!can);
+    if (!can) return;
+    const w = GUNS[offered.gun], key = keyNameOf('pickup'), hold = !key && device==='pad' && keyNameOf('reload');
+    const extras = window.IronholdArsenal.fittedTo(offered.gun, offered.kit).map(a => a.name);
+    if (offered.skin) extras.push(window.IronholdSkins.SKINS[offered.skin].name);
+    set('takeText', (hold ? `HOLD ${hold} TO TAKE ` : key ? `PRESS ${key} TO TAKE ` : 'NO KEY SET TO TAKE ')+w.name);
+    set('takeMore', [`${offered.mag} / ${offered.reserve}`, ...extras].join(' · ').toUpperCase());
+  }
+  return {
+    take,
+    /** On a controller every button is in use, so the reload button held down takes a gun, unless one was chosen for it. */
+    holdToTake(down, dt){
+      if (!down){ heldFor = 0; took = false; return; }
+      heldFor += dt; if (!took && heldFor>=HOLD && take()) took = true;
+    },
+    /** The button that took a gun is still down, which shouldn't also reload it. */
+    justTook: () => took,
+    clear(){ for (const [id, o] of lying) gone(id, o); offered = was = null; gotT = 0; keepReady(null); },
+    frame(dt){
+      if (!localMP || localMP.gunGame) return;
+      const list = G.started ? localMP.drops() : [], me = G.started ? localMP.myState() : null;
+      draw(list, dt); notice(me);
+      offered = me?.alive ? Drops.offer(me, list) : null;
+      const near = offered || me?.alive && Drops.offer(me, list, 9);
+      if (near) keepReady(near.gun, near.skin);
+      prompt(); gotT = Math.max(0, gotT-dt); $('ammoGot').classList.toggle('on', gotT>0);
+    }
+  };
+})();
+
 /* =========================================================================
    19. GAME FLOW
    ========================================================================= */
 function resetWorldState(){
+  if (localMP) localMP.returnGuns();
+  ground.clear();
   for (const w of WEAPONS){ w.mag=w.magSize; w.res=w.reserve; w.spread=w.spreadBase; w.semi=false;
                             w.vm.group.visible=false; }
   player.pos.set(SPAWN.x,0,SPAWN.z); player.vel.set(0,0,0);
@@ -9582,6 +9715,7 @@ function drawSkinScreen(){
 }
 function openArmoury(){
   $('fitting').classList.add('hide'); $('skins').classList.add('hide'); UI.startScreen.classList.add('hide'); UI.endScreen.classList.add('hide');
+  if (localMP) localMP.returnGuns();
   $('armoury').classList.remove('hide'); showPick(); $('deployBtn').focus();
 }
 for (const id of ['deployBtn','fitDeploy','skinDeploy']) $(id).addEventListener('click', () => { SFX.init(); startGame(); });
@@ -9719,17 +9853,23 @@ const localMP = (() => {
   const buildCore=mine=>{const core=new coreAPI.DuoHost({mode,rules,ids,teams,...motorEnv});if(mine){if(mine.guns)core.setGuns(me,mine.guns,mine.kit);core.setGear(me,mine.gear||0);core.setSkins(me,mine.skins);}return core;};
   const myGuns=()=>({...(gunGameOn?{}:{guns:pickedGuns(),kit:pickedKit(),gear:pickedGear()}),skins:pickedSkins()});
   /** Load what the others carry before the match starts, and keep to the guns the host says this player has. */
-  let gunsReady=false;
+  let gunsReady=false,borrowed=false; // borrowed: a gun from the ground is among this player's
   function noteGuns(world){
     if(!world||world.state==='lobby'){gunsReady=false;return;}
-    if(!gunsReady){gunsReady=true;for(const o of others){const p=world.players[o.id];
+    if(!gunsReady){gunsReady=true;if(!gunGameOn){const g=world.players[me].guns||window.IronholdArsenal.DEFAULT;g.forEach(needSoldierGun);warmSkins(g,world.players[me].skins||[]);} // for when they lie on the ground
+      for(const o of others){const p=world.players[o.id];
       for(const n of p.guns||window.IronholdArsenal.DEFAULT)needSoldierGun(n);
       if(p.skins)warmSkins(p.guns||window.IronholdArsenal.DEFAULT,p.skins);
       if(p.kit){withAttachments(()=>{});p.kit.forEach((code,i)=>{if(window.IronholdArsenal.changes((p.guns||window.IronholdArsenal.DEFAULT)[i],code,GUNS[0].base).suppressed)SFX.useGun('q9');});}}}
     const mine=world.players[me].guns||window.IronholdArsenal.DEFAULT;
     const fits=world.players[me].kit||[0,0,0,0];
-    if(!gunGameOn&&WEAPONS.some((w,i)=>w.number!==mine[i]||w.kit!==fits[i]))chooseGuns(mine,fits);
+    const own=!!world.players[me].own,looks=own||borrowed?world.players[me].skins||[0,0,0,0]:undefined;
+    if(!gunGameOn&&WEAPONS.some((w,i)=>w.number!==mine[i]||w.kit!==fits[i]||looks&&w.skin!==looks[i])){chooseGuns(mine,fits,looks);if(world.players[me].alive&&own)drawTaken=true;}
+    borrowed=own;
   }
+  let drawTaken=false;                     // a gun was just taken, and comes up into view
+  /** After a match, the guns are the chosen ones again. */
+  function returnGuns(){if(borrowed){borrowed=false;const n=savedPick();chooseGuns(n);}}
   const ruleSet=coreAPI.RULES[rules],winKills=mode==='pvp'?ruleSet.winKills*(teams?Math.ceil(count/2):1):10;
   /** Seconds played, from the ticks left on the clock. */
   const elapsedWith=(ticksLeft,overtime)=>(ruleSet.matchTicks+(overtime?ruleSet.overtimeTicks:0)-ticksLeft)/60;
@@ -9853,11 +9993,12 @@ const localMP = (() => {
       const now=performance.now(),dt=Math.min(.1,(now-bodyAt)/1000);bodyAt=now;
       if(!p){s.root.visible=false;return;}
       if(p.alive){
-        if(s.dead||bodyShown!==p.lifeId)s.reset();
+        if(s.dead||bodyShown!==p.lifeId){s.reset();if(s.weapon)s.weapon.object.visible=true;}
         bodyShown=p.lifeId;armSoldier(parts,GUNS[p.pose?.gun]?p.pose.gun:0,p.pose?.kit||0,p.pose?.skin||0);
       }else if(!s.dead){
         if(bodyShown===null){s.root.visible=false;return;} // never seen alive
         s.die({x:s.pos.x-camera.position.x,z:s.pos.z-camera.position.z});
+        if(!gunGameOn&&s.weapon)s.weapon.object.visible=false; // it lies on the ground for everyone: see `ground`
       }
       const hp=p.pose?.hp;
       if(p.alive&&hp<bodyHp)s.hit({x:s.pos.x-camera.position.x,z:s.pos.z-camera.position.z},(bodyHp-hp)/40);
@@ -10062,6 +10203,7 @@ const localMP = (() => {
   const outbox=new window.IronholdRepeat.Outbox();
   /* A joining player says hello and ready with the guns they chose. */
   const send=(type,payload={},to)=>channel.postMessage({type,role,mode,room,...payload,...(type==='hello'||type==='ready')&&myGuns()},to||(many&&isClient?hostId:undefined));
+  let takeId=0,takeFor=0;                  // the gun asked for, in this many more inputs in case some are lost
   function makeInput(seq){
     const active=G.running&&!G.paused&&!player.dead;
     const wantedWeapon=player.switchTo>=0?player.switchTo:player.weapon;
@@ -10069,9 +10211,10 @@ const localMP = (() => {
     const input={seq,forward:push.forward,strafe:push.strafe,yaw:player.yaw,pitch:player.pitch,
       sprint:active&&wantsSprint(),
       crouch:active&&wantsCrouch(),
-      jump:active&&held('jump'),reload:active&&(reloadRequest||held('reload')),
+      jump:active&&held('jump'),reload:active&&(reloadRequest||(held('reload')&&!ground.justTook())),
       jumpPress:jumpPressCounter,reloadPress:reloadPressCounter,throwPress:throwPressCounter,weapon:wantedWeapon,
-      ads:active&&!!player.ads&&player.switching<=0,heal:active&&items.healing()};
+      ads:active&&!!player.ads&&player.switching<=0,heal:active&&items.healing(),take:active&&takeFor>0?takeId:0};
+    if(takeFor>0)takeFor--;
     if(active)reloadRequest=false;
     return input;
   }
@@ -10097,6 +10240,11 @@ const localMP = (() => {
       player.ads=false;player.adsK=0;player.adsEase=0;
     }
     previousLifeId=p.lifeId;
+    if(drawTaken){
+      drawTaken=false;setADS(false);for(const w of WEAPONS)w.vm.group.visible=false;
+      player.weapon=p.weapon;player.switchTo=-1;player.reloadT=player.pumpT=player.boltT=player.fireCooldown=0;player.triggerHeld=false;player.clickBuf=0;
+      const w=WEAPONS[p.weapon];w.vm.group.visible=true;player.switching=w.drawTime;SFX.draw(w.sound);updateAmmoUI();
+    }
     if((lifeChanged||(!player.switching&&player.switchTo<0))&&player.weapon!==p.weapon&&WEAPONS[p.weapon]){
       if(gunGameOn&&!lifeChanged&&p.alive)switchWeapon(p.weapon,true); // put the old gun away and draw the new one
       else{WEAPONS[player.weapon].vm.group.visible=false;
@@ -10287,7 +10435,7 @@ const localMP = (() => {
     const delta=stability.correction(replay.player,p);
     corrections.add(delta.distance);
     if(delta.teleport)correctionCount++;
-    Object.assign(p,replay.player);if(!a.guns)delete p.guns;if(!a.kit)delete p.kit;if(!a.skins)delete p.skins;
+    Object.assign(p,replay.player);if(!a.guns)delete p.guns;if(!a.kit)delete p.kit;if(!a.skins)delete p.skins;if(!a.own)delete p.own;
     // Avoid snapping mouse look backwards every time a late ACK arrives.
     p.yaw=player.yaw;p.pitch=player.pitch;
     localView.correct(p);
@@ -10543,6 +10691,7 @@ const localMP = (() => {
   }
   function requestReload(){reloadRequest=true;reloadPressCounter++;}
   function requestThrow(){throwPressCounter++;}
+  function requestTake(id){takeId=id;takeFor=12;}
   function requestJump(){if(G.running&&!G.paused)jumpPressCounter++;}
   /* Sends the shot and returns where its bullets go, worked out as the host will.
      hit() says what a bullet would strike on this screen. It can be wrong, for
@@ -10612,7 +10761,7 @@ const localMP = (() => {
     lobby.lastElementChild.textContent='Everyone must ready up to start the countdown.';
   }
   if(gunGameOn)document.querySelector('#startScreen .hint').textContent='TWO KILLS WITH EACH GUN — FIRST TO FINISH THE LADDER WINS';
-  return {get role(){return role;},get hostId(){return hostId;},mode,solo,gunGame:gunGameOn,winKills,scores,isDraw,group:many?(teams?'teams':'ffa'):null,standings,get isHost(){return isHost;},get isClient(){return isClient;},others,laserUsers,step,reset,showLobby,requestReload,requestThrow,onClientFired:fire,
+  return {get role(){return role;},get hostId(){return hostId;},mode,solo,gunGame:gunGameOn,winKills,scores,isDraw,group:many?(teams?'teams':'ffa'):null,standings,get isHost(){return isHost;},get isClient(){return isClient;},others,laserUsers,step,reset,showLobby,requestReload,requestThrow,requestTake,returnGuns,drops:()=>(isHost?hostCore:snap)?.drops||[],myState:()=>(prediction||hostCore)?.players[me],onClientFired:fire,
     onLocalFired:fire,markHit,shown:()=>shown,requestJump,targetForEnemy,presentation,recordFrame:ms=>frameMs.add(ms),recordScript:ms=>scriptMs.add(ms),
     isPlaying,viewPos:()=>localView.sample(fixedClock.alpha),
     remoteState:()=>(isHost?hostCore:snap)?.players[others[0].id],
@@ -11115,7 +11264,7 @@ function frame(now){
   skyUniforms.uTime.value = now*0.001;
   updateSunShafts();
   if (!localMP && G.running && !G.over) items.stepMission(dt);
-  items.frame(dt, now);
+  items.frame(dt, now); ground.frame(dt);
   if (!G.paused || localMP) updateSoldiers(dt);
   updateEnemyTags();
   updateViewmodel(dt, mdx, mdy);
