@@ -40,12 +40,15 @@
    *
    * With two players a dropout freezes the match. In PvP with more, the others play
    * on. The missing player stands still at first, so dropping out can't dodge a
-   * bullet, then is off the field until their messages come back.                 */
+   * bullet, then is off the field until their messages come back. A host who can hear
+   * fewer than half of those on the field stops instead, as the rest carry on without
+   * them under a new host: see host-handover.js.                                    */
+  const RESUME_MS=1500; // how long a new host waits for the others to turn to them
   const AWAY_MS=3000,MAX_SHOTS=8; // the newest shots in one snapshot, so it fits a packet
   class HostMatch{
-    constructor({mode,rules='duel',env,weapons,worldRayDistance,surfaceAt=()=>null,send,hooks={},bufferHost=false,ids=['p1','p2'],teams=null}){
-      Object.assign(this,{bufferHost,mode,rules,env,weapons,worldRayDistance,surfaceAt,send,hooks,ids,teams});
-      this.clients=ids.slice(1);this.peers=Object.fromEntries(this.clients.map(id=>[id,newPeer()]));
+    constructor({mode,rules='duel',env,weapons,worldRayDistance,surfaceAt=()=>null,send,hooks={},bufferHost=false,ids=['p1','p2'],host='p1',teams=null}){
+      Object.assign(this,{bufferHost,mode,rules,env,weapons,worldRayDistance,surfaceAt,send,hooks,ids,host,teams});
+      this.clients=ids.filter(id=>id!==host);this.peers=Object.fromEntries(this.clients.map(id=>[id,newPeer()]));
       this.many=this.clients.length>1;this.playOn=this.many&&mode==='pvp';
       this.reset({matchId:null,matchRevision:0,announce:false});this.ready=false;
     }
@@ -56,16 +59,18 @@
     set rtt(ms){for(const id of this.clients)this.peers[id].rtt=ms;}
     /** The link that is holding the match up, if any. */
     get link(){
-      if(this.playOn)return UP;
-      return (this.clients.map(id=>this.peers[id].link).find(l=>l.waiting))||this.peers.p2.link;
+      if(this.resuming)return {state:'waiting',waiting:true,leftMs:this.resuming.leftMs};
+      if(this.playOn)return this.cutOff||UP;
+      return (this.clients.map(id=>this.peers[id].link).find(l=>l.waiting))||this.peers[this.clients[0]].link;
     }
     toAll(type,payload){for(const id of this.clients)this.send(type,payload,id);}
     ackFor(id){return {matchId:this.matchId,matchRevision:this.matchRevision,...(this.many?{you:id}:{})};}
-    reset({matchId,matchRevision,announce=true}){
+    /** resume: {snapshot, was, shotSeq} to carry on the match that player `was` hosted. */
+    reset({matchId,matchRevision,announce=true,resume=null}){
       for(const id of this.clients)this.peers[id].link.clear();
-      this.ready=true;this.connected=false;this.ended=false;this.lastState='lobby';this.localSeq=0;
+      this.resuming=this.cutOff=null;this.ready=true;this.connected=false;this.ended=false;this.lastState='lobby';this.localSeq=0;
       this.shotQueue=[];this.shotInbox={};this.recentShots={};this.localShotSeq=0;this.matchId=matchId;this.matchRevision=matchRevision;
-      this.core=new Duo.DuoHost({mode:this.mode,bufferInputs:true,rules:this.rules,bufferHost:this.bufferHost,ids:this.ids,teams:this.teams,...this.env,
+      this.core=new Duo.DuoHost({mode:this.mode,bufferInputs:true,rules:this.rules,bufferHost:this.bufferHost,ids:this.ids,host:this.host,teams:this.teams,...this.env,
         onThrow:(id,p)=>this.items.throwFrom(p,p.gear,id,this.core.tick)});
       this.items=new Items.Field({ray:this.surfaceAt,onBlast:item=>this.blast(item)});
       this.history=new Hits.HitHistory({maxHistoryTicks:LAG.maxHistoryTicks});
@@ -78,23 +83,36 @@
       for(const id of this.ids){this.accuracy[id]=new Accuracy.AccuracyTracker(this.weapons);
         this.shotInbox[id]=new Repeat.Inbox();this.recentShots[id]=new RemoteShots.Recent();
         this.shots.admit('local-'+id,id,'rifle');}
+      if(resume)this.resume(resume);
       // prompt any already-started client to advertise readiness again
       if(announce)for(const id of this.clients)this.send('ack',this.ackFor(id),id);
     }
+    resume({snapshot,was,shotSeq=0}){
+      const {core}=this;core.restore(snapshot);this.items.restore(snapshot.items);
+      this.lastState=core.state;this.localShotSeq=shotSeq;
+      for(const id of this.ids)this.matchGun(id,true);
+      // Nobody has been heard yet. A worker's clock starts at nought, so nought would look recent.
+      for(const id of this.clients)this.peers[id].lastReceived=-Infinity;
+      if(core.state==='playing'){
+        // The old host is gone until they are heard from.
+        if(was&&this.peers[was]){this.peers[was].link.state='lost';core.setAway(was);}
+        this.resuming={leftMs:RESUME_MS};
+      }
+    }
     /** guns: the four the host player chose, by number; kit is what is fitted to them. See arsenal.js, items.js for gear, and gun-skins.js for skins. */
-    setReady(guns,kit,gear=0,skins){if(guns)this.core.setGuns('p1',guns,kit);this.core.setGear('p1',gear);if(skins)this.core.setSkins('p1',skins);this.core.setReady('p1');}
+    setReady(guns,kit,gear=0,skins){if(guns)this.core.setGuns(this.host,guns,kit);this.core.setGear(this.host,gear);if(skins)this.core.setSkins(this.host,skins);this.core.setReady(this.host);}
     queuedBy(id){return this.shotQueue.reduce((n,s)=>n+(s.id===id),0);}
     /** view: the tick the host player's screen was showing, if it runs behind. */
     fire({seq,aim,weapon,view}){
-      if(this.queuedBy('p1')>=64){this.localShotSeq=seq;return;}
-      this.shotQueue.push({id:'p1',seq,aim,weapon,view,
-        receivedTick:this.core.tick,afterSeq:this.core.lastSeq.p1,lifeId:this.core.players.p1.lifeId});
+      if(this.queuedBy(this.host)>=64){this.localShotSeq=seq;return;}
+      this.shotQueue.push({id:this.host,seq,aim,weapon,view,
+        receivedTick:this.core.tick,afterSeq:this.core.lastSeq[this.host],lifeId:this.core.players[this.host].lifeId});
     }
     /** End the match for everyone. */
     end(win){this.core.finish('completed');
       this.toAll('match-end',{win,matchId:this.matchId,score:{...this.core.score}});}
     /** from: the player the transport received this from, never what the message claims. */
-    receive(m,now,from='p2'){
+    receive(m,now,from=this.clients[0]){
       const core=this.core,playing=core.state==='playing',peer=this.peers[from];
       if(!peer)return;
       if(m.type==='hello'||m.type==='ready'){
@@ -137,27 +155,39 @@
      *  link.waiting, call this but not tick(): the match is frozen. */
     service(now,elapsedMs){
       const {core}=this,wasWaiting=this.link.waiting;let lost=false;
+      const field=this.playOn&&core.state==='playing'?this.clients.filter(id=>!core.away.has(id)):[];
+      if(this.resuming){
+        this.resuming.leftMs-=Math.min(elapsedMs,250);
+        if(this.resuming.leftMs<=0||field.every(id=>this.peers[id].connected)){
+          this.resuming=null;
+          // Whoever hasn't turned to this host yet gets the usual time to.
+          for(const id of field)this.peers[id].lastReceived=Math.max(this.peers[id].lastReceived,now-Link.LINK.quietMs);
+        }
+      }
       for(const id of this.clients){
         const peer=this.peers[id],{link}=peer;
+        if(this.resuming&&link.state!=='lost'){if(peer.connected&&now-peer.lastPing>Link.LINK.pingMs){peer.lastPing=now;this.send('ping',{nonce:++peer.pingSeq},id);}continue;}
         const change=link.update({active:!this.ended&&core.state==='playing',quietMs:now-peer.lastReceived,frameMs:elapsedMs});
-        if(this.playOn){if(core.state==='playing')core.setAway(id,link.state==='lost'||link.waiting&&link.waitedMs>=AWAY_MS);}
+        if(this.playOn){if(core.state==='playing'&&!this.cutOff)core.setAway(id,link.state==='lost'||link.waiting&&link.waitedMs>=AWAY_MS);}
         else if(change==='lost')lost=true;
         // A joining player sends nothing else during the countdown.
         const every=link.state!=='up'||core.state==='countdown'?Link.LINK.pingMs:1000;
         if(peer.connected&&now-peer.lastPing>every){peer.lastPing=now;this.send('ping',{nonce:++peer.pingSeq},id);}
       }
+      const reached=field.filter(id=>this.peers[id].link.state==='up').length;
+      this.cutOff=field.length&&!this.resuming&&(reached+1)*2<field.length+1?{state:'waiting',waiting:true,leftMs:Math.max(...field.map(id=>this.peers[id].link.leftMs))}:null;
       // Playing on needs someone to play against, or the hope of their return.
-      if(this.playOn&&core.state==='playing')lost=!this.ids.some(a=>!core.away.has(a)&&this.ids.some(b=>core.areEnemies(a,b)&&this.peers[b]?.link.state!=='lost'));
+      if(this.playOn&&core.state==='playing')lost=this.cutOff?this.clients.every(id=>this.peers[id].link.state==='lost'):!this.ids.some(a=>!core.away.has(a)&&this.ids.some(b=>core.areEnemies(a,b)&&this.peers[b]?.link.state!=='lost'));
       if(lost){core.finish('peer-disconnected');return 'lost';}
       return wasWaiting&&!this.link.waiting&&core.state==='playing'?'resumed':'';
     }
     /** A numbered command from a page that predicts the host player's movement. */
-    hostInput(input){if(this.core.state==='playing')this.core.accept(input,'p1');}
+    hostInput(input){if(this.core.state==='playing')this.core.accept(input,this.host);}
     /** One 60th of a second. input is the host player's command, without a seq;
      *  leave it out when commands come through hostInput(). */
     tick(input){
       const {core,shots,mode,hooks}=this;
-      if(this.ready&&input)core.accept({...input,seq:++this.localSeq},'p1');
+      if(this.ready&&input)core.accept({...input,seq:++this.localSeq},this.host);
       core.step();
       if(core.state==='playing'){
         this.items.step(core.tick);
@@ -181,9 +211,9 @@
       if(core.state==='finished'&&!this.ended){this.ended=true;hooks.finished?.(core);}
     }
     /** Tell the shot rules about a new gun, a refill or a new life. */
-    matchGun(id){
+    matchGun(id,always=false){
       const peer=this.shots.peers.get('local-'+id),p=this.core.players[id],weapon=Duo.gunOf(p).id,fit=Arsenal.fitInHand(p);
-      if(peer.weaponId!==weapon||(peer.fit||0)!==fit||(!p.reloadUntil&&p.mag>peer.mag)){
+      if(always||peer.weaponId!==weapon||(peer.fit||0)!==fit||(!p.reloadUntil&&p.mag>peer.mag)){
         const n=Arsenal.inHand(p);
         this.shots.hostEquip('local-'+id,weapon,p.mag,fit?Arsenal.changes(n,fit,this.weapons[n]):null);peer.fit=fit;
       }
@@ -201,7 +231,7 @@
         // rather than lose it; the gun still can't fire faster than its rate.
         if(shots.peers.get('local-'+id).nextFireTick>core.tick&&waited<9&&p?.alive&&req.lifeId===p.lifeId&&
           !p.reloadUntil&&req.weapon===Duo.gunOf(p).id){this.shotQueue.push(req);continue;}
-        if(id==='p1')this.localShotSeq=req.seq;
+        if(id===this.host)this.localShotSeq=req.seq;
         if(!p?.alive||core.state!=='playing')continue;
         // Never carry a queued shot over a respawn or an excessive authority delay.
         if(req.lifeId!==p.lifeId||waited>9||p.reloadUntil||p.healT||core.tick<p.switchUntil||req.weapon!==Duo.gunOf(p).id)continue;
@@ -210,10 +240,10 @@
           y:Math.sin(p.pitch),z:-Math.cos(p.yaw)*Math.cos(p.pitch)};
         // Judge each shot against what its shooter saw: the network and display
         // delay for a joining player, only the display delay for the host.
-        const estimate=id==='p1'?0:this.peers[id].rtt+Math.max(0,waited-1)*1000/60+LAG.interpolationMs;
+        const estimate=id===this.host?0:this.peers[id].rtt+Math.max(0,waited-1)*1000/60+LAG.interpolationMs;
         const shot=this.shots.receive('local-'+id,{seq:req.seq,aim},
           {nowTick:core.tick,interpolationMs:Math.min(500,Hits.shownDelayMs(core.tick,req.view,estimate,
-            {trustMs:id==='p1'?250:LAG.viewTrustMs})),
+            {trustMs:id===this.host?250:LAG.viewTrustMs})),
             spreadRadians:this.accuracy[id].spread(p)});
         if(shot.status!=='fired')continue;
         const spread=this.accuracy[id].spread(p);
@@ -222,13 +252,13 @@
         const from=playerActor(id,p).eye;
         const seen=RemoteShots.describe({tick:core.tick,seq:req.seq,weapon:req.weapon,from,aim,spread,pellets:shot.pellets});
         if(this.many)seen.by=id;
-        this.recentShots[id].add(seen);if(id!=='p1')hooks.shot?.(seen);
+        this.recentShots[id].add(seen);if(id!==this.host)hooks.shot?.(seen);
         for(const pellet of shot.pellets){
           if(pellet.status!=='hit')continue;
           const target=pellet.targetId;let hit=false,killed=false;
           if(mode==='pvp'&&this.ids.includes(target)){
             hit=core.damage(target,pellet.damage,id);killed=hit&&!core.players[target].alive;
-            if(hit&&target==='p1')hooks.hurt?.({part:pellet.part,seq:req.seq,killed,from,...(this.many?{by:id}:{})});
+            if(hit&&target===this.host)hooks.hurt?.({part:pellet.part,seq:req.seq,killed,from,...(this.many?{by:id}:{})});
           }else if(mode==='coop'&&target.startsWith('ai-')){
             const result=hooks.hitActor?.(target,pellet,aim);hit=!!result;killed=!!result?.killed;
           }
@@ -236,8 +266,8 @@
           // Everyone hears of a kill; a hit concerns only the two players in it.
           for(const to of this.clients)if(!this.many||killed||to===id||to===target)
             this.send('hit-confirmed',{seq:req.seq,shooter:id,part:pellet.part,target,killed},to);
-          if(killed&&id!=='p1'&&target!=='p1')hooks.news?.({shooter:id,target,part:pellet.part});
-          if(id==='p1')hooks.hit?.({part:pellet.part,seq:req.seq,killed,target});
+          if(killed&&id!==this.host&&target!==this.host)hooks.news?.({shooter:id,target,part:pellet.part});
+          if(id===this.host)hooks.hit?.({part:pellet.part,seq:req.seq,killed,target});
         }
       }
     }
@@ -256,22 +286,22 @@
       for(const {target,killed} of hits){
         for(const to of this.clients)if(!this.many||killed||to===by||to===target)
           this.send('hit-confirmed',{seq,shooter:by,part:'blast',target,killed},to);
-        if(target==='p1')hooks.hurt?.({part:'blast',seq,killed,from,by});
-        else if(by==='p1')hooks.hit?.({part:'blast',seq,killed,target});
+        if(target===this.host)hooks.hurt?.({part:'blast',seq,killed,from,by});
+        else if(by===this.host)hooks.hit?.({part:'blast',seq,killed,target});
         else if(killed)hooks.news?.({shooter:by,target,part:'blast'});
       }
     }
     sendSnapshots(){for(const id of this.clients)this.send('snapshot',{snapshot:this.snapshot(id)},id);}
     /** The match as sent to one joining player: their own motion exact, and others' shots. */
-    snapshot(to='p2'){
+    snapshot(to=this.clients[0]){
       // Transport-only quantization: authoritative simulation and hitboxes retain
       // full precision. MoQ Latest has a strict 1024-byte compressed object cap.
       // `remote` duplicates players.p2; dropping it pays for the exact motion.
-      const {core}=this,{remote,...world}=core.snapshot(),shots=(this.many?this.ids.filter(id=>id!==to):['p1']).flatMap(id=>this.recentShots[id].at(core.tick))
+      const {core}=this,{remote,...world}=core.snapshot(),shots=(this.many?this.ids.filter(id=>id!==to):[this.host]).flatMap(id=>this.recentShots[id].at(core.tick))
         .sort((a,b)=>a.tick-b.tick).slice(-MAX_SHOTS),items=this.items.list();
       return NetSnapshot.compact({...world,ackSeq:core.lastConsumedSeq[to],matchRevision:this.matchRevision,
         time:core.matchTicks/60,kills:0,ai:[],matchId:this.matchId,over:core.state==='finished',
-        win:this.mode==='pvp'&&core.leaders().includes('p1'),...(shots.length?{shots}:{}),...(items.length?{items}:{}),...this.hooks.world?.(core)},{exactPlayer:to});
+        win:this.mode==='pvp'&&core.leaders().includes(this.host),...(shots.length?{shots}:{}),...(items.length?{items}:{}),...this.hooks.world?.(core)},{exactPlayer:to});
     }
   }
   return Object.freeze({HostMatch,playerActor});

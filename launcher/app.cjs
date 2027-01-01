@@ -7,7 +7,7 @@
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),crypto=require('node:crypto');
 const http=require('node:http'),net=require('node:net'),dgram=require('node:dgram'),cp=require('node:child_process');
 const {THREE,sourceFiles,fingerprint,sha256}=require('./files.cjs');
-const pairing=require('./pairing.cjs');
+const pairing=require('./pairing.cjs'),{createProber}=require('./quality.cjs');
 const HOURS=4;
 const TYPES={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.cjs':'text/javascript; charset=utf-8','.glb':'model/gltf-binary','.jpg':'image/jpeg','.png':'image/png','.flac':'audio/flac'};
 
@@ -69,14 +69,14 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
   let state={phase:'idle'},current=null,port=0;
 
   // These follow the page's port, so two copies on one PC never pick the same one.
-  // A host of three or four uses one port per joining player, ten apart.
+  // In a match of three or four everyone uses one port per other player, ten apart, and one to measure with.
   const udpPort=(place=0)=>freePort(47443+place*10+port-8123,true);
-  function configFor({role,session,mine,peer,key}){
+  function configFor({role,session,mine,peer,key,either=false}){
     const file=path.join(temp,`config-${crypto.randomBytes(4).toString('hex')}.json`);
     fs.writeFileSync(file,JSON.stringify({role,room:session.room,mode:session.mode,session_id:session.id,
       local_agent:'ironhold_'+role,peer_agent:'ironhold_'+(role==='host'?'client':'host'),
       peer_endpoint_id:peer?.endpointId||'PENDING',peer_ip:peer?`${peer.ip}:${peer.udpPort}`:'127.0.0.1:12345',
-      bind_ip:`0.0.0.0:${mine.udpPort}`,key_file:key,content_sha256:contentSha,expires_unix:session.expires}),{mode:0o600});
+      bind_ip:`0.0.0.0:${mine.udpPort}`,key_file:key,content_sha256:contentSha,expires_unix:session.expires,...(either&&{either})}),{mode:0o600});
     return file;
   }
   /** A fresh identity for one match. Also proves the driver can run on this PC. */
@@ -90,12 +90,13 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
     if(!/^[0-9a-f]{64}$/.test(id))throw Error('The network driver gave an unexpected answer.');
     return {key,mine:{endpointId:id,udpPort}};
   }
-  /** `group` is {players, teams, you} in a match of three or four. Their host has
-   *  `links`, one per joining player, instead of a single peer. */
-  async function connect(run,role,session,me,peer,group=null,links=null){
+  /** `group` is {players, teams, order, you, links} in a match of three or four: one
+   *  link per other player, instead of a single peer. The first in `order` hosts. */
+  async function connect(run,role,session,me,peer,group=null){
+    const links=group?.links;
     const sidecarPort=await freePort(9564+port-8123),token=crypto.randomBytes(27).toString('base64url');
     if(run.cancelled)return;
-    const env=links?{IRONHOLD_LINKS:JSON.stringify(links.map(l=>({id:l.id,env:{IRONHOLD_MOQ_CONFIG:configFor({role,...l})}})))}
+    const env=links?{IRONHOLD_LINKS:JSON.stringify(links.map(l=>({id:l.id,role:l.role,env:{IRONHOLD_MOQ_CONFIG:configFor({...l,either:true})}})))}
       :{IRONHOLD_MOQ_CONFIG:configFor({role,session,...me,peer})};
     // Packaged, process.execPath is this app, so the variable picks what it does.
     const args=require('node:sea').isSea()?[]:[__filename];
@@ -116,14 +117,14 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
     const q=new URLSearchParams({localmp:role,mode:session.mode,room:session.room,transport:'moq',moqToken:token});
     if(session.rules==='gungame')q.set('rules','gungame');
     if(sidecarPort!==9564)q.set('sidecar',`ws://127.0.0.1:${sidecarPort}/game`);
-    if(group){q.set('players',group.players.length);q.set('you',group.you);
+    if(group){q.set('players',group.players.length);q.set('you',group.you);q.set('order',group.order.join());
       if(group.teams)q.set('teams',group.players.map(id=>group.teams[id]).join(''));}
     const ips=links?links.map(l=>l.peer.ip).join(', '):peer.ip;
     state={phase:'ready',role,mode:session.mode,peer:ips,url:`/index.html?${q}`};
     note(`Paired with ${ips}. Opening the game.`);
   }
   function stop(){
-    if(current){current.cancelled=true;current.pair?.close();current.abort?.abort();current.child?.stdin.end();}
+    if(current){current.cancelled=true;current.pair?.close();current.prober?.close();current.abort?.abort();current.child?.stdin.end();}
     current=null;state={phase:'idle'};
   }
   /** Runs one attempt; a newer attempt or Cancel makes this one's result irrelevant. */
@@ -150,38 +151,57 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
     const peer=await run.pair.done;
     if(!run.cancelled)await connect(run,'host',session,me,peer);
   });
+  /** One per player this PC may be connected to. */
+  const identities=async(first=null)=>{const ports=[];for(let i=first?1:0;i<3;i++)ports.push(await udpPort(i));
+    return [...(first?[first]:[]),...await Promise.all(ports.map(identity))];};
+  /** Starts measuring the connections to the others in the lobby. Returns the port it uses. */
+  async function measure(run,me,key){
+    const port=await udpPort(3),prober=createProber({me:me.mine.endpointId,key,port});
+    run.prober?.close();run.prober=prober;if(run.cancelled)prober.close();
+    return await prober.listening?port:undefined;
+  }
+  const startGroup=(run,session,go,places)=>connect(run,go.order[0]===go.you?'host':'client',session,null,null,
+    {...go,links:go.links.map(l=>({...l,key:places.find(p=>p.mine.endpointId===l.mine.endpointId).key}))});
   /** Three or four players: everyone waits in the lobby until the host starts. */
   const hostGroup=game=>begin(async run=>{
     state={phase:'starting'};
     const ips=await addresses();
     if(!ips.length)throw Error('This PC is not connected to a network.');
-    const places=[];for(let i=0;i<3;i++)places.push(await identity(await udpPort(i)));
-    const secret=pairing.newSecret(),session={room:'match-'+crypto.randomBytes(4).toString('hex'),mode:'pvp'};
+    const places=await identities(),secret=pairing.newSecret(),session={room:'match-'+crypto.randomBytes(4).toString('hex'),mode:'pvp'};
     if(run.cancelled)return;
     const codes=ips.map(a=>({...a,code:pairing.makeCode(a.ip,secret)}));
-    const show=view=>{if(!run.cancelled)state={phase:'lobby',role:'host',you:'p1',codes,...view};};
+    const probe=await measure(run,places[0],pairing.stretch(secret));
+    if(run.cancelled)return;
+    const show=({peers,...view})=>{if(run.cancelled)return;state={phase:'lobby',role:'host',you:'p1',codes,...view};
+      run.prober.setPeers(peers.filter(p=>p.ip));};
     const lobby=run.pair=run.lobby=pairing.hostLobby({secret,build,...session,expires:Math.floor(Date.now()/1000)+HOURS*3600,
-      game,mine:places.map(p=>p.mine),changed:show,port:pairPort});
+      game,mine:places.map(p=>p.mine),probe,results:run.prober.results,changed:show,port:pairPort});
     await lobby.listening.catch(e=>{throw e.code==='EADDRINUSE'?Error('Another copy of Ironhold is already hosting on this PC.'):e;});
     if(run.cancelled){lobby.close();return;}
     show(lobby.view());
     const go=await Promise.race([lobby.failed,new Promise(r=>{run.go=()=>{const g=lobby.start();if(g)r(g);};})]);
     if(run.cancelled)return;
-    state={phase:'starting'};
-    await connect(run,'host',session,null,null,{...go,you:'p1'},go.links.map((l,i)=>({...l,key:places[i].key})));
+    state={phase:'starting'};run.prober.close();
+    await startGroup(run,session,{...go,you:'p1'},places);
   });
   const join=code=>begin(async run=>{
     pairing.readCode(code);state={phase:'joining'};
     const me=await identity(await udpPort());
     if(run.cancelled)return;
     run.abort=new AbortController();
+    let places=null,lobbyKey=null,others=[];
     const peer=await pairing.joinPairing({code,build,mine:me.mine,port:pairPort,signal:run.abort.signal,
-      onLobby:l=>{if(!run.cancelled)state={phase:'lobby',role:'client',...l};}});
+      onLobby:({peers,...l},key)=>{if(run.cancelled)return;state={phase:'lobby',role:'client',...l};lobbyKey=key;others=peers;run.prober?.setPeers(peers);},
+      details:async()=>{places=await identities(me);const probe=await measure(run,me,lobbyKey);run.prober.setPeers(others);return {places:places.map(p=>p.mine),...(probe&&{probe})};},
+      results:()=>run.prober?.results()||{}});
+    run.prober?.close();
+    if(run.cancelled)return;
     state={phase:'joining'};
     const now=Math.floor(Date.now()/1000);
-    if(peer.session.expires<=now||peer.session.expires>now+24*3600)
+    const session=peer.session||peer.links[0].session;
+    if(session.expires<=now||session.expires>now+24*3600)
       throw Error('The clocks on the two PCs are hours apart. Set both to the right time and try again.');
-    if(!run.cancelled)await connect(run,'client',peer.session,me,peer,peer.players?peer:null);
+    if(peer.links)await startGroup(run,session,peer,places);else await connect(run,'client',session,me,peer);
   });
 
   const files=new Map();

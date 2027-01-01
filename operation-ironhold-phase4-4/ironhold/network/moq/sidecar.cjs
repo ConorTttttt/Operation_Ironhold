@@ -7,10 +7,13 @@
  * A real native driver must authenticate the remote QUIC peer and session;
  * its ready confirmation MUST only be emitted after admission verification.
  *
- * A host of three or four players gives `links`: one driver process per joining
+ * With three or four players everyone gives `links`: one driver process per other
  * player, each pinned to that player alone. Then every text frame to and from
  * the page starts with that player's id, as in `p3{"type":...}`. The id says
- * which link a message came over, so a player can't pass for another.
+ * which link a message came over, so a player can't pass for another. Any of them
+ * may have to host later, so on these links both ends may send as host or as a
+ * joining player; a link's own role only tells its two ends apart. The page decides
+ * whom to believe: see multiplayer/host-handover.js.
  */
 const fs=require('node:fs'),crypto=require('node:crypto'),http=require('node:http'),cp=require('node:child_process'),path=require('node:path'),os=require('node:os');
 const {parse,MAX_MESSAGE}=require('../game-wire.cjs');
@@ -18,7 +21,7 @@ const {seal,unseal,makeSeen,isFresh,authorizeMatch,group}=require('./contract.cj
 const {ReliableEvents,validateReceipt}=require('./delivery.cjs');
 const {snapshotFits}=require('./snapshot-budget.cjs');
 const ID=/^[A-Za-z0-9_-]{1,48}$/;
-const PLAYER=/^p[2-4]$/;
+const PLAYER=/^p[1-4]$/;
 const localAddress=a=>a==='127.0.0.1'||a==='::1'||a==='::ffff:127.0.0.1';
 function wsFrame(s){const raw=Buffer.from(s);if(raw.length>MAX_MESSAGE+2048)throw Error('oversize');
  let h;if(raw.length<126)h=Buffer.from([0x81,raw.length]);
@@ -43,17 +46,19 @@ function createSidecar({host='127.0.0.1',port=9564,role,room,mode,token,driver,d
  if(!['holochain','manual-pinned-lan'].includes(admissionType))throw Error('unsupported admission type');
  if(admissionType==='manual-pinned-lan'&&(moqDialect!=='moq-ietf-draft16'||env.IRONHOLD_ALLOW_MANUAL_LAN!=='1'))
   throw Error('manual pinned LAN requires explicit opt-in and draft16');
- if(links&&(role!=='host'||!Array.isArray(links)||links.length<2||links.length>3||links.some((l,i)=>l?.id!=='p'+(i+2)||!PLAYER.test(l.id))))
-  throw Error('invalid list of joining players');
+ if(links&&(!Array.isArray(links)||links.length<2||links.length>3||new Set(links.map(l=>l?.id)).size!==links.length||
+  links.some(l=>!PLAYER.test(l?.id)||!['host','client'].includes(l.role))))
+  throw Error('invalid list of other players');
+ const either=!!links;
  verifyDriver(driver,driverSha256);
- const remoteRole=role==='host'?'client':'host';
  const server=http.createServer((_,res)=>res.writeHead(404).end());
  let browser=null,closed=false,received=0,rejected=0,oversizeSnapshots=0,eventsQueued=0,eventsAcked=0,eventsLost=0;
  // The host sends 60 snapshots a second (hit-authority.js); leave room for bunching.
  const maxPerSecond={input:100,shot:35,snapshot:100,other:50};
  function closeBrowser(){if(browser){browser.destroy();browser=null;}}
  /** The connection to one other player. `id` is empty when there is only one. */
- function makeLink(id,linkEnv){
+ function makeLink(id,role,linkEnv){
+ const remoteRole=role==='host'?'client':'host';
  let driverReady=false,peerVerified=false,failed='',session=null,lines=Buffer.alloc(0),child=null,seen=makeSeen(),events=null;
  let prevInput=-1,prevInputMatch=null;
  const stamp={start:Date.now(),counts:{}};
@@ -69,17 +74,17 @@ function createSidecar({host='127.0.0.1',port=9564,role,room,mode,token,driver,d
   const str=JSON.stringify({kind:'publish',packet})+'\n';
   if(Buffer.byteLength(str)>MAX_MESSAGE+1024||child.stdin.writableLength>131072)return false;
   child.stdin.write(str);return true;}
- function browserText(data){const msg=parse(data,role,room,mode);if(!msg||!rate(msg.type)){rejected++;return;}
+ function browserText(data){const msg=parse(data,either?null:role,room,mode);if(!msg||!rate(msg.type)){rejected++;return;}
   if(msg.type==='input'){
     // The match is established only by the admitted host's versioned ACK.
     if(msg.matchId!==seen.activeMatch||msg.input.seq<=prevInput){rejected++;return;}
   }
-  if(role==='host'&&msg.type==='ack'){
+  if(msg.role==='host'&&msg.type==='ack'){
     const old=seen.activeMatch;
     if(!authorizeMatch(seen,msg.matchId,msg.matchRevision)){rejected++;return;}
     if(old!==seen.activeMatch){prevInput=-1;prevInputMatch=seen.activeMatch;}
   }
-  const packet=seal(msg,role,room,mode);
+  const packet=seal(msg,msg.role,room,mode);
   // Never send a compressed Latest object that is likely to exceed the pinned
   // mesh's 1024-byte cap. Without this guard, a large world state can cause
   // the strict native driver to exit. Dropping a snapshot is safer; track it.
@@ -117,12 +122,12 @@ function createSidecar({host='127.0.0.1',port=9564,role,room,mode,token,driver,d
   if(message.kind==='received'&&driverReady&&peerVerified){
     // Driver must only forward objects from the authenticated remote peer.
     if(message.peer_verified!==true||message.session_id!==session){rejected++;return;}
-    const packet=message.packet;
+    const packet=message.packet,sender=either&&['host','client'].includes(packet?.role)?packet.role:remoteRole;
     if(validateReceipt(packet,remoteRole,room,mode,session)){if(events?.receipt(packet,remoteRole))eventsAcked++;else rejected++;return;}
     if(!packet||packet.session_id!==session){rejected++;return;}
-    const m=unseal(packet,remoteRole,room,mode);
+    const m=unseal(packet,sender,room,mode);
     if(!m||!rate(m.type)){rejected++;return;}
-    if(role==='client'&&m.type==='ack'){
+    if(m.role==='host'&&m.type==='ack'){
       if(!authorizeMatch(seen,m.matchId,m.matchRevision)){rejected++;return;}
       if(prevInputMatch!==seen.activeMatch){prevInput=-1;prevInputMatch=seen.activeMatch;}
     }
@@ -133,12 +138,12 @@ function createSidecar({host='127.0.0.1',port=9564,role,room,mode,token,driver,d
         rejected++;return;
       }
       if(events.seen.has(packet.event_id)){
-        const replay=events.receive(packet,remoteRole);
+        const replay=events.receive(packet,sender);
         if(!replay.ok)rejected++;
         return;
       }
       if(!clientSend(m)){rejected++;return;}
-      const delivery=events.receive(packet,remoteRole);
+      const delivery=events.receive(packet,sender);
       if(!delivery.ok){rejected++;return;}
       received++;
       return;
@@ -160,10 +165,13 @@ function createSidecar({host='127.0.0.1',port=9564,role,room,mode,token,driver,d
  return {id,start,browserText,tick(){if(driverReady)events?.tick();},
   // A lone player's page has always waited in silence for a link that ended before it opened.
   greet(){if(driverReady)sayReady();else if(id&&failed)sayFailed();},
-  stop(){events?.clear();if(child){child.kill('SIGTERM');child=null;}},
+  // Closing its input lets the driver say goodbye, so the other player needn't wait to notice.
+  stop(){events?.clear();const c=child;child=null;if(!c)return;
+   if(!either){c.kill('SIGTERM');return;}
+   return new Promise(r=>{const late=setTimeout(()=>{c.kill('SIGTERM');r();},400);c.once('exit',()=>{clearTimeout(late);r();});c.stdin.end();});},
   stats:()=>({ready:driverReady,session,pendingEvents:events?.pending.size||0})};
  }
- const all=links?links.map(l=>makeLink(l.id,l.env)):[makeLink('',{})];
+ const all=links?links.map(l=>makeLink(l.id,l.role,l.env)):[makeLink('',role,{})];
  function fromPage(text){
   if(!links){all[0].browserText(text);return;}
   const link=all.find(l=>text.startsWith(l.id+'{'));
@@ -185,17 +193,19 @@ function createSidecar({host='127.0.0.1',port=9564,role,room,mode,token,driver,d
   peer.buffer=buf;
  }
  server.on('upgrade',(req,socket,head)=>{
-  if(browser||!localAddress(socket.remoteAddress)){socket.destroy();return;}
   let u;try{u=new URL(req.url,'http://localhost');}catch{socket.destroy();return;}
+  // When this player starts or stops hosting, the connection moves between the page and its worker.
+  const moving=either&&u.searchParams.get('moving')==='1';
+  if(browser&&!moving||!localAddress(socket.remoteAddress)){socket.destroy();return;}
   const origin=req.headers.origin||'';
   if(!/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(origin)||
-   u.pathname!=='/game'||u.searchParams.get('role')!==role||u.searchParams.get('room')!==room||
+   u.pathname!=='/game'||(either?!['host','client'].includes(u.searchParams.get('role')):u.searchParams.get('role')!==role)||u.searchParams.get('room')!==room||
    u.searchParams.get('mode')!==mode||!sameString(u.searchParams.get('token'),token)||
    req.headers.upgrade?.toLowerCase()!=='websocket'||req.headers['sec-websocket-version']!=='13'||
    !req.headers['sec-websocket-key']||Buffer.from(req.headers['sec-websocket-key'],'base64').length!==16){socket.destroy();return;}
   const accept=crypto.createHash('sha1').update(req.headers['sec-websocket-key']+'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
   socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
-  browser=socket;socket.setNoDelay(true);const peer={buffer:Buffer.from(head||[])};
+  closeBrowser();browser=socket;socket.setNoDelay(true);const peer={buffer:Buffer.from(head||[])};
   socket.on('data',b=>{if(socket!==browser)return;peer.buffer=Buffer.concat([peer.buffer,b]);parseWs(peer);
    // One read can hold many messages after a stall. Only an unfinished one counts.
    if(socket===browser&&peer.buffer.length>MAX_MESSAGE+2048)closeBrowser();});
@@ -210,7 +220,7 @@ function createSidecar({host='127.0.0.1',port=9564,role,room,mode,token,driver,d
   return server.address();
  }
  const eventTimer=setInterval(()=>{for(const l of all)l.tick();},100);eventTimer.unref();
- async function close(){closed=true;clearInterval(eventTimer);closeBrowser();for(const l of all)l.stop();
+ async function close(){closed=true;clearInterval(eventTimer);closeBrowser();await Promise.all(all.map(l=>l.stop()));
   if(server.listening)await new Promise(r=>server.close(r));}
  return {listen,close,stats:()=>{const each=all.map(l=>({id:l.id,...l.stats()}));return {ready:each.every(l=>l.ready),session:each[0].session,received,rejected,oversizeSnapshots,
   pendingEvents:each.reduce((n,l)=>n+l.pendingEvents,0),eventsQueued,eventsAcked,eventsLost,...(links?{links:each}:{})};},server};

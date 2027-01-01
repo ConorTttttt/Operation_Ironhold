@@ -75,12 +75,13 @@ function drawGroup(s){
   const n=s.players.length,number=id=>'Player '+id.slice(1),full=s.teams&&n===s.most,rest=s.players.filter(id=>id!==s.you);
   $('lobbyTitle').textContent=(s.game==='teams'?'2v2':'Free-for-all')+`: ${n} of ${s.most} players`;
   $('lobbyList').replaceChildren(...s.players.map((id,i)=>{const li=document.createElement('li');
-    li.textContent=number(id)+(id===s.you?' (you)':'')+(id==='p1'&&!host?' (host)':'')+(host&&i?`, ${s.ips[i-1]}`:'')
+    li.textContent=number(id)+(id===s.you?' (you)':'')+(id==='p1'&&!host?' (started the lobby)':'')+(s.measured&&id===s.order[0]?', best connection':'')+(host&&i?`, ${s.ips[i-1]}`:'')
       +(full&&id!==s.you?s.teams[id]===s.teams[s.you]?', your teammate':', opponent':'');return li;}));
   $('mates').hidden=!(host&&full);$('mate').replaceChildren(...rest.map(id=>new Option(number(id),id)));
   if(full)$('mate').value=rest.find(id=>s.teams[id]===s.teams[s.you]);
-  $('go').hidden=!host;$('go').disabled=n<s.least;
-  $('lobbyNote').textContent=n<s.least?`Waiting for ${s.least-n} more.`:host?(n<s.most?'You can start now or wait for one more.':'Everyone is in.'):'Waiting for the host to start.';
+  $('go').hidden=!host;$('go').disabled=!s.set;
+  $('lobbyNote').textContent=n<s.least?`Waiting for ${s.least-n} more.`:host?(!s.set?'Getting everyone connected…':n<s.most?'You can start now or wait for one more.':'Everyone is in.'):'Waiting for Player 1 to start.';
+  if(s.measured&&n>=s.least)$('lobbyNote').textContent+=s.order[0]===s.you?' You have the best connection, so your PC will run the match.':` ${number(s.order[0])} has the best connection, so their PC will run the match.`;
 }
 {const drawPair=draw;draw=s=>{drawPair(s);drawGroup(s);};}
 $('groupNet').onchange=()=>$('groupShow').textContent=$('groupNet').value;

@@ -70,6 +70,8 @@
   class Field{
     constructor({ray,onBlast=()=>{}}){this.ray=ray;this.onBlast=onBlast;this.nextId=1;this.clear();}
     clear(){this.items=[];}
+    /** What a new host knows of the old host's: smoke that is burning. Anything still in the air is lost. */
+    restore(list){this.items=(list||[]).filter(i=>i.off).map(i=>({...i,rest:true}));this.nextId=Math.max(0,...(list||[]).map(i=>i.id))+1;}
     /** p: who throws, by yaw and pitch. */
     throwFrom(p,kind,by,tick){
       const cp=Math.cos(p.pitch),dir={x:-Math.sin(p.yaw)*cp,y:Math.sin(p.pitch),z:-Math.cos(p.yaw)*cp};
