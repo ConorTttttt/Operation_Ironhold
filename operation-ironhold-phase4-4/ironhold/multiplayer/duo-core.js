@@ -4,10 +4,10 @@
  */
 (function (root, factory) {
   const dep=(name,file)=>typeof module==='object'&&module.exports?require(file):root[name];
-  const api=factory(dep('IronholdArsenal','./arsenal.js'),dep('IronholdItems','./items.js'),dep('IronholdSkins','./gun-skins.js'),dep('IronholdDrops','./drops.js'),dep('IronholdSurvival','./survival.js'));
+  const api=factory(dep('IronholdArsenal','./arsenal.js'),dep('IronholdItems','./items.js'),dep('IronholdSkins','./gun-skins.js'),dep('IronholdDrops','./drops.js'),dep('IronholdModes','./modes.js'),dep('IronholdSurvival','./survival.js'));
   if(typeof module==='object' && module.exports)module.exports=api;
   if(typeof window!=='undefined')window.IronholdDuo=api;
-})(typeof globalThis!=='undefined'?globalThis:this,function(Arsenal,Items,Skins,Drops,Survival){
+})(typeof globalThis!=='undefined'?globalThis:this,function(Arsenal,Items,Skins,Drops,Modes,Survival){
   'use strict';
   const DT=1/60, RATE=60, MAX_PLAYERS=4;
   const finite=Number.isFinite, clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -35,20 +35,22 @@
     duel:Object.freeze({winKills:10,matchTicks:cfg.matchTicks,respawnTicks:cfg.respawnTicks,overtimeTicks:0,ladder:null}),
     gungame:Object.freeze({winKills:LADDER.length*KILLS_PER_GUN,matchTicks:18000,respawnTicks:120,overtimeTicks:3600,
       ladder:LADDER,killsPerGun:KILLS_PER_GUN}),
-    // Everyone against waves of soldiers: see survival.js. It ends when nobody is left, so the clock only counts.
-    survival:Object.freeze({waves:true,winKills:Infinity,matchTicks:864000,respawnTicks:0,overtimeTicks:0,ladder:null})
+    // The modes with rules of their own: see modes.js.
+    ...Object.fromEntries(Modes.LIST.filter(m=>m.play).map(m=>[m.id,Object.freeze({...m.play,ladder:null,squad:m.sides==='squad'})]))
   });
+  /** The points that win: a side of two needs twice the kills, but a mode's own points are for the side. */
+  const scoreLimitOf=(rules,teams,count)=>RULES[rules].limit!==undefined?RULES[rules].limit??Infinity:RULES[rules].winKills*(teams?Math.ceil(count/2):1);
   /** The gun a player with this many kills carries, as a WEAPON_LOADOUT index. */
   function ladderGun(kills,rules=RULES.gungame){
     return rules.ladder[Math.min(rules.ladder.length-1,Math.floor(kills/rules.killsPerGun))];}
-  const allowed=['seq','forward','strafe','yaw','pitch','sprint','crouch','jump','reload','weapon','jumpPress','reloadPress','ads','heal','throwPress','take'];
+  const allowed=['seq','forward','strafe','yaw','pitch','sprint','crouch','jump','reload','weapon','jumpPress','reloadPress','ads','heal','throwPress','take','use'];
   function validateInput(c){
     if(!c||typeof c!=='object'||Array.isArray(c)||Object.keys(c).some(k=>!allowed.includes(k)))return false;
     if(!Number.isSafeInteger(c.seq)||c.seq<0 || !finite(c.forward)||Math.abs(c.forward)>1 ||
        !finite(c.strafe)||Math.abs(c.strafe)>1 || !finite(c.yaw)||Math.abs(c.yaw)>1e6 ||
        !finite(c.pitch)||Math.abs(c.pitch)>PI/2)return false;
     return ['sprint','crouch','jump','reload'].every(k=>typeof c[k]==='boolean') &&
-      ['jumpPress','reloadPress','throwPress'].every(k=>c[k]===undefined||(Number.isSafeInteger(c[k])&&c[k]>=0&&c[k]<=c.seq+1)) && ['ads','heal'].every(k=>c[k]===undefined||typeof c[k]==='boolean') && (c.take===undefined||(Number.isSafeInteger(c.take)&&c.take>=0)) && (c.weapon===undefined || (Number.isInteger(c.weapon)&&c.weapon>=0&&c.weapon<WEAPON_LOADOUT.length));
+      ['jumpPress','reloadPress','throwPress'].every(k=>c[k]===undefined||(Number.isSafeInteger(c[k])&&c[k]>=0&&c[k]<=c.seq+1)) && ['ads','heal','use'].every(k=>c[k]===undefined||typeof c[k]==='boolean') && (c.take===undefined||(Number.isSafeInteger(c.take)&&c.take>=0)) && (c.weapon===undefined || (Number.isInteger(c.weapon)&&c.weapon>=0&&c.weapon<WEAPON_LOADOUT.length));
   }
   const zero=Object.freeze({seq:0,forward:0,strafe:0,yaw:0,pitch:0,sprint:false,crouch:false,jump:false,reload:false});
   /** guns: the four this player chose, by number. Left out for the standard four.
@@ -91,6 +93,7 @@
     const len=Math.hypot(wx,wz);if(len){wx/=len;wz/=len;}
     let speed=p.crouch?cfg.crouch:(p.sprint?cfg.sprint:cfg.walk);
     // Aiming slows every gun. Brake into it, so raising the sights isn't a jolt.
+    speed*=p.pace||1; // a mode can make someone faster or slower
     if(slowed)speed=Math.max(speed*cfg.aimSpeed,Math.hypot(p.vx,p.vz)-cfg.aimBrake*dt);
     const accel=p.grounded?cfg.accel:cfg.airAccel;
     if(len){p.vx+=wx*accel*dt;p.vz+=wz*accel*dt;}
@@ -194,22 +197,23 @@
   class DuoHost{
     constructor({mode='coop',rules='duel',bufferInputs=false,bufferHost=false,move,ground,ceiling=null,mantle=null,
       spawnPoints=[],canSee=()=>false,protectTicks=0,random=Math.random,
-      ids=['p1','p2'],host='p1',teams=null,scoreLimit=null,spawns=null,onThrow=null}={}){
-      if(!['coop','pvp'].includes(mode)||!Object.hasOwn(RULES,rules)||(mode==='coop'?rules!=='duel'&&!RULES[rules].waves:RULES[rules].waves)||typeof move!=='function'||typeof ground!=='function'||
+      ids=['p1','p2'],host='p1',teams=null,scoreLimit=null,spawns=null,onThrow=null,zones=null}={}){
+      if(!['coop','pvp'].includes(mode)||!Object.hasOwn(RULES,rules)||(mode==='coop'&&rules!=='duel'&&!RULES[rules].squad)||(mode==='pvp'&&RULES[rules].squad)||typeof move!=='function'||typeof ground!=='function'||
           (ceiling!==null&&typeof ceiling!=='function')||
           (mantle!==null&&typeof mantle!=='function'))throw Error('invalid host options');
-      if(!Array.isArray(ids)||ids.length<(RULES[rules].waves?1:2)||ids.length>MAX_PLAYERS||ids.some((id,i)=>id!=='p'+(i+1))||!ids.includes(host)||
+      if(!Array.isArray(ids)||ids.length<(RULES[rules].squad?1:2)||ids.length>MAX_PLAYERS||ids.some((id,i)=>id!=='p'+(i+1))||!ids.includes(host)||
           (teams&&(mode!=='pvp'||ids.some(id=>![0,1].includes(teams[id]))||new Set(ids.map(id=>teams[id])).size!==2)))
         throw Error('invalid players');
       // Any player can be the host. teams is null when everyone in a PvP match is an enemy.
       this.ids=Object.freeze([...ids]);this.teams=teams?Object.freeze(Object.fromEntries(ids.map(id=>[id,teams[id]]))):null;
       const each=make=>Object.fromEntries(ids.map((id,i)=>[id,make(id,i)]));
       this.rules=RULES[rules];this.overtime=false;
-      // A side of two needs twice the kills.
-      this.scoreLimit=scoreLimit??this.rules.winKills*(teams?Math.ceil(ids.length/2):1);
+      this.scoreLimit=scoreLimit??scoreLimitOf(rules,teams,ids.length);
+      // A mode of its own: what it does (not in a copy that only predicts), and what it remembers, which every snapshot carries.
+      this.ruleName=rules;this.logic=onThrow?Modes.logic(rules):null;this.play=null;this.zones=zones;
       // Gun game stays guns only. onThrow(id,player) puts a grenade in the world. A page that only
       // predicts has none, and leaves the throw and the healing to the host.
-      this.supply=Items.SUPPLY[this.rules.ladder?'none':mode];this.onThrow=onThrow;
+      this.supply=Items.SUPPLY[this.rules.ladder?'none':this.rules.supply||mode];this.onThrow=onThrow;
       this.mode=mode;this.env={move,ground,ceiling,mantle};
       // PvP picks a place for every life. Co-op, or a yard with too few, keeps the fixed row.
       this.spawnPoints=mode==='pvp'&&spawnPoints.length>1?spawnPoints:null;
@@ -237,8 +241,8 @@
     pickFrom(list){return list[Math.min(list.length-1,Math.floor(this.random()*list.length))];}
     /** Whether two different players can hurt each other. */
     areEnemies(a,b){return a!==b&&this.mode==='pvp'&&(!this.teams||this.teams[a]!==this.teams[b]);}
-    /** A side's kills: a team's together, or one player's. */
-    sideScore(id){return this.teams?this.ids.reduce((n,o)=>n+(this.teams[o]===this.teams[id]?this.score[o]:0),0):this.score[id];}
+    /** A side's points: its kills, a team's together, unless the mode counts something else. */
+    sideScore(id){return Modes.points({rules:this.ruleName,ids:this.ids,teams:this.teams,score:this.score,play:this.play},id);}
     /** The players of the one side that is ahead, or nobody when the lead is shared. */
     leaders(){
       const best=Math.max(...this.ids.map(id=>this.sideScore(id))),top=this.ids.filter(id=>this.sideScore(id)===best);
@@ -246,9 +250,9 @@
     }
     /** Far from every enemy and out of their sight. Any of the better ones, so it can't be predicted.
         `taken` are places where someone already stands. */
-    chooseSpawn(enemies,taken=[]){
-      const far=p=>Math.min(...enemies.map(e=>Math.hypot(p.x-e.x,p.z-e.z)));
-      const clear=this.spawnPoints.filter(p=>!taken.some(t=>Math.hypot(p.x-t.x,p.z-t.z)<2)),open=clear.length?clear:this.spawnPoints;
+    chooseSpawn(enemies,taken=[],places=this.spawnPoints){
+      const far=p=>Math.min(1e3,...enemies.map(e=>Math.hypot(p.x-e.x,p.z-e.z)));
+      const clear=places.filter(p=>!taken.some(t=>Math.hypot(p.x-t.x,p.z-t.z)<2)),open=clear.length?clear:places;
       const most=Math.max(...open.map(far)),half=open.filter(p=>far(p)>=most*.5);
       const hidden=half.filter(p=>!enemies.some(e=>this.canSee(e,p))),pool=hidden.length?hidden:half;
       const best=Math.max(...pool.map(far));
@@ -259,10 +263,11 @@
     endProtection(id){delete this.players[id].shield;}
     /** In Survival a life starts with a few magazines. The rest comes off the bodies. */
     ration(p){
-      if(!this.rules.waves)return;
       p.inventory.forEach((slot,i)=>{slot.reserve=Math.min(slot.reserve,Survival.CFG.spare*gunOf(p,i).magSize);});p.reserve=p.inventory[p.weapon].reserve;
     }
-    beginPlay(){this.state='playing';for(const id of this.ids)this.ration(this.players[id]);for(const id of this.ids)if(!this.away.has(id))this.protect(id);}
+    beginPlay(){this.state='playing';
+      if(this.logic){this.play={from:this.tick};this.logic.begin?.(this);}
+      for(const id of this.ids)if(!this.away.has(id))this.protect(id);}
     /** Takes a player who lost contact off the field, or puts them back with a new life. No kill
         or death is counted. Not in co-op, which gives nobody a second life. In
         Survival someone who had already fallen still waits for the end of the wave. */
@@ -270,7 +275,8 @@
       const p=this.players[id];
       if(!p||this.mode!=='pvp'&&!this.rules.waves||this.state==='finished'||this.away.has(id)===!!yes)return false;
       if(yes){this.away.add(id);if(this.rules.waves&&!p.alive)this.fallen.add(id);p.alive=false;p.respawnAt=0;}
-      else{this.away.delete(id);p.respawnAt=this.fallen.has(id)?0:Math.max(1,this.tick);}
+      else{this.away.delete(id);p.respawnAt=(this.rules.waves?!this.fallen.has(id):this.rules.respawnTicks)?Math.max(1,this.tick):0;}
+      if(this.state==='playing')this.logic?.away?.(this,id,!!yes);
       return true;
     }
     /** A wave is beaten: the fallen come back, and everyone gets new armour, a grenade and a medical kit. */
@@ -298,6 +304,7 @@
       }
       Object.assign(this,{tick:s.tick,state:s.state,reason:s.reason,matchTicks:s.remainingTicks,countdownTicks:s.countdownTicks,overtime:!!s.overtime});
       this.away=new Set(s.away||[]);
+      this.play=s.play?JSON.parse(JSON.stringify(s.play)):null;
       this.drops=(s.drops||[]).map(d=>({...d}));this.nextDrop=Math.max(0,...this.drops.map(d=>d.id))+1;
     }
     accept(c,id='p2'){
@@ -344,6 +351,36 @@
     }
     /** What every life starts with. */
     restock(id){Object.assign(this.players[id],this.supply);}
+    /** A new life, for someone dead or alive. places: where it may start, or the mode's choice, or anywhere good. */
+    respawn(id,places=this.logic?.places?.(this,id)||null){
+      const p=this.players[id];
+      if(p.alive){ // called back while alive: nothing pressed before may carry over
+        const stale=this.inputBuffer[id]?.clear();
+        if(stale){this.useCommand(id,stale);this.lastConsumedSeq[id]=stale.seq;}
+        this.pendingActions[id]={jump:false,reload:false,toss:false};
+      }
+      if(places?.length||this.spawnPoints){
+        const alive=this.ids.filter(o=>o!==id&&this.players[o].alive),foes=this.ids.filter(o=>this.areEnemies(id,o));
+        const near=foes.filter(o=>alive.includes(o)),at=list=>list.map(o=>this.players[o]);
+        this.spawns[id]=this.chooseSpawn(at(near.length?near:foes),at(alive),places?.length?places:this.spawnPoints);
+      }
+      Drops.restore(p);delete this.keyBefore[id]; // a gun picked up is lost with the life
+      for(const k of ['pace','most','only','shield'])delete p[k];
+      const next=createPlayer(this.spawns[id].x,this.spawns[id].z,p.guns,p.kit);
+      Object.assign(p,next,{y:this.spawns[id].y||0,yaw:this.spawns[id].yaw||0,lifeId:p.lifeId+1,kills:p.kills,deaths:p.deaths,gear:p.gear});this.restock(id);
+      if(this.rules.ladder)giveGun(p,ladderGun(p.kills,this.rules),this.tick,true);
+      this.protect(id);this.logic?.spawned?.(this,id);
+    }
+    /** Whether this player is holding the key for a mode's own action, such as planting. */
+    using(id){return !!(this.players[id].alive&&this.commandAge[id]<=cfg.inputTimeout&&this.lastCommand[id]?.use);}
+    /** What a mode can change about a player until their next life, each left out when usual:
+     *  pace, times their speed; most, their full health; only, the one key (0 to 3) whose gun they may use. */
+    setTraits(id,{pace,most,only}={}){
+      const p=this.players[id];
+      for(const [k,v] of [['pace',pace],['most',most],['only',only]])if(v===undefined)delete p[k];else p[k]=v;
+      if(only!==undefined&&p.alive)equip(p,only,this.tick);
+      if(p.hp>(most||100))p.hp=most||100;
+    }
     startImmediately(){if(this.state!=='lobby'&&this.state!=='countdown')return false;
       this.beginPlay();for(const id of this.ids)this.ready[id]=true;this.countdownTicks=0;return true;}
     finish(reason='complete'){if(this.state==='finished')return false;this.state='finished';this.reason=reason;return true;}
@@ -358,18 +395,8 @@
           // Nothing pressed before or during death may carry into the next life.
           const stale=buffer?.clear();
           if(stale){this.useCommand(id,stale);this.pendingActions[id]={jump:false,reload:false,toss:false};this.lastConsumedSeq[id]=stale.seq;}
-          if((this.mode==='pvp'||this.rules.waves)&&p.respawnAt&&this.tick>=p.respawnAt){
-          if(this.spawnPoints){
-            const alive=this.ids.filter(o=>o!==id&&this.players[o].alive),foes=this.ids.filter(o=>this.areEnemies(id,o));
-            const near=foes.filter(o=>alive.includes(o)),at=list=>list.map(o=>this.players[o]);
-            this.spawns[id]=this.chooseSpawn(at(near.length?near:foes),at(alive));
-          }
-          Drops.restore(p);delete this.keyBefore[id]; // a gun picked up is lost with the life
-          const next=createPlayer(this.spawns[id].x,this.spawns[id].z,p.guns,p.kit);
-          Object.assign(p,next,{y:this.spawns[id].y||0,yaw:this.spawns[id].yaw||0,lifeId:p.lifeId+1,kills:p.kills,deaths:p.deaths,gear:p.gear});this.restock(id);this.ration(p);
-          if(this.rules.ladder)giveGun(p,ladderGun(p.kills,this.rules),this.tick,true);
-          this.protect(id);
-        }continue;}
+          if((this.mode==='pvp'||this.rules.waves)&&p.respawnAt&&this.tick>=p.respawnAt)this.respawn(id);
+          continue;}
         if(p.shield&&this.tick>=p.shield.until)this.endProtection(id);
         if(p.throwAt&&this.tick>=p.throwAt){p.throwAt=0;this.onThrow?.(id,p);}
         if(p.reloadUntil&&this.tick>=p.reloadUntil){
@@ -391,10 +418,13 @@
         this.playCommand(id);
       }
       this.stepDrops();
-      if(this.mode==='coop'&&this.ids.every(id=>!this.players[id].alive))this.finish('squad-eliminated');
+      this.logic?.step?.(this);
+      const ended=this.logic?.over?.(this);
+      if(ended)this.finish(ended);
+      else if(this.mode==='coop'&&this.ids.every(id=>!this.players[id].alive))this.finish('squad-eliminated');
       else if(this.mode==='pvp'&&this.ids.some(id=>this.sideScore(id)>=this.scoreLimit))this.finish('score-limit');
       else if(this.overtime&&this.leaders().length)this.finish('next-kill');
-      else if(this.matchTicks===0){
+      else if(this.matchTicks===0&&!this.logic?.timeUp?.(this)){
         // Level on time: the next kill wins, and it is a draw if nobody gets one.
         if(this.rules.overtimeTicks&&!this.overtime&&!this.leaders().length){
           this.overtime=true;this.matchTicks=this.rules.overtimeTicks;
@@ -419,7 +449,7 @@
           movePlayer(p,command,this.env);
           // Until a player has heard that the gun they took is in their hands, they still ask for the old key.
           if(this.keyBefore[id]!==c.weapon)delete this.keyBefore[id];
-          if(!this.rules.ladder&&command.weapon!==undefined&&c.weapon!==p.weapon&&this.keyBefore[id]===undefined)equip(p,c.weapon,this.tick);
+          if(!this.rules.ladder&&p.only===undefined&&command.weapon!==undefined&&c.weapon!==p.weapon&&this.keyBefore[id]===undefined)equip(p,c.weapon,this.tick);
           if(c.take)this.takeGun(id,c.take,c.weapon);
           this.useItems(id,command,pending.toss);
           const w=gunOf(p);
@@ -435,11 +465,11 @@
         p.grenades--;p.reloadUntil=0;p.reloadWeapon=-1;p.healT=0;this.endProtection(id);
         p.throwAt=this.tick+Items.THROW.wind;p.switchUntil=p.throwAt+Items.THROW.recover;
       }
-      if(!command.heal||!p.medkits||p.hp>=100||p.throwAt||this.tick<p.switchUntil){p.healT=0;return;}
+      if(!command.heal||!p.medkits||p.hp>=(p.most||100)||p.throwAt||this.tick<p.switchUntil){p.healT=0;return;}
       p.reloadUntil=0;p.reloadWeapon=-1;p.healT++;
       if(p.healT<Items.HEAL.ticks)return;
       if(!this.onThrow){p.healT=Items.HEAL.ticks-1;return;}
-      p.healT=0;p.medkits--;p.hp=Math.min(100,p.hp+Items.HEAL.health);
+      p.healT=0;p.medkits--;p.hp=Math.min(p.most||100,p.hp+Items.HEAL.health);
     }
     /* ---- guns on the ground: see drops.js ---- */
     leaveGun(gun,at,ammo){
@@ -461,7 +491,7 @@
     /** The player asks for the gun with this number. Whoever is played first gets it. */
     takeGun(id,wanted,key){
       const p=this.players[id],d=this.drops.find(d=>d.id===wanted);
-      if(!d||!p.alive||p.throwAt||this.tick<p.switchUntil||Drops.away(p,d)>Drops.DROP.take+.3||Drops.same(p,d))return false;
+      if(!d||!p.alive||p.only!==undefined||p.throwAt||this.tick<p.switchUntil||Drops.away(p,d)>Drops.DROP.take+.3||Drops.same(p,d))return false;
       saveAmmo(p);p.reloadUntil=0;p.reloadWeapon=-1;p.healT=0;
       this.drops=this.drops.filter(o=>o!==d);this.leaveGun(Drops.swap(p,d),d,d.ammo);
       p.switchUntil=this.tick+gunOf(p).drawTicks;this.swapped.add(id);
@@ -480,11 +510,13 @@
     damage(id,damage,attacker='ai'){
       const p=this.players[id];if(!p||!finite(damage)||damage<0||damage>500||!p.alive||p.shield||
         (attacker!==id&&this.players[attacker]&&!this.areEnemies(attacker,id)))return false;
+      if(this.logic?.harm)damage=this.logic.harm(this,id,damage,attacker);
       const absorbed=Math.min(p.armor,damage*.5);p.armor-=absorbed;p.hp=Math.max(0,p.hp-(damage-absorbed));
-      if(p.hp===0){p.alive=false;p.deaths++;if(!this.rules.ladder)this.dropFrom(p);if(attacker!==id&&this.players[attacker]){
+      if(p.hp===0){p.alive=false;p.deaths++;if(!this.rules.ladder&&this.rules.drops!==false)this.dropFrom(p);if(attacker!==id&&this.players[attacker]){
         this.score[attacker]++;const killer=this.players[attacker];killer.kills++;
         if(this.rules.ladder&&ladderGun(killer.kills,this.rules)!==killer.weapon)giveGun(killer,ladderGun(killer.kills,this.rules),this.tick);}
-        p.respawnAt=this.mode==='pvp'?this.tick+this.rules.respawnTicks:0;}
+        p.respawnAt=this.mode==='pvp'&&this.rules.respawnTicks?this.tick+this.rules.respawnTicks:0;
+        this.logic?.killed?.(this,id,this.players[attacker]&&attacker!==id?attacker:null);}
       return true;
     }
     /** This player killed a soldier. Only Survival counts them one by one. */
@@ -492,9 +524,9 @@
     damageRemote(dmg,attacker='p1'){return this.damage('p2',dmg,attacker);}
     snapshot(){return {tick:this.tick,mode:this.mode,state:this.state,remainingTicks:this.matchTicks,
       countdownTicks:this.countdownTicks,players:Object.fromEntries(this.ids.map(id=>[id,{...this.players[id]}])),
-      remote:{...this.players.p2},score:{...this.score},...(this.overtime?{overtime:true}:{}),...(this.drops.length?{drops:this.drops.map(d=>({...d}))}:{}),
+      remote:{...this.players.p2},score:{...this.score},...(this.overtime?{overtime:true}:{}),...(this.play?{play:JSON.parse(JSON.stringify(this.play))}:{}),...(this.drops.length?{drops:this.drops.map(d=>({...d}))}:{}),
       ...(this.teams?{teams:{...this.teams}}:{}),...(this.away.size?{away:this.ids.filter(id=>this.away.has(id))}:{}),
       ...(this.state==='finished'?{reason:this.reason||'complete'}:{})};}
   }
-  return Object.freeze({DuoHost,FixedClock,movePlayer,createPlayer,validateInput,WEAPON_LOADOUT,GUNS,gunOf,RULES,ladderGun,DT,RATE,MAX_PLAYERS,config:cfg});
+  return Object.freeze({DuoHost,FixedClock,movePlayer,createPlayer,validateInput,WEAPON_LOADOUT,GUNS,gunOf,RULES,scoreLimitOf,ladderGun,DT,RATE,MAX_PLAYERS,config:cfg});
 });

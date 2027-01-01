@@ -4,7 +4,7 @@ const S=require('./survival.js'),Arsenal=require('./arsenal.js'),Duo=require('./
 const {HostMatch}=require('./host-match.js');
 const {pack,unpack}=require('../network/compact-wire.cjs'),{validateMessage}=require('../network/game-wire.cjs');
 const env={move:(p,dx,dz)=>({x:p.x+dx,z:p.z+dz}),ground:()=>0};
-const core=(n,o={})=>new Duo.DuoHost({mode:'coop',rules:'survival',ids:['p1','p2','p3','p4'].slice(0,n),...env,...o});
+const core=(n,o={})=>new Duo.DuoHost({mode:'coop',rules:'survival',ids:['p1','p2','p3','p4'].slice(0,n),...env,onThrow:()=>{},...o});
 const store=(v={})=>({getItem:k=>v[k]??null,setItem:(k,x)=>{v[k]=x;}});
 
 test('every wave is at least as hard as the one before, and more players meet more soldiers',()=>{

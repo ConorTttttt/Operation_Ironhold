@@ -60,7 +60,9 @@ function openBrowser(url){
 /* ---- the app ------------------------------------------------------------- */
 async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairing.PORT}){
   const maps=require(path.join(game,'multiplayer/maps.js'));
+  const {Modes}=pairing,offered=Modes.LIST.filter(m=>!m.hidden).map(({id,name,group,sides,note,bots})=>({id,name,group,sides,note,bots:bots!==false}));
   const page=fs.readFileSync(path.join(__dirname,'page.html'),'utf8')
+    .replace('__MODES__',JSON.stringify(offered))
     .replaceAll('__MAPS__',maps.LIST.map(m=>`<option value="${m.id}">${m.name} (${m.note.toLowerCase()})</option>`).join(''));
   const contentSha=sha256(fs.readFileSync(path.join(game,'index.html'))),driverSha=sha256(fs.readFileSync(driver));
   const apiToken=crypto.randomBytes(24).toString('base64url');
@@ -124,7 +126,7 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
     });
     if(run.cancelled)return;
     const q=new URLSearchParams({localmp:role,mode:session.mode,room:session.room,transport:'moq',moqToken:token});
-    if(session.rules==='gungame')q.set('rules','gungame');
+    if(session.rules!=='duel')q.set('rules',session.rules);
     if(sidecarPort!==9564)q.set('sidecar',`ws://127.0.0.1:${sidecarPort}/game`);
     if(group)describe(q,group);
     const ips=links?links.map(l=>l.peer.ip).join(', '):peer.ip;
@@ -147,7 +149,7 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
     state={phase:'starting'};
     const ips=await addresses();
     // Gun game is a 1v1 match with its own rules; the network only knows 1v1 and co-op.
-    const mode=choice==='coop'?'coop':'pvp',rules=choice==='gungame'?'gungame':'duel';
+    const mode=choice==='coop'?'coop':'pvp',{rules}=Modes.get(choice);
     if(!ips.length)throw Error('This PC is not connected to a network.');
     const me=await identity(await udpPort()),secret=pairing.newSecret();
     const session={id:crypto.randomBytes(12).toString('hex'),room:roomOn(map),
@@ -176,14 +178,14 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
     state={phase:'starting'};
     const ips=await addresses();
     if(!ips.length)throw Error('This PC is not connected to a network.');
-    const places=await identities(),secret=pairing.newSecret(),session={room:roomOn(map),mode:'pvp'};
+    const places=await identities(),secret=pairing.newSecret(),playing=pairing.lobbyMode(game),mode=playing.sides==='squad'?'coop':'pvp',session={room:roomOn(map),mode,rules:playing.rules};
     if(run.cancelled)return;
     const codes=ips.map(a=>({...a,code:pairing.makeCode(a.ip,secret)}));
     const probe=await measure(run,places[0],pairing.stretch(secret));
     if(run.cancelled)return;
     const show=({peers,...view})=>{if(run.cancelled)return;state={phase:'lobby',role:'host',you:'p1',codes,...view};
       run.prober.setPeers(peers.filter(p=>p.ip));};
-    const lobby=run.pair=run.lobby=pairing.hostLobby({secret,build,...session,expires:Math.floor(Date.now()/1000)+HOURS*3600,
+    const lobby=run.pair=run.lobby=pairing.hostLobby({secret,build,room:session.room,expires:Math.floor(Date.now()/1000)+HOURS*3600,
       game,bots,mine:places.map(p=>p.mine),probe,results:run.prober.results,changed:show,port:pairPort});
     await lobby.listening.catch(e=>{throw e.code==='EADDRINUSE'?Error('Another copy of Ironhold is already hosting on this PC.'):e;});
     if(run.cancelled){lobby.close();return;}
@@ -192,8 +194,8 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
     if(run.cancelled)return;
     run.prober.close();
     if(!go.links.length){ // everyone else is a bot, so there is nobody to connect to
-      const q=new URLSearchParams({localmp:'host',mode:'pvp',room:session.room,transport:'bot',menu:1});describe(q,{...go,you:'p1'});
-      state={phase:'ready',role:'host',mode:'pvp',url:`/index.html?${q}`};return;
+      const q=new URLSearchParams({localmp:'host',mode,room:session.room,transport:'bot',menu:1});if(playing.rules!=='duel')q.set('rules',playing.rules);describe(q,{...go,you:'p1'});
+      state={phase:'ready',role:'host',mode,url:`/index.html?${q}`};return;
     }
     state={phase:'starting'};
     await startGroup(run,session,{...go,you:'p1'},places);
@@ -241,8 +243,8 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
       let body='';req.setEncoding('utf8');
       req.on('data',d=>{body+=d;if(body.length>1000)req.destroy();});
       req.on('end',()=>{let v;try{v=JSON.parse(body||'{}');}catch{json(400,{});return;}
-        if(pathname==='/api/host'&&['pvp','coop','gungame'].includes(v.mode))host(v.mode,v.map);
-        else if(pathname==='/api/lobby'&&['teams','ffa'].includes(v.game)&&[null,undefined,'easy','regular','hard'].includes(v.bots))hostGroup(v.game,v.bots||null,v.map);
+        if(pathname==='/api/host'&&Modes.get(v.mode)?.sides==='pair')host(v.mode,v.map);
+        else if(pathname==='/api/lobby'&&pairing.lobbyMode(v.game)&&[null,undefined,'easy','regular','hard'].includes(v.bots))hostGroup(v.game,v.bots||null,v.map);
         else if(pathname==='/api/bots')current?.lobby?.setBots(v.bots||null);
         else if(pathname==='/api/partner')current?.lobby?.setPartner(v.id);
         else if(pathname==='/api/start')current?.go?.();

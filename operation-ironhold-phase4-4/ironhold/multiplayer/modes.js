@@ -1,0 +1,84 @@
+/* Every way to play, in one list. The start page, the lobby, the pairing, the match rules and
+ * the game's screens all read it, so a mode is added here and in one file of its own.
+ * How to add one: MODES.md.
+ */
+(function(root,factory){
+  const node=typeof module==='object'&&module.exports;
+  const api=factory(node?id=>require('./mode-'+id+'.js'):null);
+  if(node)module.exports=api;
+  if(typeof window!=='undefined')window.IronholdModes=api;
+  else if(!node)root.IronholdModes=api;
+})(typeof globalThis!=='undefined'?globalThis:this,function(load){
+  'use strict';
+  /* id     what the picker and the lobby call it
+   * sides  'pair' two players, 'teams' two against two, 'ffa' everyone alone, 'squad' all together against the computer
+   * least  how many people it takes without bots
+   * rules  whose rules the match is played by: a name in RULES of duo-core.js, or this mode's own (see below)
+   * bots   false when bots can't take empty places
+   * hidden not offered yet
+   *
+   * With `play`, the mode has its own rules in mode-<id>.js, and `rules` is its id:
+   *   limit         points that win, for a side; null when points don't end it
+   *   matchTicks    length, 60 to a second, and overtimeTicks when level at the end (the next point wins)
+   *   respawnTicks  from death to the next life; 0 when the mode itself says when
+   *   supply        'pvp' (a grenade and a medical kit for each life, the usual), 'coop' or 'none'
+   *   drops         false when the dead leave no guns
+   *   waves         true when soldiers come in waves, which survival.js decides
+   *   goal          the short line between the two scores
+   *   hint          the line on the start screen */
+  const play=o=>Object.freeze({limit:null,matchTicks:18000,overtimeTicks:0,respawnTicks:180,supply:'pvp',drops:true,goal:'',hint:'',...o});
+  const LIST=Object.freeze([
+    {id:'pvp',name:'1v1',group:'Two players',sides:'pair',rules:'duel',least:2,bots:false,note:'First to 10 kills.'},
+    {id:'gungame',name:'Gun game',group:'Two players',sides:'pair',rules:'gungame',least:2,bots:false,note:'Two kills with each gun. First to finish all four wins.'},
+    {id:'teams',name:'2v2',group:'Team against team',sides:'teams',rules:'duel',least:4,note:'First team to 20 kills.'},
+    {id:'hold',name:'Hold the point',group:'Team against team',sides:'teams',rules:'hold',least:4,
+      note:'Stand in the marked circle to score, one point a second. It moves every minute. First team to 100.',
+      play:play({limit:100,matchTicks:25200,overtimeTicks:3600,goal:'FIRST TO 100',hint:'STAND IN THE CIRCLE TO SCORE — FIRST TEAM TO 100 WINS'})},
+    {id:'charge',name:'Plant the charge',group:'Team against team',sides:'teams',rules:'charge',least:4,
+      note:'One team plants a bomb at A or B, the other stops them. One life each round, and the teams swap. First to 4 rounds.',
+      play:play({limit:4,matchTicks:6000,respawnTicks:0,goal:'FIRST TO 4 ROUNDS',hint:'ONE LIFE EACH ROUND — FIRST TEAM TO WIN 4 ROUNDS'})},
+    {id:'case',name:'Steal the case',group:'Team against team',sides:'teams',rules:'case',least:4,
+      note:'Carry the briefcase back to your base. Whoever has it can only use a pistol. First team to bring it home 3 times.',
+      play:play({limit:3,matchTicks:28800,overtimeTicks:3600,goal:'FIRST TO 3',hint:'BRING THE CASE TO YOUR BASE — FIRST TEAM TO 3 WINS'})},
+    {id:'ffa',name:'Free-for-all',group:'Everyone for themselves',sides:'ffa',rules:'duel',least:3,note:'First to 10 kills.'},
+    {id:'hunted',name:'Hunted',group:'Everyone for themselves',sides:'ffa',rules:'hunted',least:3,hidden:true,note:'',play:play({})},
+    {id:'coop',name:'Co-op',group:'Together against the computer',sides:'pair',rules:'duel',least:2,bots:false,note:'Two of you against 10 soldiers.'},
+    {id:'survival',name:'Survival',group:'Together against the computer',sides:'squad',rules:'survival',least:1,bots:false,
+      note:'Waves of soldiers that keep getting harder. Take guns and ammo from the bodies. How many waves can you beat?',
+      play:play({waves:true,matchTicks:864000,respawnTicks:0,supply:'coop',goal:'STAY ALIVE',hint:'BEAT AS MANY WAVES AS YOU CAN'})}
+  ].map(Object.freeze));
+  const BY_ID=Object.fromEntries(LIST.map(m=>[m.id,m])),PLAY=LIST.filter(m=>m.play);
+  const has=id=>typeof id==='string'&&Object.hasOwn(BY_ID,id);
+  /** The mode whose own rules these are, or null for plain kills. */
+  const withRules=rules=>has(rules)&&BY_ID[rules].play?BY_ID[rules]:null;
+  /** Every name a match's rules can have. */
+  const RULE_NAMES=Object.freeze(['duel','gungame',...PLAY.map(m=>m.id)]);
+
+  /* ---- each mode's own file ---- */
+  const made={};
+  /** Called by mode-<id>.js in a browser. */
+  const define=(id,logic)=>{made[id]=Object.freeze(logic);};
+  /** What mode-<id>.js says, or null for a mode without one. */
+  function logic(rules){
+    if(!withRules(rules))return null;
+    if(!made[rules]&&load)define(rules,load(rules));
+    if(!made[rules])throw Error(`mode-${rules}.js is not loaded`);
+    return made[rules];
+  }
+
+  /* ---- the score, worked out alike from the match itself and from a snapshot of it ---- */
+  /** A side's points. view: {rules, ids, teams, score, play}. */
+  function points(view,id){
+    const own=logic(view.rules);
+    if(own?.points)return view.play?own.points(view.play,id,view):0;
+    return view.teams?view.ids.reduce((n,o)=>n+(view.teams[o]===view.teams[id]?view.score[o]||0:0),0):view.score[id]||0;
+  }
+  /* ---- small things several modes need ---- */
+  /** Is this player in the circle? Upstairs of it doesn't count. */
+  const inside=(p,at,r)=>Math.hypot(p.x-at.x,p.z-at.z)<=r&&Math.abs(p.y-(at.y||0))<1.6;
+  const flat=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+  /** The n places closest to one. */
+  const nearest=(list,at,n)=>[...list].sort((a,b)=>flat(a,at)-flat(b,at)).slice(0,n);
+  const cm=v=>Math.round(v*100)/100||0;
+  return Object.freeze({inside,flat,nearest,cm,LIST,RULE_NAMES,get:id=>has(id)?BY_ID[id]:null,has,withRules,define,logic,points});
+});

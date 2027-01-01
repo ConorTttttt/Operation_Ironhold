@@ -121,7 +121,7 @@
     }
     /** End the match for everyone. */
     end(win){this.core.finish('completed');
-      this.toAll('match-end',{win,matchId:this.matchId,score:{...this.core.score}});}
+      this.toAll('match-end',{win,matchId:this.matchId,score:{...this.core.score},...(this.core.play?{play:this.core.snapshot().play}:{})});}
     /** Anything at all came from this player, game message or not. */
     heard(id,now){if(this.peers[id])this.peers[id].heardAt=now;}
     /** The place changes hands. Each of them numbers inputs and shots their own way. */
