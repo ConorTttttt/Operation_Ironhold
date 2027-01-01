@@ -182,6 +182,7 @@
   #fragWarn::after{content:'';position:absolute;left:-8px;top:-146px;border:8px solid transparent;border-bottom-color:#ff5a3c;border-top:0;}
   .slot{display:flex;align-items:center;gap:8px;padding:4px 9px;font-size:10px;letter-spacing:.16em;font-weight:600;
     color:rgba(223,230,236,.38);border-right:2px solid rgba(223,230,236,.15);background:rgba(6,9,12,.42);transition:all .16s;}
+  .slot[hidden]{display:none;}
   .slot b{font-size:9px;opacity:.6;}
   .slot.act{color:#fff;border-right-color:var(--amber);background:rgba(255,179,64,.10);}
 
@@ -582,7 +583,8 @@
     <div class="slot" data-slot="1"><b data-key-name="gun2">2</b><span>KS-12 PUMP</span></div>
     <div class="slot" data-slot="2"><b data-key-name="gun3">3</b><span>P-9 SIDEARM</span></div>
     <div class="slot" data-slot="3"><b data-key-name="gun4">4</b><span>SR-7 LONGBOW</span></div>
-    <div id="gearHud"><div><b data-key-name="grenade">G</b><span id="grenadeName">FRAG</span><span id="grenadeNum" class="mono">× 1</span></div><div><b data-key-name="medkit">Q</b><span>MEDICAL KIT</span><span id="kitNum" class="mono">× 1</span></div></div>
+    <div class="slot" id="knifeSlot" hidden><b></b><span>KNIFE</span></div>
+    <div id="gearHud"><div><b data-key-name="grenade">G</b><span id="grenadeName">FRAG</span><span id="grenadeNum" class="mono">× 1</span></div><div><b data-key-name="knife">F</b><span>KNIFE</span></div><div><b data-key-name="medkit">Q</b><span>MEDICAL KIT</span><span id="kitNum" class="mono">× 1</span></div></div>
   </div>
   <div id="healBar"><span id="healText"></span><i><span id="healFill"></span></i></div>
   <div id="takeBar"><span id="takeText"></span><small id="takeMore"></small></div>
@@ -649,6 +651,7 @@
       <div class="key"><kbd data-key-name="reload">R</kbd> <span>RELOAD</span></div>
       <div class="key"><kbd data-key-name="guns">1–4 / WHEEL</kbd> <span>WEAPONS</span></div>
       <div class="key"><kbd data-key-name="mode">V</kbd> <span>FIRE MODE</span></div>
+      <div class="key"><kbd data-key-name="knife">F</kbd> <span>KNIFE</span></div>
       <div class="key"><kbd data-key-name="grenade">G</kbd> <span>THROW GRENADE</span></div>
       <div class="key"><kbd data-key-name="medkit">Q</kbd> <span>MEDICAL KIT</span></div>
       <div class="key"><kbd data-key-name="pickup">E</kbd> <span>TAKE A DROPPED GUN</span></div>
@@ -768,6 +771,7 @@
 <script src="multiplayer/items.js"></script>
 <script src="multiplayer/drops.js"></script>
 <script src="multiplayer/survival.js"></script>
+<script src="multiplayer/melee.js"></script>
 <script src="multiplayer/smoke-shader.js"></script>
 <script src="multiplayer/effects.js"></script>
 <script src="multiplayer/modes.js"></script>
@@ -1359,6 +1363,19 @@ const SFX = (function(){
     noise({type:'lowpass',freq:rand(250,420),gain:.42*v,dur:.13,atk:.001,at});
     tone({type:'sine',f0:160,f1:60,dur:.10,gain:.16*v,at});
   }
+  /** An arm and a blade through the air. at: whose, if not this player's. */
+  function slash(at){
+    const v = at ? .8/(1+away(at)/5) : 1;
+    noise({type:'bandpass',freq:900,sweep:3200,q:1.1,gain:.30*v,dur:.15,atk:.05,at});
+    noise({type:'highpass',freq:5200,gain:.055*v,dur:.09,atk:.03,at,delay:.03});
+  }
+  /** The blade going in: a dull blow, cloth, and a wet end. */
+  function stabbed(at){
+    const v = 1/(1+away(at)/9);
+    play('hit_flesh', {at, gain:.55*v, rate:.82, vary:.05});
+    tone({type:'sine',f0:120,f1:48,dur:.12,gain:.26*v,at});
+    noise({type:'bandpass',freq:1500,sweep:420,gain:.20*v,dur:.11,atk:.004,at,delay:.02});
+  }
   function hitBeep(head){
     noise({type:'highpass',freq:5200,gain:.10,dur:.014,atk:.0005});
     tone({type:'sine',f0:head?1900:1350,dur:.045,gain:.13});
@@ -1412,7 +1429,7 @@ const SFX = (function(){
   function resume(){ if (ctx && ctx.state==='suspended') ctx.resume(); }
 
   return { init, setVolume, notice, listen, useGun, gunshot, whizz, radio, dryFire, magOut, magIn, boltClick, draw, select,
-           pumpSound, boltCycle, caseLand, caseSettle, caseEject, gunDrop, footstep, jumpSound, landSound, impactWall, impactFlesh, hitBeep, pin, blast, bounce, hiss, kit, ammo,
+           pumpSound, boltCycle, caseLand, caseSettle, caseEject, gunDrop, footstep, jumpSound, landSound, impactWall, impactFlesh, slash, stabbed, hitBeep, pin, blast, bounce, hiss, kit, ammo,
            killChime, enemyDeath, death, muffle, heartbeat, damageTaken, alarm, suspend, resume,
            get state(){ return {context:ctx&&ctx.state, voices, missing:Object.entries(SOUNDS)
              .filter(([n,c])=>(buffers[n]||[]).length!==(c||1)).map(([n])=>n)}; },
@@ -5695,6 +5712,7 @@ function reloadKnocks({_clip:clip}){
    wrist goes, measured from the point that carries the hand, and how each finger bends.
    Until it has loaded, or if it can't be, the built hands stay. */
 let ARMS = null;
+const KNIFE_IN_HAND = new THREE.Vector3(0,-.06,0);             // from the point that carries the hand
 loadModel('assets/weapons/hands_fp.glb', gltf => {
   const {bones, forearm, across, up, trigger, poses} = gltf.scene.userData;
   const quats = a => bones.map((_, i) => new THREE.Quaternion().fromArray(a, i*4));
@@ -5717,6 +5735,25 @@ loadModel('assets/weapons/hands_fp.glb', gltf => {
   const R = side('R', 1), L = side('L', -1);
   const ELBOWS = [new THREE.Vector3(0.22,-0.48,0.06), new THREE.Vector3(-0.16,-0.52,-0.08)];
   const pull = new THREE.Quaternion().fromArray(trigger), OPEN = new THREE.Quaternion();
+  /* A fist round the knife, worked out from where the finger joints are. Its grip lies through the
+     middle of the curled fingers, and the blade leaves by the thumb, tipped forward over the knuckles. */
+  {
+    const lean = .8, curl = 1.2, {hand, fingers} = L, turns = bones.map((n, i) => {                   // the right hand's hold on a grip, mirrored
+      const q = poses.rifle_R.bones[/^index/.test(n) ? i+3 : i]; return new THREE.Quaternion().slerp(new THREE.Quaternion(q.x, -q.y, -q.z, q.w), curl); });
+    const old = fingers.map(f => f.quaternion.clone()), at = {};
+    fingers.forEach((f, i) => f.quaternion.copy(turns[i]));
+    hand.updateWorldMatrix(true, true);
+    fingers.forEach((f, i) => { at[bones[i]] = hand.worldToLocal(f.getWorldPosition(new THREE.Vector3())); });
+    fingers.forEach((f, i) => f.quaternion.copy(old[i]));
+    const mid = new THREE.Vector3(), use = ['middle_01','middle_02','middle_03','ring_01','ring_02','ring_03'];
+    for (const n of use) mid.addScaledVector(at[n], 1/use.length);
+    const thumbwards = at.index_02.clone().sub(at.pinky_02).normalize(), ahead = at.middle_01.clone();
+    ahead.addScaledVector(thumbwards, -ahead.dot(thumbwards)).normalize();
+    const z = thumbwards.clone().multiplyScalar(-Math.cos(lean)).addScaledVector(ahead, -Math.sin(lean));
+    const y = thumbwards.clone().multiplyScalar(Math.sin(lean)).addScaledVector(ahead, -Math.cos(lean)), x = new THREE.Vector3().crossVectors(y, z);
+    const turn = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z)).invert();
+    poses.knife = {at:new THREE.Vector3(), turn:new THREE.Quaternion(), bones:turns, fromKnife:{at:mid.negate().applyQuaternion(turn), turn}};
+  }
   const elbow = new THREE.Vector3(), bend = new THREE.Quaternion();
   /* how far a wrist goes, in radians: a lot up and down, little to the thumb's side or the little finger's */
   const WRIST_UP = 0.96, WRIST_THUMB = 0.35, WRIST_LITTLE = 0.61;
@@ -5742,6 +5779,11 @@ loadModel('assets/weapons/hands_fp.glb', gltf => {
   };
   ARMS = {
     scene:gltf.scene,
+    /** Turns the fist with the knife it holds. turn: the knife's, as the gun's own root sees it. */
+    holdKnife(turn){
+      const {at, turn:hand, fromKnife} = poses.knife;
+      at.copy(fromKnife.at).applyQuaternion(turn).add(KNIFE_IN_HAND); hand.copy(turn).multiply(fromKnife.turn);
+    },
     /** right and left are [at, grip, other grip, how far towards it]. */
     pose(vm, root, right, left, sinceShot){
       if (gltf.scene.parent !== root){ root.add(gltf.scene); for (const o of vm.boxHands) o.visible = false; }
@@ -6736,7 +6778,7 @@ const UI = {
   wicon:$('wicon'), reloadHint:$('reloadHint'),
   timer:$('timer'), killCount:$('killCount'), lowhp:$('lowhp'), edgeGlow:$('edgeGlow'),
   minimap:$('minimap'), mctx:$('minimap').getContext('2d'),
-  slots:[...document.querySelectorAll('.slot')],
+  slots:[...document.querySelectorAll('.slot[data-slot]')],
   cross:$('cross'), scope:$('scope'), retWrap:$('retWrap'), breathTag:$('breathTag'), windFill:$('windFill'), windText:$('windText'),
   comms:$('comms'),
   _scopeK:-1, _breathTip:null,
@@ -6751,7 +6793,15 @@ function updateVitalsUI(){
   UI.hpFill.classList.toggle('low', player.hp<=30);
 }
 function updateAmmoUI(){
-  const w = WEAPONS[player.weapon];
+  const w = WEAPONS[player.weapon], blade = !!player.blade;
+  UI.slots.forEach((s,i)=>s.classList.toggle('act', i===player.weapon && !blade));
+  $('knifeSlot').classList.toggle('act', blade);
+  if (blade){                                   // the last step of gun game
+    UI.magNum.textContent = '1'; UI.resNum.textContent = '/ 1 KILL'; UI.magNum.classList.remove('empty');
+    UI.wname.textContent = 'KNIFE'; UI.wmode.textContent = 'FIRE TO STAB'; UI.reloadHint.textContent = '';
+    if (UI._icon!=='knife'){ UI._icon = 'knife'; UI.wicon.innerHTML = KNIFE_ICON; }
+    return;
+  }
   UI.magNum.textContent = w.mag;
   UI.resNum.textContent = '/ ' + (localMP?.gunGame ? '∞' : w.res);
   UI.magNum.classList.toggle('empty', w.mag===0);
@@ -6762,7 +6812,6 @@ function updateAmmoUI(){
   UI.reloadHint.textContent = (w.mag===0 && w.res===0) ? 'NO AMMO'
                             : (need && player.reloadT<=0 ? (keyNameOf('reload') ? `PRESS ${keyNameOf('reload')} TO RELOAD` : 'RELOAD') : '');
   UI.reloadHint.classList.toggle('blink', w.mag===0 && w.res>0);
-  UI.slots.forEach((s,i)=>s.classList.toggle('act', i===player.weapon));
 }
 function showHitmark(kill){
   UI.hitmark.classList.remove('show','kill');
@@ -6773,6 +6822,7 @@ function showHitmark(kill){
 /* a skull in a sight: this one was to the head */
 const HEADSHOT_ICON = `<svg width="20" height="20" viewBox="0 0 24 24"><g fill="none" stroke="#ffb340" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 0v5M12 19v5M0 12h5M19 12h5"/></g><path d="M12 6.6c-2.8 0-4.7 1.9-4.7 4.4 0 1.5.7 2.6 1.7 3.3v1.9h6v-1.900c1-.7 1.700-1.800 1.700-3.300 0-2.500-1.900-4.400-4.700-4.400zM10.200 12.300a1.100 1.100 0 110-2.200 1.100 1.100 0 010 2.200zm3.600 0a1.100 1.100 0 110-2.200 1.100 1.100 0 010 2.200z" fill="#ffb340"/></svg>`;
 const BLAST_ICON = `<svg width="20" height="20" viewBox="0 0 24 24" fill="#eef2f5"><path d="M9 2h6v3h3l2 4-1.600.800L16.800 7H15v1.300a7.300 7.300 0 11-6 0z"/></svg>`;
+const KNIFE_ICON = `<svg width="46" height="14" viewBox="0 0 46 14" fill="#eef2f5"><path d="M1 4.500h12.500v5.500H2.500C1.200 10 .5 9 .5 7.500z"/><path d="M14.500 1.500h2.200v11h-2.200z"/><path d="M17.700 4h21.800c2.600.6 4.600 1.700 6 3.500-2.800 1.900-6 2.700-10 2.700H17.700z"/></svg>`;
 const SKULL_ICON = `<svg width="14" height="14" viewBox="0 0 24 24" fill="#dfe6ec" opacity=".8"><path d="M12 2C7 2 3.5 5.4 3.5 10c0 2.6 1.2 4.6 3 5.9V19a2 2 0 002 2h1v-3h1.2v3h2.6v-3H14.5v3h1a2 2 0 002-2v-3.1c1.8-1.3 3-3.3 3-5.9C20.5 5.4 17 2 12 2zM8.6 12.2a1.9 1.9 0 110-3.8 1.9 1.9 0 010 3.8zm6.8 0a1.9 1.9 0 110-3.8 1.9 1.9 0 010 3.8z"/></svg>`;
 /** Who killed whom. gun: its id, 'blast' for a grenade or a charge, or nothing if it isn't known.
     lost: whether it counts against this player. */
@@ -6782,7 +6832,7 @@ function killFeed(victim, head, killer='YOU', lost=killer!=='YOU', gun){
   const mask = w && `url(${gunPicture(w)})`;
   el.className = lost ? 'kf lost' : 'kf';
   el.innerHTML = name(killer) +
-    (w ? `<i class="gun" role="img" aria-label="${w.name}" style="-webkit-mask-image:${mask};mask-image:${mask}"></i>` : `<span class="ic">${gun==='blast'?BLAST_ICON:head?'':SKULL_ICON}</span>`) +
+    (gun==='knife' ? `<span class="ic" role="img" aria-label="KNIFE">${KNIFE_ICON}</span>` : w ? `<i class="gun" role="img" aria-label="${w.name}" style="-webkit-mask-image:${mask};mask-image:${mask}"></i>` : `<span class="ic">${gun==='blast'?BLAST_ICON:head?'':SKULL_ICON}</span>`) +
     (head ? `<span class="ic" role="img" aria-label="HEADSHOT">${HEADSHOT_ICON}</span>` : '') + name(victim);
   feedLine(el);
 }
@@ -6819,24 +6869,24 @@ const gunGame = {
   seen:{us:0,them:0}, times:{us:[],them:[]}, since:{us:0,them:0}, overtime:false,
   reset(){
     this.seen={us:0,them:0}; this.since={us:0,them:0}; this.overtime=false;
-    const n=IronholdDuo.RULES.gungame.ladder.length;
+    const n=IronholdDuo.RULES.gungame.ladder.length+1;   // the knife comes after the guns
     this.times={us:Array(n).fill(0),them:Array(n).fill(0)};
     $('duelGoal').textContent='FIRST TO '+IronholdDuo.RULES.gungame.winKills;
-    $('climb').classList.add('on'); $('gunMsg').className='';
+    $('knifeSlot').hidden=false; $('climb').classList.add('on'); $('gunMsg').className='';
     this.draw();
   },
-  step(kills){const r=IronholdDuo.RULES.gungame;return Math.min(r.ladder.length-1,Math.floor(kills/r.killsPerGun));},
-  gunName:i=>WEAPONS[IronholdDuo.RULES.gungame.ladder[i]].name,
+  step(kills){const r=IronholdDuo.RULES.gungame;return Math.min(r.ladder.length,Math.floor(kills/r.killsPerGun));},
+  gunName:i=>WEAPONS[IronholdDuo.RULES.gungame.ladder[i]]?.name||'KNIFE',
   pips(kills){
-    const r=IronholdDuo.RULES.gungame,on=Math.min(r.killsPerGun,kills-this.step(kills)*r.killsPerGun);
-    return '●'.repeat(on)+'○'.repeat(r.killsPerGun-on);
+    const r=IronholdDuo.RULES.gungame,i=this.step(kills),all=i<r.ladder.length?r.killsPerGun:1,on=Math.min(all,kills-i*r.killsPerGun);
+    return '●'.repeat(on)+'○'.repeat(all-on);
   },
   draw(){
     const {us,them}=this.seen,mine=this.step(us),ladder=IronholdDuo.RULES.gungame.ladder;
     $('climbUs').textContent=this.gunName(mine)+' '+this.pips(us);
     $('climbThem').textContent=this.pips(them)+' '+this.gunName(this.step(them));
-    ladder.forEach((gun,i)=>{
-      const el=UI.slots[gun]; el.parentNode.appendChild(el);   // in climbing order
+    [...ladder.map(gun=>UI.slots[gun]),$('knifeSlot')].forEach((el,i)=>{
+      el.parentNode.appendChild(el);   // in climbing order
       el.classList.toggle('done',i<mine);
       el.firstElementChild.textContent=i<mine?'✓':i===mine?this.pips(us):'';
     });
@@ -6853,10 +6903,10 @@ const gunGame = {
     }
     this.seen={us,them}; this.draw();
     if(Math.max(us,them)>=winKills)return;               // the end screen says the rest
-    const last=IronholdDuo.RULES.gungame.ladder.length-1;
-    if(them!==was.them&&them===winKills-1)killMessage('ENEMY NEEDS ONE MORE KILL','',true,'gunMsg');
+    const last=IronholdDuo.RULES.gungame.ladder.length-1;  // the last gun; then only the knife is left
+    if(them!==was.them&&them===winKills-1)killMessage('ENEMY NEEDS ONE MORE KILL','KNIFE ONLY',true,'gunMsg');
     else if(them!==was.them&&this.step(them)===last&&this.step(was.them)<last)killMessage('ENEMY IS ON THE LAST GUN',this.gunName(last),true,'gunMsg');
-    else if(us!==was.us&&us===winKills-1)killMessage('ONE MORE KILL TO WIN','',false,'gunMsg');
+    else if(us!==was.us&&us===winKills-1)killMessage('ONE MORE KILL TO WIN','KNIFE ONLY',false,'gunMsg');
     else if(this.step(us)!==this.step(was.us))killMessage(this.gunName(this.step(us)),`GUN ${this.step(us)+1} OF ${last+1}`,false,'gunMsg');
   },
   /** The table on the end screen. */
@@ -6865,7 +6915,7 @@ const gunGame = {
     const total=side=>this.times[side].map((t,i)=>t+(i===this.step(this.seen[side])&&this.seen[side]<IronholdDuo.RULES.gungame.winKills?G.elapsed-this.since[side]:0));
     const row=(head,cells,tag='td')=>{const tr=table.insertRow();for(const c of [head,...cells]){const el=document.createElement(tag);el.textContent=c;tr.appendChild(el);}};
     table.replaceChildren();
-    row('TIME ON EACH GUN',this.times.us.map((_,i)=>this.gunName(i)),'th');
+    row('TIME ON EACH STEP',this.times.us.map((_,i)=>this.gunName(i)),'th');
     row('YOU',total('us').map(clock));row('ENEMY',total('them').map(clock));
     table.classList.add('on');
   }
@@ -6967,7 +7017,7 @@ const ownDeath = (() => {
     hitFrom(p){ if (!on) from = {x:p.x, y:p.y||0, z:p.z, at:perfNow}; },
     /** Who did it, which may be known just before or just after the death is. */
     killedBy(killer, gun, head){
-      by = {text:['KILLED BY '+killer, gun==='blast' ? 'GRENADE' : GUNS.find(g => g.id===gun)?.name, head && 'HEADSHOT'].filter(Boolean).join(' — '), at:perfNow};
+      by = {text:['KILLED BY '+killer, gun==='blast' ? 'GRENADE' : gun==='knife' ? 'KNIFE' : GUNS.find(g => g.id===gun)?.name, head && 'HEADSHOT'].filter(Boolean).join(' — '), at:perfNow};
     },
     frame(dt){
       const life = localMP ? localMP.life() : null;
@@ -7277,6 +7327,7 @@ function press(code){
   else if (action==='reload') startReload();
   else if (action==='aim'){ items.stopHealing(); toggleADS(); }
   else if (action==='grenade') items.throwGrenade();
+  else if (action==='knife') items.stab();
   else if (action==='medkit') items.useKit();
   else if (action==='pickup') ground.take();
   else if (action==='next' || action==='previous'){
@@ -7758,7 +7809,7 @@ function currentSpreadMult(){
 /* ---- aim down sights ---- */
 function setADS(on){
   if (on === player.ads) return;
-  if (on && (player.dead || !G.running)) return;
+  if (on && (player.dead || !G.running || player.blade || items.stabbing())) return;
   player.ads = on;
   if (!on){ player.breathHeld = false; player.breathLock = false; }
 }
@@ -7770,7 +7821,7 @@ function switchWeapon(i, given=false){
   if (!Number.isInteger(i)||i<0||i>=WEAPONS.length)return;
   if (i===player.weapon && player.switchTo<0) return;
   if (player.switching>0) return;
-  if (items.throwing() && !given) return;
+  if ((items.throwing() || items.stabbing()) && !given) return;
   items.stopHealing();
   if (player.reloadT>0){ player.reloadT=0; } // unfinished reload is cancelled by a switch
   setADS(false);
@@ -7785,7 +7836,7 @@ const RELOAD_CUES = [0, .38, .78];
 function startReload(){
   if(localMP && !localMP.isPlaying())return;
   const w = WEAPONS[player.weapon];
-  if (player.reloadT>0 || player.switching>0 || player.pumpT>0 || player.boltT>0 || items.throwing()) return;
+  if (player.reloadT>0 || player.switching>0 || player.pumpT>0 || player.boltT>0 || items.throwing() || items.stabbing() || player.blade) return;
   if (w.mag>=w.magSize || w.res<=0) return;
   items.stopHealing(); setADS(false);
   if(localMP){
@@ -7812,7 +7863,8 @@ function fireWeapon(shown){
   const w = WEAPONS[player.weapon];
   if (localMP && (!localMP.isPlaying() || G.paused || player.dead))return false;
   if (items.healing()){ items.stopHealing(); return false; }      // the shot comes once the kit is away
-  if (items.throwing() || localMP?.using?.()) return false;
+  if (player.blade){ items.stab(); player.triggerReleased = false; return true; }   // the last step of gun game
+  if (items.throwing() || items.stabbing() || localMP?.using?.()) return false;
   if (player.fireCooldown>0 || player.reloadT>0 || player.switching>0 || player.pumpT>0 || player.boltT>0) return false;
   if (w.mag<=0){
     if (player.triggerReleased){ SFX.dryFire(); player.triggerReleased=false; }
@@ -8020,10 +8072,25 @@ function killEnemy(e, head, dir, by, gun){
   setTimeout(()=>UI.edgeGlow.style.opacity='0', 130);
   /* a man going down is louder than the shot that did it, and the squad's
      reach grows as it shrinks — the survivors come to you */
-  alertSquad(30 + G.kills*7, 5,
+  alertSquad(gun==='knife' ? 9 : 30 + G.kills*7, 5,
              ex => pick([e.name+' IS DOWN — '+bearingWord(ex), 'MAN DOWN, CONVERGE',
                          'WE LOST '+e.name+', PUSH IN']), 0.85);
   if (G.kills>=10 && !player.dead) endGame(true);
+}
+
+/** The knife reaches a soldier, in the mission and for the host of a co-op match or Survival.
+    back: it came from behind. dir: the way it went. by: the player who did it, when there are several.
+    Returns true if it killed him. */
+function stabEnemy(e, back, dir, by){
+  return damageEnemy(e, Melee.damageOf({back}), false, new THREE.Vector3(dir.x,0,dir.z), null, by, 'knife');
+}
+/** A soldier as Melee.strike() wants him. */
+const stabBody = e => ({id:'ai-'+e.idx, x:e.obj.position.x, y:e.obj.position.y, z:e.obj.position.z, yaw:e.yaw, height:STAND_H});
+/** What a stab does to the body it hits, standing at `at`. */
+function fxStab(at, height){
+  const p = new THREE.Vector3(at.x, at.y+height*.72, at.z), dir = new THREE.Vector3().subVectors(p, camera.position), far = dir.length();
+  dir.normalize(); p.addScaledVector(dir, -.16);
+  fxImpactFlesh(p, dir, far, false); SFX.stabbed(p);
 }
 
 /* viewmodel recoil impulse */
@@ -9185,7 +9252,8 @@ function updateViewmodel(dt, mdx, mdy){
 
   /* a grenade or a medical kit in the left hand: the gun hangs low */
   const busyK = items.lift;
-  px += busyK*0.050; py -= busyK*0.150; pz += busyK*0.050;
+  const gone = player.blade ? busyK : 0;             // only a knife left: the gun is out of sight
+  px += busyK*0.050; py -= busyK*0.150+gone*.60; pz += busyK*0.050;
   rx += busyK*0.16;  ry -= busyK*0.10;  rz += busyK*0.30;
 
   /* and falls out of dead hands */
@@ -9360,7 +9428,7 @@ const _flashQ = new THREE.Quaternion();
    What they do is in multiplayer/items.js. In a match its host decides; in the mission
    this page does, in stepMission(). Here is what this player sees, hears and holds.
    ========================================================================= */
-const Items = window.IronholdItems, GEAR_KEY = 'ironhold.gear.v1';
+const Items = window.IronholdItems, Melee = window.IronholdMelee, GEAR_KEY = 'ironhold.gear.v1';
 const pickedGear = () => { try { const g = JSON.parse(localStorage.getItem(GEAR_KEY)); return Items.validGear(g) ? g : 0; } catch(_){ return 0; } };
 /* Made from simple shapes. Real size: a frag is about 9 cm tall. */
 const GEAR_MODELS = (() => {
@@ -9388,31 +9456,37 @@ const items = (() => {
     mesh.scale.setScalar(1.45); mesh.visible = false; mesh.traverse(o => { o.castShadow = true; }); scene.add(mesh);
     FLYING.push({kind, mesh, id:-1, was:new THREE.Vector3(), down:false, puff:0, clink:0});
   }
-  const held = {}, heldAt = new THREE.Vector3(), heldTurn = new THREE.Euler();
-  for (const k of ['frag','smoke','kit']){ held[k] = GEAR_MODELS[k](); held[k].visible = false; if (k==='kit') held[k].scale.setScalar(.85); vmScene.add(held[k]); }
-  let seen = new Set(), clouds = NONE, throwFor = -1, healFor = -1, lift = 0, blastT = 0;
-  const blastAt = new THREE.Vector3(), RELEASE = Items.THROW.wind/60, DONE = (Items.THROW.wind+Items.THROW.recover)/60+.04;
+  const held = {knife:Melee.model(THREE)}, heldAt = new THREE.Vector3(), heldTurn = new THREE.Euler();
+  for (const k of ['frag','smoke','kit','knife']){ held[k] ||= GEAR_MODELS[k](); held[k].visible = false; if (k==='kit') held[k].scale.setScalar(.85); vmScene.add(held[k]); }
+  let seen = new Set(), clouds = NONE, throwFor = -1, healFor = -1, stabFor = -1, stabWish = 0, lift = 0, blastT = 0;
+  const blastAt = new THREE.Vector3(), RELEASE = Items.THROW.wind/60, DONE = (Items.THROW.wind+Items.THROW.recover)/60+.04, STABBED = (Melee.KNIFE.wind+Melee.KNIFE.recover)/60+.03;
   function localMP_delay(){                      // ticks behind the host, so that flight is even; see Items.View
     const role = new URLSearchParams(location.search).get('localmp'); return role==='client' ? 7 : role==='host' ? 1 : 0; }
 
   /* ---- what this player does ---- */
   const free = () => G.running && !player.dead && !(localMP && (G.paused || !localMP.isPlaying())) && player.switching<=0;
-  const throwing = () => throwFor>=0, healing = () => healFor>=0;
+  const throwing = () => throwFor>=0, healing = () => healFor>=0, stabbing = () => stabFor>=0;
   function throwGrenade(){
-    if (!free() || throwing() || player.grenades<=0) return;
+    if (!free() || throwing() || stabbing() || player.blade || player.grenades<=0) return;
     stopHealing(); setADS(false); throwFor = 0; SFX.pin();
     if (localMP) localMP.requestThrow(); else { player.reloadT = 0; player.grenades--; mission.throwAt = mission.tick+Items.THROW.wind; }
   }
   /** Starts using the medical kit, or stops if it was being used. */
   function useKit(){
     if (healing()) return stopHealing();
-    if (!free() || throwing() || player.medkits<=0 || player.hp>=100) return;
+    if (!free() || throwing() || stabbing() || player.medkits<=0 || player.hp>=100) return;
     setADS(false); healFor = 0; if (!localMP) player.reloadT = 0; SFX.kit(0);
+  }
+  /** One stab with the left hand; the gun stays in the right. A press a moment too early still counts. */
+  function stab(){
+    if (!free() || throwing() || stabbing()){ stabWish = Melee.KNIFE.hold/60; return; }
+    stabWish = 0; stopHealing(); setADS(false); stabFor = 0; SFX.slash();
+    if (localMP) localMP.requestStab(); else { player.reloadT = 0; mission.knifeAt = mission.tick+Melee.KNIFE.wind; }
   }
   const stopHealing = () => { healFor = -1; mission.healT = 0; };
 
   /* ---- the mission, which has no match to run it ---- */
-  const mission = {field:null, tick:0, spare:0, throwAt:0, healT:0};
+  const mission = {field:null, tick:0, spare:0, throwAt:0, knifeAt:0, healT:0};
   const solid = window.IronholdMapCollision.create({THREE, colliders, worldSolid, groundMesh, ceilMesh, half:HALF});
   /** Is there nothing solid between two points? */
   const clearLine = (a, b) => { const d = Math.hypot(b.x-a.x,b.y-a.y,b.z-a.z)||1e-6;
@@ -9433,6 +9507,15 @@ const items = (() => {
     if (hit.length){ SFX.hitBeep(false); showHitmark(hit.some(h => h.killed)); }
     if (mine>=1) damagePlayer(mine, new THREE.Vector3(item.x,item.y,item.z));
   }
+  /** The knife lands in the mission. */
+  function missionStab(){
+    const me = {x:player.pos.x, y:player.pos.y, z:player.pos.z, yaw:player.yaw, height:player.height};
+    const hit = Melee.strike(me, enemies.filter(e => !e.dead).map(stabBody), clearLine); if (!hit) return;
+    const e = enemies.find(e => 'ai-'+e.idx===hit.target), at = e.obj.position;
+    fxStab(at, STAND_H); player.shake = Math.min(1.4, player.shake+.35);
+    const killed = stabEnemy(e, hit.back, {x:at.x-me.x, z:at.z-me.z});
+    SFX.hitBeep(false); showHitmark(killed);
+  }
   function stepMission(dt){
     mission.spare = Math.min(mission.spare+dt*60, 5);
     while (mission.spare>=1 && G.running){
@@ -9442,6 +9525,7 @@ const items = (() => {
         mission.field.throwFrom({x:player.pos.x, y:player.pos.y, z:player.pos.z, height:player.height, yaw:player.yaw, pitch:player.pitch,
           vx:player.vel.x, vy:player.vel.y, vz:player.vel.z}, player.gear, 'p1', mission.tick);
       }
+      if (mission.knifeAt && mission.tick>=mission.knifeAt){ mission.knifeAt = 0; if (!player.dead) missionStab(); }
       if (healing() && ++mission.healT>=Items.HEAL.ticks){ player.hp = Math.min(100, player.hp+Items.HEAL.health); player.medkits--; updateVitalsUI(); }
       mission.field.step(mission.tick);
       view.push(mission.tick, mission.field.list(), perfNow);
@@ -9521,6 +9605,16 @@ const items = (() => {
 
   /* ---- hands ---- */
   const KEYS = [[0,-.17,-.40,-.42],[.09,-.17,-.12,-.45],[.17,-.20,-.02,-.36],[RELEASE,-.09,.02,-.60],[.42,-.06,-.42,-.52]];
+  /* A stab: back to the left shoulder, out in front of the chest, and away. Seconds, the hand, and how the knife points:
+     up, to the left. Between stabs in gun game it waits at the first. */
+  const STAB = [[0,-.14,-.125,-.50,.70,-.45],[.055,-.25,-.15,-.38,.45,-.60],[Melee.KNIFE.wind/60,-.03,-.085,-.64,.30,-.10],[.21,.00,-.11,-.62,.22,.04],[.40,-.17,-.30,-.46,.50,-.35],[.53,-.14,-.125,-.50,.70,-.45]];
+  const stabPose = [0,0,0,0,0];
+  function stabAt(t){
+    let n = 1; while (n<STAB.length-1 && t>STAB[n][0]) n++;
+    const a = STAB[n-1], b = STAB[n], s = clamp((t-a[0])/(b[0]-a[0]),0,1), k = n===2 ? s*s : s*s*(3-2*s);   // the thrust only speeds up
+    for (let i=0;i<5;i++) stabPose[i] = lerp(a[i+1], b[i+1], k);
+    return stabPose;
+  }
   /** Where the left hand is, seen from the eye, in metres. */
   function handAt(out){
     if (throwing()){
@@ -9528,11 +9622,17 @@ const items = (() => {
       const a = KEYS[n-1], b = KEYS[n], k = easeInOutCubic(clamp((throwFor-a[0])/(b[0]-a[0]),0,1));
       return out.set(lerp(a[1],b[1],k), lerp(a[2],b[2],k), lerp(a[3],b[3],k));
     }
+    if (stabbing() || player.blade && !healing()){
+      const p = stabAt(Math.max(0, stabFor)), idle = stabbing() ? 0 : Math.sin(perfNow*.0016)*.004;
+      return out.set(p[0], p[1]+idle, p[2]);
+    }
     return out.set(-.085+Math.sin(healFor*2.3)*.006, -.085+Math.sin(healFor*5.1)*.006, -.46);
   }
   function stepHands(dt){
     const w = G.running && !player.dead;
     if (throwing() && ((throwFor += dt)>DONE || !w)) throwFor = -1;
+    if (stabbing() && ((stabFor += dt)>STABBED || !w)) stabFor = -1;
+    if (stabWish>0 && ((stabWish -= dt)<=0 || !w)) stabWish = 0; else if (stabWish>0 && free() && !throwing() && !stabbing()) stab();
     if (healing()){
       const was = healFor; healFor += dt;
       for (const [n, t] of [[1,.9],[2,1.9]]) if (was<t && healFor>=t) SFX.kit(n);
@@ -9542,24 +9642,26 @@ const items = (() => {
         stopHealing();
       }
     }
-    lift = damp(lift, healing() || throwing() && throwFor<.40 ? 1 : 0, healing()?11:30, dt);
+    lift = damp(lift, healing() || player.blade && w || throwing() && throwFor<.40 || stabbing() && stabFor<.36 ? 1 : 0, healing()?11:stabbing()&&stabFor<.2?45:stabbing()?16:30, dt);
     if (lift<.002) lift = 0;
-    const show = throwing() && throwFor<RELEASE ? (player.gear===Items.SMOKE ? 'smoke' : 'frag') : healing() ? 'kit' : null;
+    const show = throwing() && throwFor<RELEASE ? (player.gear===Items.SMOKE ? 'smoke' : 'frag') : healing() ? 'kit' : player.blade || stabbing() && lift>.25 ? 'knife' : null;
     for (const k in held) held[k].visible = k===show && !player.dead && vmRoot.visible;
-    if (show){ handAt(heldAt); held[show].position.copy(heldAt); held[show].rotation.copy(show==='kit' ? heldTurn.set(.55,.42+Math.sin(healFor*2.3)*.06,.06) : heldTurn.set(.2-throwFor*3,.5,.35)); }
+    if (show){ handAt(heldAt); held[show].position.copy(heldAt); held[show].rotation.copy(show==='knife' ? heldTurn.set(stabPose[3], stabPose[4], 2) : show==='kit' ? heldTurn.set(.55,.42+Math.sin(healFor*2.3)*.06,.06) : heldTurn.set(.2-throwFor*3,.5,.35)); }
   }
   /* The hand that holds the magazine in a reload holds these too. */
-  const reach = new THREE.Vector3(), from = new THREE.Vector3(), PALM = new THREE.Vector3(0,-.06,0);
+  const reach = new THREE.Vector3(), from = new THREE.Vector3(), PALM = KNIFE_IN_HAND, knifeTurn = new THREE.Quaternion(), heldQ = new THREE.Quaternion();
   /** Takes the left hand off the gun, for as long as it is busy. left: see ARMS.pose(). */
   function leftHand(root, left){
     if (lift<.02) return left;
-    if (throwing() || healing()) handAt(reach); else reach.set(-.10,-.45,-.45);
+    if (throwing() || healing() || stabbing() || player.blade) handAt(reach); else reach.set(-.10,-.45,-.45);
     root.worldToLocal(reach);
     from.copy(left[0]).lerp(reach, lift);
     for (const k in held) if (held[k].visible){                  // in the palm, wherever the hand has got to
       held[k].position.copy(from).add(PALM); root.localToWorld(held[k].position);
     }
-    return [from, left[3]<.5 || !left[2] ? left[1] : left[2], 'rifle_mag', lift];
+    const knife = held.knife.visible && ARMS;
+    if (knife) ARMS.holdKnife(root.getWorldQuaternion(knifeTurn).invert().multiply(vmScene.getWorldQuaternion(heldQ)).multiply(held.knife.quaternion));
+    return [from, left[3]<.5 || !left[2] ? left[1] : left[2], knife ? 'knife' : 'rifle_mag', lift];
   }
 
   /* ---- on the screen ---- */
@@ -9574,9 +9676,9 @@ const items = (() => {
     if (healing()){ set('healText', key ? `USING MEDICAL KIT — ${key} TO STOP` : 'USING MEDICAL KIT'); $('healFill').style.transform = `scaleX(${clamp(healFor*60/Items.HEAL.ticks,0,1)})`; }
     else if (low) set('healText', `PRESS ${key} TO USE YOUR MEDICAL KIT`);
   }
-  function clear(){ view.clear(); seen.clear(); clouds = NONE; throwFor = healFor = -1; lift = blastT = 0; for (const f of FLYING){ f.id = -1; f.mesh.visible = false; } }
+  function clear(){ view.clear(); seen.clear(); clouds = NONE; throwFor = healFor = stabFor = -1; stabWish = 0; lift = blastT = 0; for (const f of FLYING){ f.id = -1; f.mesh.visible = false; } }
   return {
-    fxBlast, throwGrenade, useKit, stopHealing, throwing, healing, busy:() => throwing() || healing(), hurtSquad, stepMission, leftHand, clear,
+    fxBlast, throwGrenade, useKit, stab, stopHealing, throwing, healing, stabbing, busy:() => throwing() || healing() || stabbing() || !!player.blade, hurtSquad, stepMission, leftHand, clear,
     push:(tick, list, now=performance.now()) => view.push(tick, list, now),
     get lift(){ return lift; }, get clouds(){ return clouds; },
     /** Does smoke hide b from a? */
@@ -9584,7 +9686,7 @@ const items = (() => {
     /** Everything thrown that hasn't gone off, for the squad to run from. */
     live:() => (localMP ? view.frames.at(-1)?.list : mission.field?.items)?.filter(i => i.kind===Items.FRAG && !i.off) || NONE,
     reset(){
-      clear(); Object.assign(mission, {tick:0, spare:0, throwAt:0, healT:0}); mission.field = new Items.Field({half:HALF, ray:solid.surfaceAt, onBlast:missionBlast});
+      clear(); Object.assign(mission, {tick:0, spare:0, throwAt:0, knifeAt:0, healT:0}); mission.field = new Items.Field({half:HALF, ray:solid.surfaceAt, onBlast:missionBlast});
       player.gear = pickedGear(); Object.assign(player, localMP?.gunGame ? Items.SUPPLY.none : localMP?.mode==='pvp' ? Items.SUPPLY[localMP.own?.play.supply||'pvp'] : Items.SUPPLY.coop);
     },
     frame(dt, now){ stepHands(dt); drawItems(dt, now); drawHud(); }
@@ -9649,7 +9751,7 @@ const ground = (() => {
   }
   /* who keeps the list: the host of a match, or this page in the mission */
   const keeper = () => localMP || missionGuns;
-  const free = () => G.running && !G.paused && !player.dead && player.switching<=0 && !items.throwing() && keeper().isPlaying();
+  const free = () => G.running && !G.paused && !player.dead && player.switching<=0 && !items.throwing() && !items.stabbing() && keeper().isPlaying();
   function take(){
     if (!offered || !free()) return false;
     items.stopHealing(); keeper().requestTake(offered.id); return true;
@@ -10443,7 +10545,7 @@ const localMP = (() => {
       parts.body.position.y=-CROUCH_DROP*crouchPose;tag.sprite.position.y=1.93-CROUCH_DROP*crouchPose;
       for(const leg of parts.legs){leg.hip.rotation.x=CROUCH_BEND*crouchPose;leg.knee.rotation.x=-CROUCH_BEND*crouchPose;}
     }
-    let bodyShown=null,bodyAt=0,bodyHp;
+    let bodyShown=null,bodyAt=0,bodyHp,stabbing=false;
     function showAvatar(p){
       self.seen=p;showBody(p);
       if(!p||!p.alive){avatar.visible=false;return;}
@@ -10468,6 +10570,7 @@ const localMP = (() => {
       if(p.alive&&hp<bodyHp)s.hit({x:s.pos.x-camera.position.x,z:s.pos.z-camera.position.z},(bodyHp-hp)/40);
       bodyHp=hp;
       s.root.visible=true;soldierDetail(parts,self.mayBeFull);
+      const stabs=p.alive&&!!p.pose?.stabbing;if(stabs&&!stabbing)SFX.slash(s.pos.clone().setY(s.pos.y+1.3));stabbing=stabs;
       const held=GUNS[p.pose?.gun]||GUNS[0];s.update({...p,...p.pose,reloadSeconds:fitOf(held,p.pose?.kit).reloadTime||held.base.reloadTime},dt);
     }
     const self={id,friend,name,avatar,parts,timeline,tickView,incoming,bubble,showAvatar,showTag,drawShots,mayBeFull:true,
@@ -10506,7 +10609,7 @@ const localMP = (() => {
     const head=part==='head',victim=mode==='pvp'?nameOf(target):ENEMY_NAMES[Number(String(target).slice(3))]||'HOSTILE';
     if(mode==='coop'&&isHost)return;           // killEnemy() has already said so
     tell(target,me,part,gun);showHitmark(true);
-    if(mode==='pvp')killMessage('ENEMY DOWN',part==='blast'?'GRENADE':head?'HEADSHOT':'');
+    if(mode==='pvp')killMessage('ENEMY DOWN',part==='blast'?'GRENADE':part==='back'?'KNIFE, FROM BEHIND':gun==='knife'?'KNIFE':head?'HEADSHOT':'');
     emitCombat('kill',{victim,head});
   }
   /** A kill between two other players. */
@@ -10544,7 +10647,7 @@ const localMP = (() => {
   let lastInputAck=-1,unackedInputs=[],facedLife=-1;
   let halted=false;                        // paused, when playing alone
   let matchRevision=0,readyRevision=0,readyAcked=false,hostTickOffset=0;
-  let jumpPressCounter=0,reloadPressCounter=0,throwPressCounter=0;
+  let jumpPressCounter=0,reloadPressCounter=0,throwPressCounter=0,knifePressCounter=0;
   const epochKey='ironhold-host-epoch:'+room+':'+mode;
   if(isHost){try{matchRevision=Number(sessionStorage.getItem(epochKey))||0;}catch{matchRevision=0;}}
   function refreshLifeNotice(now=performance.now()){
@@ -10703,7 +10806,7 @@ const localMP = (() => {
       sprint:active&&wantsSprint(),
       crouch:active&&wantsCrouch(),
       jump:active&&held('jump'),reload:active&&!wantsUse()&&(reloadRequest||(held('reload')&&!ground.justTook())),
-      jumpPress:jumpPressCounter,reloadPress:reloadPressCounter,throwPress:throwPressCounter,weapon:wantedWeapon,
+      jumpPress:jumpPressCounter,reloadPress:reloadPressCounter,throwPress:throwPressCounter,knifePress:knifePressCounter,weapon:wantedWeapon,
       ads:active&&!!player.ads&&player.switching<=0,heal:active&&items.healing(),take:active&&takeFor>0?takeId:0,use:active&&wantsUse()};
     if(takeFor>0)takeFor--;
     if(active)reloadRequest=false;
@@ -10715,6 +10818,7 @@ const localMP = (() => {
     player.onGround=p.grounded;player.crouch=p.crouch;player.sprint=p.sprint;
     player.height=p.height;player.jumpsLeft=p.jumpsLeft;noteBody(p);
     player.most=p.most;player.hp=p.hp;player.armor=p.armor;player.dead=!p.alive;
+    if(player.blade!==!!p.blade){player.blade=!!p.blade;if(p.blade){setADS(false);SFX.draw('pistol');}}
     player.gear=p.gear;player.grenades=p.grenades;player.medkits=p.medkits;
     // Mouse angles are local, with the authoritative yaw/pitch capped in the motor.
     player.yaw=p.yaw;player.pitch=p.pitch;
@@ -10759,13 +10863,17 @@ const localMP = (() => {
     },
     actors:()=>enemies.map(e=>{
       if(!e.dead)e.obj.updateMatrixWorld(true);
-      return {id:'ai-'+e.idx,kind:'ai',team:'ai',alive:!e.dead,lifeId:0,
+      return {...stabBody(e),kind:'ai',team:'ai',alive:!e.dead,lifeId:0,
         eye:{x:e.obj.position.x,y:e.obj.position.y+1.62,z:e.obj.position.z},
         hitboxes:e.dead?[]:e.p.hitboxes.map(m=>box(m,m.userData.part))};
     }),
     hitActor(id,pellet,aim,by,gun){
       const e=enemies.find(e=>e.idx===Number(id.slice(3)));
       if(!e||e.dead)return false;
+      if(gun==='knife'){
+        stabEnemy(e,pellet.back,aim,by);if(by!==me)fxStab(e.obj.position,STAND_H);
+        return {killed:e.dead};
+      }
       damageEnemy(e,pellet.damage,pellet.part==='head',new THREE.Vector3(aim.x,aim.y,aim.z),
         new THREE.Vector3(pellet.end.x,pellet.end.y,pellet.end.z),by,gun);
       return {killed:e.dead};
@@ -10788,7 +10896,12 @@ const localMP = (() => {
     if(!countedHits.has(seq)){countedHits.add(seq);G.hits++;}
     if(killed&&part==='head')G.headshots++;
   }
-  const hostHit=m=>{markHit(m.part,m.seq);if(!Items.isBlast(m.seq))countHit(m);if(m.killed)killed(m);};
+  /** This player's knife landed, as the host says. */
+  function knifeLanded(target){
+    const o=other(target),e=!o&&enemies.find(e=>'ai-'+e.idx===target);player.shake=Math.min(1.4,player.shake+.35);
+    if(o?.seen)fxStab(o.seen,o.seen.crouch?CROUCH_H:STAND_H);else if(e)fxStab(e.obj.position,STAND_H);
+  }
+  const hostHit=m=>{markHit(m.part,m.seq);if(m.gun==='knife')knifeLanded(m.target);if(!Items.isBlast(m.seq))countHit(m);if(m.killed)killed(m);};
   function hostFinished(win){if(!ended){ended=true;endGame(win);}}
   /** Bring the host's screen up to the latest tick. */
   function showHost(me){
@@ -10926,7 +11039,7 @@ const localMP = (() => {
     const delta=stability.correction(replay.player,p);
     corrections.add(delta.distance);
     if(delta.teleport)correctionCount++;
-    Object.assign(p,replay.player);if(!a.guns)delete p.guns;if(!a.kit)delete p.kit;if(!a.skins)delete p.skins;if(!a.own)delete p.own;for(const k of ['pace','most','only'])if(a[k]===undefined)delete p[k];
+    Object.assign(p,replay.player);if(!a.guns)delete p.guns;if(!a.kit)delete p.kit;if(!a.skins)delete p.skins;if(!a.own)delete p.own;for(const k of ['pace','most','only','blade'])if(a[k]===undefined)delete p[k];
     // Avoid snapping mouse look backwards every time a late ACK arrives.
     p.yaw=player.yaw;p.pitch=player.pitch;
     localView.correct(p);
@@ -11002,7 +11115,7 @@ const localMP = (() => {
       const blast=m.type==='hit-confirmed'&&Items.isBlast(m.seq)&&snap?.items?.find(i=>Items.blastSeq(i.id)===m.seq);
       if(m.type==='hit-confirmed'&&m.shooter===me&&m.target===me&&G.started)hurt({seq:m.seq,part:m.part,killed:m.killed,from:blast,by:me});
       else if(m.type==='hit-confirmed'&&m.shooter===me&&m.seq>0){
-        markHit(m.part,m.seq);if(!Items.isBlast(m.seq))countHit(m);if(m.killed)killed(m);
+        markHit(m.part,m.seq);if(m.gun==='knife')knifeLanded(m.target);if(!Items.isBlast(m.seq))countHit(m);if(m.killed)killed(m);
       }
       if(m.type==='hit-confirmed'&&m.shooter!==me&&G.started&&other(m.shooter)){
         if(m.target===me)hurt({seq:m.seq,part:m.part,killed:m.killed,gun:m.gun,from:blast||snap?.players[m.shooter],by:m.shooter});
@@ -11102,7 +11215,7 @@ const localMP = (() => {
   function reset(){
     ready=true;halted=false;localReady=false;reloadRequest=false;ended=false;enteredMatch=false;fireSeq=0;lastSnapshotTick=-1;previousLifeId=-1;
     snap=null;endScore=null;lastSnapshotArrival=0;lastLifeNotice='';lastInputAck=-1;unackedInputs=[];facedLife=-1;
-    readyAcked=false;readyRevision=0;hostTickOffset=0;jumpPressCounter=0;reloadPressCounter=0;throwPressCounter=0;
+    readyAcked=false;readyRevision=0;hostTickOffset=0;jumpPressCounter=0;reloadPressCounter=0;throwPressCounter=0;knifePressCounter=0;
     if(isClient)link.clear();outbox.clear();localView.clear();others.forEach(o=>o.clear());remoteTimeline.restart();gone=[];kept=[];left.clear();replaced.clear();shown=null;markedHits.clear();countedHits.clear();hurtBy.clear();lastModeState='lobby';
     if(mode==='pvp'){duelShown.us=duelShown.them=-1;showDuelScore(0,0);}G.time=ruleSet.matchTicks/60;if(gunGameOn)gunGame.reset();$('killMsg').className='';for(const id of ids){delete toldLife[id];delete deadSince[id];delete shotBy[id];}aiTimelines.forEach(t=>t.clear());
     correctionCount=0;document.getElementById('mpLife').classList.remove('on');
@@ -11183,6 +11296,7 @@ const localMP = (() => {
   }
   function requestReload(){reloadRequest=true;reloadPressCounter++;}
   function requestThrow(){throwPressCounter++;}
+  function requestStab(){knifePressCounter++;}
   function requestTake(id){takeId=id;takeFor=12;}
   function requestJump(){if(G.running&&!G.paused)jumpPressCounter++;}
   /* Sends the shot and returns where its bullets go, worked out as the host will.
@@ -11262,9 +11376,9 @@ const localMP = (() => {
     document.querySelector('.slug.br').textContent='SURVIVAL · '+(count>1?count+' PLAYERS':'ALONE');
     document.querySelector('#startScreen .hint').textContent=survival.goal(count);
   }
-  if(gunGameOn)document.querySelector('#startScreen .hint').textContent='TWO KILLS WITH EACH GUN — FIRST TO FINISH THE LADDER WINS';
+  if(gunGameOn)document.querySelector('#startScreen .hint').textContent='TWO KILLS WITH EACH GUN, THEN ONE WITH THE KNIFE, WINS';
   return {get role(){return role;},life:()=>lifeNow,tellRest,fell:()=>world()?.players?.[me]?.alive===false,get hostId(){return hostId;},mode,solo,own,hud:()=>modeUI?.shown,using:()=>usingNow()||wantsUse(),gunGame:gunGameOn,winKills,scores,isDraw,group:many?(survivalOn?'survival':teams?'teams':'ffa'):null,standings,get isHost(){return isHost;},get isClient(){return isClient;},others,laserUsers,step,reset,showLobby,requestReload,requestThrow,requestTake,returnGuns,drops:()=>(isHost?hostCore:snap)?.drops||[],myState:()=>(prediction||hostCore)?.players[me],onClientFired:fire,
-    onLocalFired:fire,markHit,shown:()=>shown,requestJump,targetForEnemy,presentation,drawMarks,recordFrame:ms=>frameMs.add(ms),recordScript:ms=>scriptMs.add(ms),
+    onLocalFired:fire,requestStab,markHit,shown:()=>shown,requestJump,targetForEnemy,presentation,drawMarks,recordFrame:ms=>frameMs.add(ms),recordScript:ms=>scriptMs.add(ms),
     isPlaying,viewPos:()=>localView.sample(fixedClock.alpha),
     remoteState:()=>(isHost?hostCore:snap)?.players[others[0]?.id],nameOf,me,core:()=>hostCore,
     survival:survivalOn,count,survivalState:()=>isHost?survival.state(hostCore):snap?.survival,tick:()=>(isHost?hostCore:snap)?.tick||0,

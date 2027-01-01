@@ -5,10 +5,10 @@
  * It can only miss, wait or look the wrong way, never cheat on speed, ammo or damage.
  */
 (function(root,factory){
-  const api=factory(typeof module==='object'&&module.exports?require('./items.js'):root.IronholdItems,typeof module==='object'&&module.exports?require('./modes.js'):root.IronholdModes);
+  const api=factory(typeof module==='object'&&module.exports?require('./items.js'):root.IronholdItems,typeof module==='object'&&module.exports?require('./modes.js'):root.IronholdModes,typeof module==='object'&&module.exports?require('./melee.js'):root.IronholdMelee);
   if(typeof module==='object'&&module.exports)module.exports=api;
   if(typeof window!=='undefined')window.IronholdBot=api;
-})(typeof globalThis!=='undefined'?globalThis:this,function(Items,Modes){
+})(typeof globalThis!=='undefined'?globalThis:this,function(Items,Modes,Melee){
   'use strict';
   const TICK=1/60,PI=Math.PI,clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
   const turn=(to,from)=>Math.atan2(Math.sin(to-from),Math.cos(to-from));
@@ -18,11 +18,12 @@
    * until that has halved. burst and rest: rounds and seconds. head: share of fights
    * where it goes for the head, and aimAt how far below the top of it it aims otherwise:
    * the chest, or for the easy bot the belly, where a sniper round doesn't kill. sprint: whether it runs between fights.
-   * items: how often it throws a grenade after someone who got away; 0 means it uses none. */
+   * items: how often it throws a grenade after someone who got away; 0 means it uses none.
+   * knife: how often it stabs someone within reach while its gun still works. */
   const SKILLS=Object.freeze({
-    easy:Object.freeze({react:.75,lag:15,error:.06,settle:2.4,turnRate:3.2,burst:[2,4],rest:[.6,1.1],tap:.42,head:0,aimAt:.66,strafe:.45,sprint:false,items:0}),
-    regular:Object.freeze({react:.42,lag:10,error:.048,settle:1.3,turnRate:5.5,burst:[3,6],rest:[.3,.6],tap:.27,head:.12,aimAt:.44,strafe:.8,sprint:true,items:.35}),
-    hard:Object.freeze({react:.24,lag:6,error:.028,settle:.7,turnRate:9,burst:[5,10],rest:[.14,.32],tap:.19,head:.35,aimAt:.44,strafe:1,sprint:true,items:.6})
+    easy:Object.freeze({react:.75,lag:15,error:.06,settle:2.4,turnRate:3.2,burst:[2,4],rest:[.6,1.1],tap:.42,head:0,aimAt:.66,strafe:.45,sprint:false,items:0,knife:.15}),
+    regular:Object.freeze({react:.42,lag:10,error:.048,settle:1.3,turnRate:5.5,burst:[3,6],rest:[.3,.6],tap:.27,head:.12,aimAt:.44,strafe:.8,sprint:true,items:.35,knife:.4}),
+    hard:Object.freeze({react:.24,lag:6,error:.028,settle:.7,turnRate:9,burst:[5,10],rest:[.14,.32],tap:.19,head:.35,aimAt:.44,strafe:1,sprint:true,items:.6,knife:.7})
   });
   /* How it likes to use each gun: the distance it tries to keep, and how often it picks it. */
   const KINDS=['rifle','shotgun','pistol','sniper']; // what is on each of the four keys
@@ -116,14 +117,14 @@
       // It uses the standard guns, those of the player whose place it takes, or other guns than yours when you practise alone.
       Object.assign(this,{world,all:weapons,weapons:weapons.slice(0,4),random,turnOf,skill:SKILLS[skill]||SKILLS.regular});
       this.paths=paths||new Paths(world,body);
-      this.foeId=null;this.pickAt=0;this.lifeId=null;this.seq=0;this.shots=0;this.reload=0;this.jump=0;this.toss=0;this.smoke=[];this.newLife(null);
+      this.foeId=null;this.pickAt=0;this.lifeId=null;this.seq=0;this.shots=0;this.reload=0;this.jump=0;this.toss=0;this.stabs=0;this.smoke=[];this.newLife(null);
     }
     between([a,b]){return a+(b-a)*this.random();}
     newLife(p){
       this.lifeId=p?p.lifeId:null;this.yaw=p?.shield?.yaw??p?.yaw??0;this.pitch=0;this.hp=p?p.hp+p.armor:0;
       this.sees=false;this.onTarget=0;this.unseen=Infinity;this.known=null;this.way=[];this.goal=null;this.thinkAt=0;
       this.trail=[];this.off={x:0,y:0,goalX:0,goalY:0,until:0};
-      this.side=this.random()<.5?1:-1;this.sideFor=0;this.pause=0;this.left=0;this.nextShot=0;this.stuck=0;this.was=null;this.stale=0;this.foeHealth=0;this.duck=false;this.wishFor=0;this.heal=false;this.tossUntil=0;
+      this.side=this.random()<.5?1:-1;this.sideFor=0;this.pause=0;this.left=0;this.nextShot=0;this.stuck=0;this.was=null;this.stale=0;this.foeHealth=0;this.duck=false;this.wishFor=0;this.heal=false;this.tossUntil=0;this.stabAt=0;
       if(p)this.weapons=(p.guns||[0,1,2,3]).map(n=>this.all[n]);
       const guns=this.weapons.map((w,i)=>[i,GUNS[KINDS[i]].pick]);
       let n=this.random()*guns.reduce((t,g)=>t+g[1],0);
@@ -181,7 +182,7 @@
       if(me.alive||!foes[this.foeId])this.choose({me,foes,tick,shots,task});
       const foe=foes[this.foeId];shots=shots.filter(x=>!x.by||x.by===this.foeId);
       const idle={seq:++this.seq,forward:0,strafe:0,yaw:this.yaw,pitch:this.pitch,sprint:false,crouch:false,
-        jump:false,reload:false,weapon:this.gun,ads:false,jumpPress:this.jump,reloadPress:this.reload,throwPress:this.toss,heal:false,use:false};
+        jump:false,reload:false,weapon:this.gun,ads:false,jumpPress:this.jump,reloadPress:this.reload,throwPress:this.toss,knifePress:this.stabs,heal:false,use:false};
       if(!me.alive)return {input:idle};
       if(me.only!==undefined)this.gun=idle.weapon=me.only;
       // The match may choose the gun, as in a mode where it is earned.
@@ -196,7 +197,7 @@
       const engaged=this.sees&&this.onTarget>=s.react;
       // A fight that is getting nowhere is one to move in on.
       const health=foe.hp+foe.armor;this.stale=engaged&&health===this.foeHealth?this.stale+TICK:0;this.foeHealth=health;
-      const keep=this.stale>4?2:NEARER[gun.id]||like.range;
+      const keep=me.blade?1.1:this.stale>4?2:NEARER[gun.id]||like.range; // with only a knife left, right up to them
       let lookYaw=this.yaw,lookPitch=0,aimed=false;
       if(this.sees){
         const at=this.trail[0],up=(foe.crouch?1.08:1.72)-(this.high||this.headOnly?.13:s.aimAt);
@@ -219,11 +220,11 @@
         if(--this.sideFor<=0){
           this.sideFor=Math.round(this.between([.35,1.3])/TICK);
           this.side=this.random()<s.strafe?(this.random()<.7?-this.side||1:this.side||1):0;
-          this.duck=this.skill!==SKILLS.easy&&dist>12&&this.random()<.2;
+          this.duck=this.skill!==SKILLS.easy&&!me.blade&&dist>12&&this.random()<.2;
         }
         const steady=kind==='sniper'&&tick>=this.nextShot-12;     // stands still to take the shot
-        forward=steady||Math.abs(dist-keep)<2.5?0:Math.sign(dist-keep);
-        strafe=steady?0:this.side;
+        forward=me.blade?+(dist>keep):steady||Math.abs(dist-keep)<2.5?0:Math.sign(dist-keep);
+        strafe=steady||me.blade&&dist<4?0:this.side;sprint=!!me.blade&&s.sprint&&dist>4&&!strafe;
         if(!this.open(me,forward,strafe)){
           if(this.open(me,0,-strafe)&&strafe){this.side=strafe=-strafe;forward=0;}
           else if(this.open(me,forward,0))strafe=0;
@@ -257,11 +258,12 @@
       if(!busy&&me.reserve>0&&(me.mag===0||(this.unseen>1.5&&me.mag<gun.magSize*.5)))this.reload++;
       if(me.mag===0&&me.reserve===0&&!busy)this.gun=this.weapons.findIndex((w,i)=>me.inventory?.[i]&&me.inventory[i].mag+me.inventory[i].reserve>0);
       if(this.gun<0)this.gun=me.weapon;
-      const ads=this.sees&&!busy&&(kind==='sniper'||(kind!=='shotgun'&&dist>9));
+      this.stab({me,foe,dist,tick,out:!!me.blade||me.mag===0||me.reloadUntil>tick});
+      const ads=this.sees&&!busy&&!me.blade&&(kind==='sniper'||(kind!=='shotgun'&&dist>9));
       const input={...idle,forward,strafe,sprint,yaw:this.yaw,pitch:this.pitch,crouch:engaged&&this.duck&&!forward,ads,
-        weapon:this.gun,reloadPress:this.reload,jumpPress:this.jump,throwPress:this.toss,heal:this.heal&&!using,use:using};
+        weapon:this.gun,reloadPress:this.reload,jumpPress:this.jump,throwPress:this.toss,knifePress:this.stabs,heal:this.heal&&!using,use:using};
       let shot=null;
-      if(engaged&&aimed&&!busy&&!using&&me.mag>0&&!foe.shield&&foe.alive&&tick>=this.nextShot&&dist<gun.range*.8){
+      if(engaged&&aimed&&!busy&&!using&&!me.blade&&me.mag>0&&!foe.shield&&foe.alive&&tick>=this.nextShot&&dist<gun.range*.8){
         const aim={x:-Math.sin(this.yaw)*Math.cos(this.pitch),y:Math.sin(this.pitch),z:-Math.cos(this.yaw)*Math.cos(this.pitch)};
         if(this.friendInWay(eye,aim,dist,friends)){if(!this.side)this.sideFor=0;return {input,shot};}
         shot={seq:++this.shots,after:input.seq,weapon:gun.id,view:tick,aim};
@@ -301,6 +303,13 @@
         this.unseen=Math.min(this.unseen,3);
         if(hurt)this.faceUntil=tick+45;
       }
+    }
+    /** Stabs someone within reach: at once when the gun is no use (out), otherwise now and then. */
+    stab({me,foe,dist,tick,out}){
+      if(!this.sees||!foe.alive||foe.shield||this.onTarget<this.skill.react*.6||tick<this.stabAt||tick<me.switchUntil||me.throwAt||me.knifeAt)return;
+      if(dist>Melee.KNIFE.reach-.25||Math.abs(foe.y-me.y)>1||Melee.off(this.yaw,me,foe)>.5)return;
+      this.stabAt=tick+(out?12:40);
+      if(out||this.random()<this.skill.knife)this.stabs++;
     }
     /** Uses its medical kit once it is hurt and nobody is in sight. */
     mend(me,busy){

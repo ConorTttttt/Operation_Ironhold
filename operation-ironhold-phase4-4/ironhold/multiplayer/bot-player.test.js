@@ -29,7 +29,7 @@ function practice({world=yard(),skill='regular',seed=5,me={x:0,z:12},bot={x:0,z:
   return {m,core:m.core,sent,run,channel};
 }
 /** Ticks until the player has died `kills` times, with no respawn wait counted. */
-function ticksToKill(o,kills=6){let total=0;
+function ticksToKill(o,kills=14){let total=0;
   for(let seed=1;seed<=kills;seed++){const p=practice({...o,seed});let n=0;
     while(p.core.players.p1.alive&&n<3600){p.run(1,()=>({strafe:Math.floor(p.core.tick/45)%2?1:-1}));n++;}total+=n;}
   return total/kills;}
@@ -46,6 +46,13 @@ test('it joins, starts the match and only sends inputs a real player could',()=>
 test('every level can win, and each is quicker to kill than the one below',()=>{
   const [easy,regular,hard]=['easy','regular','hard'].map(skill=>ticksToKill({skill}));
   assert.ok(easy<3600&&easy>regular*1.2&&regular>hard*1.2,`${easy} ${regular} ${hard}`);
+});
+test('it stabs someone within reach once its gun is empty, and with only a knife left it runs up to them',()=>{
+  const near=practice({bot:{x:0,z:13.5,mag:0,reserve:0}});for(const s of near.core.players.p2.inventory)s.mag=s.reserve=0;near.m.shots.peers.get('local-p2').mag=0;
+  const taken=new Set();near.run(240,()=>{if(near.core.players.p2.knifeAt)taken.add(near.core.players.p2.knifeAt);return {};});
+  assert.ok(taken.size>0);assert.ok(!near.core.players.p1.alive||near.core.players.p1.hp<100||near.core.players.p1.lifeId>0);
+  const far=practice({skill:'hard'});far.core.players.p2.blade=true;far.run(400);
+  assert.ok(!far.sent.some(x=>x.type==='shot'));assert.ok(far.core.players.p2.kills>0);
 });
 test('it never shoots before it has had time to react',()=>{
   for(const skill of Object.keys(SKILLS)){

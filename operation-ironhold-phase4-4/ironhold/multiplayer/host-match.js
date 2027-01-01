@@ -7,20 +7,21 @@
   const api=factory(dep('IronholdDuo','./duo-core.js'),dep('IronholdHits','./hit-authority.js'),
     dep('IronholdAccuracy','./weapon-accuracy.js'),dep('IronholdNetSnapshot','./net-snapshot.js'),
     dep('IronholdRepeat','./shot-repeat.js'),dep('IronholdLink','./link-health.js'),
-    dep('IronholdRemoteShots','./remote-shots.js'),dep('IronholdArsenal','./arsenal.js'),dep('IronholdItems','./items.js'));
+    dep('IronholdRemoteShots','./remote-shots.js'),dep('IronholdArsenal','./arsenal.js'),dep('IronholdItems','./items.js'),dep('IronholdMelee','./melee.js'));
   if(typeof module==='object'&&module.exports)module.exports=api;
   if(typeof window!=='undefined')window.IronholdHostMatch=api;
-})(typeof globalThis!=='undefined'?globalThis:this,function(Duo,Hits,Accuracy,NetSnapshot,Repeat,Link,RemoteShots,Arsenal,Items){
+})(typeof globalThis!=='undefined'?globalThis:this,function(Duo,Hits,Accuracy,NetSnapshot,Repeat,Link,RemoteShots,Arsenal,Items,Melee){
   'use strict';
   const LAG=Hits?.LAG_COMPENSATION;
   function playerActor(id,p,team){const height=p.crouch?1.08:1.72;
-    return {id,kind:'player',team,alive:p.alive,lifeId:p.lifeId,
+    return {id,kind:'player',team,yaw:p.yaw,height,y:p.y,alive:p.alive,lifeId:p.lifeId,
       eye:{x:p.x,y:p.y+height*.92,z:p.z},hitboxes:p.alive?Hits.bodyBoxes(p):[]};
   }
   /* hooks, all optional:
    *   stepWorld()               advance the enemies, once per tick
-   *   actors()                  enemies' hitboxes
-   *   hitActor(id,pellet,aim,by,gun) damage an enemy; true if it counted
+   *   actors()                  enemies' hitboxes, and y, yaw and height for the knife
+   *   hitActor(id,pellet,aim,by,gun) damage an enemy; true if it counted. For a stab gun is 'knife',
+   *                             and pellet.back says whether it came from behind
    *   hit({part,seq,killed,target}) the host player's shot landed
    *   hurt({part,seq,killed,from,by}) the host player was hit, from that spot
    *   news({shooter,target,part,gun}) one joining player killed another
@@ -82,7 +83,8 @@
       this.resuming=this.cutOff=null;this.ready=true;this.connected=false;this.ended=false;this.lastState='lobby';this.localSeq=0;
       this.shotQueue=[];this.shotInbox={};this.recentShots={};this.localShotSeq=0;this.matchId=matchId;this.matchRevision=matchRevision;
       this.core=new Duo.DuoHost({mode:this.mode,bufferInputs:true,rules:this.rules,bufferHost:this.bufferHost,ids:this.ids,host:this.host,teams:this.teams,...this.env,
-        onThrow:(id,p)=>this.items.throwFrom(p,p.gear,id,this.core.tick)});
+        onThrow:(id,p)=>this.items.throwFrom(p,p.gear,id,this.core.tick),onStab:(id,p)=>this.stab(id,p)});
+      this.places=[]; // where everyone stood in the last ticks, newest last
       this.items=new Items.Field({half:this.env.half,ray:this.surfaceAt,onBlast:item=>this.blast(item)});
       this.history=new Hits.HitHistory({maxHistoryTicks:LAG.maxHistoryTicks});
       this.shots=new Hits.ShotAuthority({history:this.history,mode:this.mode,tickRate:60,maxRewindTicks:LAG.maxRewindTicks,
@@ -241,8 +243,9 @@
       if(core.state==='playing'){
         this.items.step(core.tick);
         hooks.stepWorld?.();
-        this.history.record(core.tick,[...this.ids.map(id=>playerActor(id,core.players[id],
-          mode==='coop'?'allies':'side-'+(core.teams?core.teams[id]:id))),...(hooks.actors?.()||[])]);
+        const bodies=[...this.ids.map(id=>playerActor(id,core.players[id],
+          mode==='coop'?'allies':'side-'+(core.teams?core.teams[id]:id))),...(hooks.actors?.()||[])];
+        this.history.record(core.tick,bodies);this.places.push(bodies);if(this.places.length>LAG.maxRewindTicks+1)this.places.shift();
         for(const id of this.ids){
           this.matchGun(id,core.swapped.delete(id));
           this.accuracy[id].step(core.players[id],core.lastCommand[id]?.ads,core.tick,Duo.DT);
@@ -281,7 +284,7 @@
         if(shots.peers.get('local-'+id).nextFireTick>core.tick&&waited<9&&p?.alive&&req.lifeId===p.lifeId&&
           !p.reloadUntil&&req.weapon===Duo.gunOf(p).id){this.shotQueue.push(req);continue;}
         if(id===this.host)this.localShotSeq=req.seq;
-        if(!p?.alive||core.state!=='playing')continue;
+        if(!p?.alive||p.blade||core.state!=='playing')continue;
         // Never carry a queued shot over a respawn or an excessive authority delay.
         if(req.lifeId!==p.lifeId||waited>9||p.reloadUntil||p.healT||core.tick<p.switchUntil||req.weapon!==Duo.gunOf(p).id)continue;
         // Aim as fired, including recoil and scope sway. Older senders fall back to look angles.
@@ -324,8 +327,7 @@
     /** A frag went off. It hurts the thrower and their enemies, never their own side. */
     blast(item){
       const {core,hooks}=this,{by}=item,seq=Items.blastSeq(item.id),from={x:item.x,y:item.y,z:item.z};
-      const clear=(a,b)=>{const d=Math.hypot(b.x-a.x,b.y-a.y,b.z-a.z)||1e-6;
-        return this.worldRayDistance(a,{x:(b.x-a.x)/d,y:(b.y-a.y)/d,z:(b.z-a.z)/d},d)>=d;};
+      const clear=(a,b)=>this.clear(a,b);
       const hits=[];
       for(const target of this.ids){
         const p=core.players[target];if(!p.alive||target!==by&&!core.areEnemies(by,target))continue;
@@ -333,13 +335,38 @@
         if(damage>0&&core.damage(target,damage,by))hits.push({target,killed:!p.alive});
       }
       hits.push(...(hooks.blast?.(item,clear)||[]));
+      this.tell(hits,{seq,by,from,part:'blast'});
+    }
+    /** A knife lands. It hits what was in front of the attacker on their own screen, like a shot. */
+    stab(id,p){
+      const {core,mode}=this,program=id===this.host||this.bots.includes(id)||this.stood.has(id)||this.rivals.includes(id);
+      const late=program?0:Math.min(LAG.maxRewindTicks,Math.round((this.peers[id].rtt+LAG.interpolationMs)*.06));
+      const past=this.places[Math.max(0,this.places.length-1-late)],now=this.places.at(-1);if(!past)return;
+      const list=past.filter(b=>b.alive&&b.id!==id&&(b.kind==='ai'?mode==='coop':core.areEnemies(id,b.id)&&core.players[b.id].alive&&core.players[b.id].lifeId===b.lifeId)&&now.find(n=>n.id===b.id)?.alive)
+        .map(b=>({id:b.id,x:b.eye.x,y:b.y,z:b.eye.z,yaw:b.yaw,height:b.height}));
+      const hit=Melee.strike(p,list,(a,b)=>this.clear(a,b));if(!hit)return;
+      const {target}=hit,damage=Melee.damageOf(hit),body=list.find(b=>b.id===target);let killed=false;
+      if(this.ids.includes(target)){if(!core.damage(target,damage,id))return;killed=!core.players[target].alive;}
+      else{
+        const n=hit.distance||1,aim={x:(body.x-p.x)/n,y:0,z:(body.z-p.z)/n};
+        const result=this.hooks.hitActor?.(target,{damage,part:'chest',back:hit.back,end:{x:body.x,y:body.y+body.height*.7,z:body.z}},aim,id,'knife');
+        if(!result)return;killed=!!result.killed;
+      }
+      this.tell([{target,killed}],{seq:Melee.stabSeq(core.tick),by:id,from:{x:p.x,y:p.y+p.height*.9,z:p.z},part:hit.back?'back':'chest',gun:'knife'});
+    }
+    /** Is there nothing solid between two points? */
+    clear(a,b){const d=Math.hypot(b.x-a.x,b.y-a.y,b.z-a.z)||1e-6;
+      return this.worldRayDistance(a,{x:(b.x-a.x)/d,y:(b.y-a.y)/d,z:(b.z-a.z)/d},d)>=d;}
+    /** Word of what a blast or a knife did, to whom it concerns. */
+    tell(hits,{seq,by,from,part,gun}){
+      const {core,hooks}=this,how=gun?{gun}:{};
       for(const {target,killed} of hits){
         if(killed&&target.startsWith('ai-'))core.creditKill(by);
         for(const to of this.clients)if(!this.many||killed||to===by||to===target)
-          this.send('hit-confirmed',{seq,shooter:by,part:'blast',target,killed},to);
-        if(target===this.host)hooks.hurt?.({part:'blast',seq,killed,from,by});
-        else if(by===this.host)hooks.hit?.({part:'blast',seq,killed,target});
-        else if(killed)hooks.news?.({shooter:by,target,part:'blast'});
+          this.send('hit-confirmed',{seq,shooter:by,part,target,killed,...how},to);
+        if(target===this.host)hooks.hurt?.({part,seq,killed,from,by,...how});
+        else if(by===this.host)hooks.hit?.({part,seq,killed,target,...how});
+        else if(killed)hooks.news?.({shooter:by,target,part,...how});
       }
     }
     sendSnapshots(){for(const id of this.clients)this.send('snapshot',{snapshot:this.snapshot(id)},id);}
