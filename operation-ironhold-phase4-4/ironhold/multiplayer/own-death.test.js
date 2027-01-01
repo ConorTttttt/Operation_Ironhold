@@ -26,3 +26,4 @@ test('there is a recording of every last cry',()=>{
  const n=Number(html.match(/\n    dying:(\d)/)[1]);a.ok(n);
  for(let i=1;i<=n;i++)a.ok(fs.existsSync(path.join(__dirname,`../audio/dying_${i}.flac`)));
 });
+test('a joining player hears which gun killed them',()=>a.match(html,/hurt\(\{seq:m\.seq,part:m\.part,killed:m\.killed,gun:m\.gun/));

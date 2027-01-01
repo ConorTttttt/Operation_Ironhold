@@ -10963,7 +10963,7 @@ const localMP = (() => {
         markHit(m.part,m.seq);if(!Items.isBlast(m.seq))countHit(m);if(m.killed)killed(m);
       }
       if(m.type==='hit-confirmed'&&m.shooter!==me&&G.started&&other(m.shooter)){
-        if(m.target===me)hurt({seq:m.seq,part:m.part,killed:m.killed,from:blast||snap?.players[m.shooter],by:m.shooter});
+        if(m.target===me)hurt({seq:m.seq,part:m.part,killed:m.killed,gun:m.gun,from:blast||snap?.players[m.shooter],by:m.shooter});
         else if(m.killed&&(other(m.target)||soldierOf(m.target)))news(m);
       }
       if(m.type==='ping'&&Number.isSafeInteger(m.nonce))send('pong',{nonce:m.nonce});
