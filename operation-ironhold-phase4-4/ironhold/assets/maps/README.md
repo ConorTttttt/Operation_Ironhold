@@ -4,9 +4,11 @@ One file per map. The yard is the exception: it is built in `index.html`.
 
 To add one called `night`:
 
-1. Add `{id, name, note, light}` to `LIST` in `multiplayer/maps.js`. The launcher offers everything in that list.
+1. Add `{id, name, note, light}` to `LIST` in `multiplayer/maps.js`. The launcher offers everything in that list. `about` and `views` there are the
+   words on the start page.
 2. Write `assets/maps/night.js`, which calls `IronholdMaps.define('night', {...})`.
 3. Load it in `index.html`, after `multiplayer/maps.js` and before `assets/light/baked-light.js`.
+4. Add its views to `tools/map-pictures.cjs` and run that for the pictures on the start page (`pictures/`).
 
 Open `index.html?map=night` to play it alone. In a match the map is the first word of the room's name (`night-...`).
 
