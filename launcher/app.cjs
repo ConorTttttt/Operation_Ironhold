@@ -96,7 +96,8 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
   function describe(q,group){
     q.set('players',group.players.length);q.set('you',group.you);q.set('order',group.order.join());
     if(group.teams)q.set('teams',group.players.map(id=>group.teams[id]).join(''));
-    if(group.bots.length){q.set('bots',group.bots.map(id=>id.slice(1)).join(''));q.set('bot',group.skill);}
+    if(group.bots.length)q.set('bots',group.bots.map(id=>id.slice(1)).join(''));
+    if(group.skill)q.set('bot',group.skill); // also for the places of people who leave
   }
   /** `group` is {players, bots, skill, teams, order, you, links} in a match of three or four: one
    *  link per other person, instead of a single peer. The first in `order` hosts. */

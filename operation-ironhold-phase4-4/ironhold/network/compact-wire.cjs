@@ -8,10 +8,11 @@
  * original first, and any message it can't represent exactly goes as plain JSON.
  *
  * Two players use the first format. Three or four use the second, which adds the
- * number of players, their teams, who is away, and who fired each shot.
+ * number of players, their teams, who is away, whose place a
+ * bot is keeping, and who fired each shot.
  */
 const {isDeepStrictEqual}=require('node:util');
-const FORMAT=9,GROUP_FORMAT=10,IDS=['p1','p2','p3','p4'],STATES=['lobby','countdown','playing','finished'],{IDS:WEAPONS}=require('../multiplayer/arsenal.js');
+const FORMAT=9,GROUP_FORMAT=12,IDS=['p1','p2','p3','p4'],STATES=['lobby','countdown','playing','finished'],{IDS:WEAPONS}=require('../multiplayer/arsenal.js');
 class Writer{
  constructor(){this.b=[];}
  byte(v){this.b.push(v&255);}
@@ -75,7 +76,7 @@ function getPlayer(r){
 const isGroup=s=>Object.keys(s.players).length>2;
 function putSnapshot(w,s){
  const group=isGroup(s),ids=group?IDS.slice(0,Object.keys(s.players).length):['p1','p2'];
- if(group){w.uint(ids.length);w.flags(s.teams,s.away);if(s.teams)w.flags(...ids.map(id=>s.teams[id]));if(s.away)w.flags(...ids.map(id=>s.away.includes(id)));}
+ if(group){w.uint(ids.length);w.flags(s.teams,s.away,s.standIns);if(s.teams)w.flags(...ids.map(id=>s.teams[id]));if(s.away)w.flags(...ids.map(id=>s.away.includes(id)));if(s.standIns)w.flags(...ids.map(id=>s.standIns.includes(id)));}
  w.uint(s.tick);w.int(s.ackSeq);w.uint(s.matchRevision);w.text(s.matchId);
  w.uint(STATES.indexOf(s.state)+1);w.uint(s.remainingTicks);w.uint(s.countdownTicks);w.milli(s.time);
  w.uint(s.kills);for(const id of ids)w.uint(s.score[id]);
@@ -92,9 +93,10 @@ function putSnapshot(w,s){
 function getSnapshot(r,group){
  const count=group?r.uint():2;if(count<2||count>IDS.length||group&&count<3)throw Error('wrong number of players');
  const ids=IDS.slice(0,count),each=read=>Object.fromEntries(ids.map(id=>[id,read()])),extra={};
- if(group){const [teams,away]=r.flags(2);
+ if(group){const [teams,away,standIns]=r.flags(3);
   if(teams){const t=r.flags(count);extra.teams=Object.fromEntries(ids.map((id,i)=>[id,+t[i]]));}
-  if(away){const a=r.flags(count);extra.away=ids.filter((_,i)=>a[i]);}}
+  if(away){const a=r.flags(count);extra.away=ids.filter((_,i)=>a[i]);}
+  if(standIns){const b=r.flags(count);extra.standIns=ids.filter((_,i)=>b[i]);}}
  const s={...extra,tick:r.uint(),ackSeq:r.int(),matchRevision:r.uint(),matchId:r.text(),state:STATES[r.uint()-1],
   remainingTicks:r.uint(),countdownTicks:r.uint(),time:r.milli(),kills:r.uint(),score:each(()=>r.uint())};
  const [over,win,pvp,reason,shots,overtime,items]=r.flags(7);Object.assign(s,{over,win,mode:pvp?'pvp':'coop'});

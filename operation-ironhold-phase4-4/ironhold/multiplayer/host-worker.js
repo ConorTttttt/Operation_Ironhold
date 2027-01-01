@@ -13,20 +13,22 @@ function start({three,config,weapons,map,body}){
   self.window=self; // the shared modules publish themselves on window
   importScripts('arsenal.js','gun-skins.js','items.js','duo-core.js','hit-authority.js','weapon-accuracy.js','net-snapshot.js','shot-repeat.js','link-health.js','remote-shots.js',
     'map-collision.js','spawn-points.js','host-match.js','host-handover.js','ws-bridge.js','moq-bridge.js','group-tabs.js',
-    ...(config.transport==='bot'||config.bots.length?['bot-player.js']:[]));
-  const {role,mode,rules,ids,me,bots,teams,room,transport}=config,many=ids.length>2,people=ids.filter(id=>!bots.includes(id));
-  const bot={room,mode,skill:config.skill,body,weapons:weapons.slice(0,4)};
+    ...(config.transport==='bot'||config.bots.length||config.standIns?['bot-player.js']:[]));
+  const {role,mode,rules,ids,me,bots,standIns,teams,room,transport}=config,many=ids.length>2,people=ids.filter(id=>!bots.includes(id));
+  const bot={room,mode,skill:config.skill,body,weapons};
   const world=IronholdMapCollision.fromData(THREE,map);
   channel=transport==='bot'?many?null:IronholdBot.connect({...bot,world}):transport==='moq'?IronholdMoQ.connect({role,room,mode,token:config.moqToken,url:config.sidecar,players:many?people.filter(id=>id!==me):null,moving:config.moving}):
     transport==='ws'?IronholdLAN.connect({role,room,mode,ticket:config.ticket,url:config.gateway}):
     many?IronholdGroupTabs.connect({room,me}):new BroadcastChannel('ironhold-phase35-'+room);
-  if(bots.length)channel=IronholdBot.fill(channel,{...bot,world,ids:bots});
+  if(bots.length||standIns)channel=IronholdBot.fill(channel,{...bot,world,ids:bots});
   match=new IronholdHostMatch.HostMatch({mode,rules,ids,bots,host:me,teams,bufferHost:true,weapons,worldRayDistance:world.worldRayDistance,surfaceAt:world.surfaceAt,
     env:{...IronholdMapCollision.motorEnv(world,body),...IronholdSpawns.duelOptions(world,body)},
-    send:(type,payload,to)=>channel.postMessage({type,role,mode,room,...payload},to),
+    send:(type,payload,to)=>channel.postMessage({type,role,mode,room,...payload},to),standIn:standIns?(id,yes)=>channel.standIn(id,yes):null,
     hooks:{hit:e=>post('hit',e),hurt:e=>post('hurt',e),news:e=>post('news',e),shot:shot=>post('remote-shot',{shot}),
       finished:core=>{const win=core.leaders().includes(me);match.end(win);
         publish();running=false;post('finished',{win});}}});
+  // After a change of host everyone's game has loaded long ago, so silence means they left.
+  if(config.moving)for(const id of people)match.heard(id,now());
   const peers=()=>{for(const id of people)if(id!==me)channel.postMessage({type:'peer',role,mode,room,...council.message(now())},id);};
   if(many){
     council=new IronholdHandover.Council({ids:people,me,order:config.order,host:me,epoch:config.epoch,now:now()});peers();
@@ -36,11 +38,11 @@ function start({three,config,weapons,map,body}){
       peers();},IronholdHandover.HANDOVER.everyMs);
   }
   channel.onmessage=ev=>{const m=ev.data;
-    if(many&&m&&m.room===room&&m.mode===mode){
-      council?.heard(ev.from,now());if(m.type==='peer'){council?.hear(ev.from,m,now());return;}
+    if(many&&!ev.bot&&m&&m.room===room&&m.mode===mode){
+      council?.heard(ev.from,now());match.heard(ev.from,now());if(m.type==='peer'){council?.hear(ev.from,m,now());return;}
     }
     if(m&&m.room===room&&m.mode===mode&&m.role!==role&&typeof m.type==='string'){
-      const was=match.connected;match.receive(m,now(),ev.from);
+      const was=match.connected;match.receive(m,now(),ev.from,ev.bot);
       if(match.connected!==was)publish();
     }};
   if(transport==='moq'){
@@ -53,7 +55,7 @@ function publish(){
   const c=match.core;
   post('tick',{at:tickAt,stepMs,link:{waiting:match.link.waiting,leftMs:match.link.leftMs},dropped,connected:match.connected,rtt:match.rtt,shotSeq:match.localShotSeq,
     matchId:match.matchId,core:{tick:c.tick,state:c.state,reason:c.reason,countdownTicks:c.countdownTicks,
-      matchTicks:c.matchTicks,overtime:c.overtime,score:c.score,away:c.ids.filter(id=>c.away.has(id)),players:c.players,items:match.items.list(),ackSeq:c.lastConsumedSeq[match.host]}});
+      matchTicks:c.matchTicks,overtime:c.overtime,score:c.score,away:c.ids.filter(id=>c.away.has(id)),standIns:[...match.stood],players:c.players,items:match.items.list(),ackSeq:c.lastConsumedSeq[match.host]}});
 }
 function loop(){
   if(!running||paused)return;

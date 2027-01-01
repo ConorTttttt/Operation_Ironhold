@@ -43,14 +43,19 @@
    * bullet, then is off the field until their messages come back. A host who can hear
    * fewer than half of those on the field stops instead, as the rest carry on without
    * them under a new host: see host-handover.js. Bots live on the host's computer (see
-   * bot-player.js), so they say nothing about the connection and aren't counted.     */
+   * bot-player.js), so they say nothing about the connection and aren't counted.
+   *
+   * With standIn(id,yes), a bot takes the place of someone who stays away, with their guns
+   * and score, and they get it back with their next message. It also readies up for
+   * someone who left before a match.                                                   */
   const RESUME_MS=1500; // how long a new host waits for the others to turn to them
+  const STAND_IN_MS=6000; // silent for this long, a bot takes over
   const AWAY_MS=3000,MAX_SHOTS=8; // the newest shots in one snapshot, so it fits a packet
   class HostMatch{
-    constructor({mode,rules='duel',env,weapons,worldRayDistance,surfaceAt=()=>null,send,hooks={},bufferHost=false,ids=['p1','p2'],host='p1',teams=null,bots=[]}){
-      Object.assign(this,{bots,bufferHost,mode,rules,env,weapons,worldRayDistance,surfaceAt,send,hooks,ids,host,teams});
+    constructor({mode,rules='duel',env,weapons,worldRayDistance,surfaceAt=()=>null,send,hooks={},bufferHost=false,ids=['p1','p2'],host='p1',teams=null,bots=[],standIn=null}){
+      Object.assign(this,{standIn,stood:new Set(),bots,bufferHost,mode,rules,env,weapons,worldRayDistance,surfaceAt,send,hooks,ids,host,teams});
       this.clients=ids.filter(id=>id!==host);this.peers=Object.fromEntries(this.clients.map(id=>[id,newPeer()]));
-      this.many=this.clients.length>1;this.playOn=this.many&&mode==='pvp';
+      this.many=this.clients.length>1;this.playOn=this.many&&mode==='pvp';if(!this.playOn)this.standIn=null;
       this.reset({matchId:null,matchRevision:0,announce:false});this.ready=false;
     }
     /* The page and worker ask about the connection as a whole. */
@@ -97,8 +102,9 @@
       // Nobody has been heard yet. A worker's clock starts at nought, so nought would look recent.
       for(const id of this.clients)this.peers[id].lastReceived=-Infinity;
       if(core.state==='playing'){
-        // The old host is gone until they are heard from.
-        if(was&&this.peers[was]){this.peers[was].link.state='lost';core.setAway(was);}
+        // Gone until they are heard from: the old host, those already off the field, and
+        // those whose place the old host's bots kept. This host's own bots take over soon.
+        for(const id of [was,...core.away,...snapshot.standIns||[]])if(this.peers[id]){this.peers[id].link.state='lost';core.setAway(id);}
         this.resuming={leftMs:RESUME_MS};
       }
     }
@@ -114,10 +120,41 @@
     /** End the match for everyone. */
     end(win){this.core.finish('completed');
       this.toAll('match-end',{win,matchId:this.matchId,score:{...this.core.score}});}
-    /** from: the player the transport received this from, never what the message claims. */
-    receive(m,now,from=this.clients[0]){
+    /** Anything at all came from this player, game message or not. */
+    heard(id,now){if(this.peers[id])this.peers[id].heardAt=now;}
+    /** The place changes hands. Each of them numbers inputs and shots their own way. */
+    swap(id){
+      const {core}=this;core.newHands(id);this.peers[id].rtt=0;
+      this.shotInbox[id]=new Repeat.Inbox();this.recentShots[id]=new RemoteShots.Recent();this.shotQueue=this.shotQueue.filter(s=>s.id!==id);
+      this.shots.revoke('local-'+id);this.shots.admit('local-'+id,id,'rifle');this.matchGun(id,true);
+    }
+    /** A bot takes the place of someone who left, with a new life. */
+    takeOver(id){
+      this.stood.add(id);this.swap(id);this.standIn(id,true);
+      this.send('ack',this.ackFor(id),id); // tells the bot which match this is
+      if(this.core.state==='playing')this.core.setAway(id,false);
+    }
+    /** They are back. Off the field until service() sees that their connection is up. */
+    giveBack(id){
+      this.stood.delete(id);this.standIn(id,false);this.swap(id);
+      if(this.core.state==='playing')this.core.setAway(id);else if(this.core.state==='lobby')this.core.setReady(id,false);
+    }
+    /** What the bot in someone's place sends. It says nothing about their connection. */
+    fromStandIn(m,id){
+      const {core}=this;if(!this.stood.has(id)||m.matchId!==this.matchId)return;
+      if(m.type==='ready')core.setReady(id);
+      else if(core.state!=='playing')return;
+      else if(m.type==='input')core.accept(m.input,id);
+      else if(m.type==='shot')this.receiveShot(m,id);
+    }
+    /** from: the player the transport received this from, never what the message claims.
+     *  bot: it came from a bot on this computer. */
+    receive(m,now,from=this.clients[0],bot=false){
       const core=this.core,playing=core.state==='playing',peer=this.peers[from];
       if(!peer)return;
+      if(bot&&!this.bots.includes(from)){this.fromStandIn(m,from);return;}
+      this.heard(from,now);
+      if(this.stood.has(from)&&(m.type==='hello'||m.type==='ready'||m.type==='ping'||peer.connected&&m.matchId===this.matchId))this.giveBack(from);
       if(m.type==='hello'||m.type==='ready'){
         peer.connected=true;peer.lastReceived=now;
         if(m.guns)core.setGuns(from,m.guns,m.kit);if(m.skins)core.setSkins(from,m.skins);
@@ -158,7 +195,7 @@
      *  link.waiting, call this but not tick(): the match is frozen. */
     service(now,elapsedMs){
       const {core}=this,wasWaiting=this.link.waiting;let lost=false;
-      const field=this.playOn&&core.state==='playing'?this.clients.filter(id=>!core.away.has(id)&&!this.bots.includes(id)):[];
+      const field=this.playOn&&core.state==='playing'?this.clients.filter(id=>!core.away.has(id)&&!this.bots.includes(id)&&!this.stood.has(id)):[];
       if(this.resuming){
         this.resuming.leftMs-=Math.min(elapsedMs,250);
         if(this.resuming.leftMs<=0||field.every(id=>this.peers[id].connected)){
@@ -171,7 +208,7 @@
         const peer=this.peers[id],{link}=peer;
         if(this.resuming&&link.state!=='lost'){if(peer.connected&&now-peer.lastPing>Link.LINK.pingMs){peer.lastPing=now;this.send('ping',{nonce:++peer.pingSeq},id);}continue;}
         const change=link.update({active:!this.ended&&core.state==='playing',quietMs:now-peer.lastReceived,frameMs:elapsedMs});
-        if(this.playOn){if(core.state==='playing'&&!this.cutOff)core.setAway(id,link.state==='lost'||link.waiting&&link.waitedMs>=AWAY_MS);}
+        if(this.playOn){if(core.state==='playing'&&!this.cutOff&&!this.stood.has(id))core.setAway(id,link.state==='lost'||link.waiting&&link.waitedMs>=AWAY_MS);}
         else if(change==='lost')lost=true;
         // A joining player sends nothing else during the countdown.
         const every=link.state!=='up'||core.state==='countdown'?Link.LINK.pingMs:1000;
@@ -179,8 +216,14 @@
       }
       const reached=field.filter(id=>this.peers[id].link.state==='up').length;
       this.cutOff=field.length&&!this.resuming&&(reached+1)*2<field.length+1?{state:'waiting',waiting:true,leftMs:Math.max(...field.map(id=>this.peers[id].link.leftMs))}:null;
+      if(this.standIn&&!this.cutOff&&!this.resuming&&!this.ended)for(const id of this.clients){
+        if(this.bots.includes(id)||this.stood.has(id))continue;
+        const peer=this.peers[id];
+        // In the lobby, someone never heard may still be loading. Someone heard before has left.
+        if(core.state==='playing'?core.away.has(id)&&now-peer.lastReceived>STAND_IN_MS:core.state==='lobby'&&now-peer.heardAt>STAND_IN_MS)this.takeOver(id);
+      }
       // Playing on needs someone to play against, or the hope of their return.
-      if(this.playOn&&core.state==='playing')lost=this.cutOff?this.clients.every(id=>this.bots.includes(id)||this.peers[id].link.state==='lost'):!this.ids.some(a=>!core.away.has(a)&&this.ids.some(b=>core.areEnemies(a,b)&&this.peers[b]?.link.state!=='lost'));
+      if(this.playOn&&core.state==='playing')lost=this.cutOff?this.clients.every(id=>this.bots.includes(id)||this.peers[id].link.state==='lost'):!this.ids.some(a=>!core.away.has(a)&&this.ids.some(b=>core.areEnemies(a,b)&&(this.stood.has(b)||this.peers[b]?.link.state!=='lost')));
       if(lost){core.finish('peer-disconnected');return 'lost';}
       return wasWaiting&&!this.link.waiting&&core.state==='playing'?'resumed':'';
     }
@@ -304,7 +347,7 @@
         .sort((a,b)=>a.tick-b.tick).slice(-MAX_SHOTS),items=this.items.list();
       return NetSnapshot.compact({...world,ackSeq:core.lastConsumedSeq[to],matchRevision:this.matchRevision,
         time:core.matchTicks/60,kills:0,ai:[],matchId:this.matchId,over:core.state==='finished',
-        win:this.mode==='pvp'&&core.leaders().includes(this.host),...(shots.length?{shots}:{}),...(items.length?{items}:{}),...this.hooks.world?.(core)},{exactPlayer:to});
+        win:this.mode==='pvp'&&core.leaders().includes(this.host),...(shots.length?{shots}:{}),...(this.stood.size?{standIns:this.ids.filter(id=>this.stood.has(id))}:{}),...(this.stood.has(to)?{ackSeq:-1}:{}),...(items.length?{items}:{}),...this.hooks.world?.(core)},{exactPlayer:to});
     }
   }
   return Object.freeze({HostMatch,playerActor});

@@ -32,7 +32,7 @@ ul{list-style:none;margin:10px 0 14px;padding:0}li{padding:7px 0;border-top:1px 
 <p>Everyone else opens Ironhold, types this code and clicks Join.</p>
 <p id="groupNets" hidden><label>If someone can't connect, try another network: <select id="groupNet"></select></label></p></div>
 <h2 id="lobbyTitle"></h2><ul id="lobbyList"></ul>
-<p id="fills" hidden><label>Empty places: <select id="fill"><option value="easy">Easy bots</option><option value="regular">Regular bots</option><option value="hard">Hard bots</option><option value="">Leave empty</option></select></label></p>
+<p id="fills" hidden><label><span id="fillFor">Empty places</span>: <select id="fill"><option value="easy">Easy bots</option><option value="regular">Regular bots</option><option value="hard">Hard bots</option><option value="">Leave empty</option></select></label></p>
 <p id="mates" hidden><label>Your teammate: <select id="mate"></select></label></p>
 <p id="lobbyNote" role="status"></p><div class="row"><button id="go">Start match</button><button class="plain stop">Leave</button></div></section>
 <section id="busy" hidden><h2 id="busyText"></h2><p>If your firewall asks, allow Ironhold on private networks.</p><button class="plain stop">Cancel</button></section>
@@ -85,7 +85,7 @@ function drawGroup(s){
   $('lobbyList').replaceChildren(...all.map((id,i)=>{const li=document.createElement('li');
     li.textContent=named(id)+(id===s.you?' (you)':'')+(id==='p1'&&!host?' (started the lobby)':'')+(s.measured&&id===s.order[0]?', best connection':'')+(host&&i&&i<n?`, ${s.ips[i-1]}`:'')+(s.bots.includes(id)?`, until someone joins`:'')
       +(full&&id!==s.you?s.teams[id]===s.teams[s.you]?', your teammate':', opponent':'');return li;}));
-  $('fills').hidden=!(host&&n<s.most);$('fill').value=s.skill||'';
+  $('fills').hidden=!host;$('fillFor').textContent=n<s.most?'Empty places, and anyone who leaves':'If someone leaves';$('fill').value=s.skill||'';
   $('mates').hidden=!(host&&full&&rest.length);$('mate').replaceChildren(...rest.map(id=>new Option(number(id),id)),...(s.bots.length?[new Option('A bot','bot')]:[]));
   if(full)$('mate').value=rest.find(id=>s.teams[id]===s.teams[s.you])||'bot';
   $('go').hidden=!host;$('go').disabled=!s.set;

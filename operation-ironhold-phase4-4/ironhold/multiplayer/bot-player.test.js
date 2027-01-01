@@ -158,3 +158,71 @@ test('bots neither keep a cut-off host going nor are lost when another player ta
   assert.equal(next.core.tick>saved.tick+60,true);assert.ok(next.core.lastSeq.p4>50);assert.equal(next.core.away.has('p4'),false);
   const was=next.core.score.p4;next.run(1500);assert.ok(next.core.score.p4>was,'and it can still shoot');
 });
+
+/* In the place of someone who left. */
+const {pack,unpack}=require('../network/compact-wire.cjs'),{validateMessage}=require('../network/game-wire.cjs');
+/** Everyone is a person. gone: who says nothing. Messages for anyone are kept in sent. */
+function leaving({ids=['p1','p2','p3'],standIn=true,guns}={}){
+  const world=yard(),sent=[],net={onmessage:null,close(){},postMessage(m,to){sent.push({...m,to});}},gone=new Set(),seq={};let now=0;
+  const channel=fill(net,{ids:[],room:'r',mode:'pvp',skill:'hard',world,body,weapons:ALL,random:seeded(3)});
+  const m=new HostMatch({mode:'pvp',ids,env:world.env,weapons:ALL,worldRayDistance:world.worldRayDistance,standIn:standIn?(id,yes)=>channel.standIn(id,yes):null,
+    send:(type,d,to)=>channel.postMessage({type,role:'host',room:'r',mode:'pvp',...d},to)});
+  channel.onmessage=({data,from,bot})=>{if(bot)assert.ok(data.type!=='input'||validateInput(data.input));m.receive(data,now,from,bot);};
+  const say=(id,d)=>m.receive({matchId:m.matchId,revision:1,nonce:1,...d},now,id);
+  const ready=()=>{m.setReady();for(const id of m.clients)if(!gone.has(id))say(id,{type:'ready',guns});};
+  const run=(seconds,each=()=>{})=>{let said='';for(let i=0;i<seconds*60;i++){now+=1000/60;
+    for(const id of m.clients)if(!gone.has(id)){m.heard(id,now);if(m.core.state==='playing')say(id,{type:'input',input:{...still,seq:seq[id]=(seq[id]??1000)+1,jumpPress:7,reloadPress:0}});else if(i%15===0)say(id,{type:'ping'});}
+    said=m.service(now,1000/60)||said;if(!m.link.waiting)m.tick(still);each();}return said;};
+  const begin=id=>{m.reset({matchId:id,matchRevision:1});};
+  begin(ID);ready();run(2.2);assert.equal(m.core.state,'playing');
+  return {m,core:m.core,gone,run,ready,begin,sent,say};
+}
+const {NEW_GUNS}=require('./arsenal.js'),ALL=[...WEAPONS,...NEW_GUNS];
+
+test('a bot takes the place of someone who leaves, with their guns and score',()=>{
+  const g=leaving({guns:[4,5,6,8]}),{core,m}=g;core.scoreLimit=1e6;core.score.p3=4;core.players.p3.kills=4;const life=core.players.p3.lifeId;
+  g.gone.add('p3');g.run(5);assert.ok(core.away.has('p3'));assert.equal(m.stood.size,0);
+  g.run(2);assert.deepEqual([...m.stood],['p3']);assert.equal(core.away.size,0);assert.equal(core.players.p3.lifeId,life+1);
+  assert.deepEqual(core.players.p3.guns,[4,5,6,8]);assert.ok(core.score.p3>=4);
+  const from={...core.players.p3},shot=[];g.run(12,()=>{for(const s of m.recentShots.p3.at(core.tick))shot.push(s.weapon);});
+  assert.ok(shot.length&&shot.every(w=>['wr62','ds12','h50','sa8'].includes(w)),[...new Set(shot)].join());
+  assert.ok(core.score.p3>4,'it scores for the place');assert.ok(Math.hypot(core.players.p3.x-from.x,core.players.p3.z-from.z)>0);
+  assert.equal(core.state,'playing');assert.equal(m.link.waiting,false);
+  // What the others are told, also over the network.
+  const s=m.snapshot('p2');assert.deepEqual(s.standIns,['p3']);assert.equal(s.away,undefined);assert.equal(m.snapshot('p3').ackSeq,-1);
+  const msg={type:'snapshot',role:'host',room:'r',mode:'pvp',snapshot:s};assert.ok(validateMessage(msg,'host'));
+  assert.ok(pack(msg).b);assert.deepEqual(unpack(pack(msg)),JSON.parse(JSON.stringify(msg)));
+  assert.equal(validateMessage({...msg,snapshot:{...s,standIns:['p4']}},'host'),false);
+});
+test('they get the place back when they return, and their own inputs count again',()=>{
+  const g=leaving(),{core,m}=g;g.run(1);g.gone.add('p3');g.run(12);assert.ok(m.stood.has('p3'));
+  const score=core.score.p3,life=core.players.p3.lifeId;g.gone.delete('p3');g.run(.5);
+  assert.equal(m.stood.size,0);assert.equal(core.away.size,0);assert.ok(core.players.p3.alive);assert.ok(core.players.p3.lifeId>life);
+  assert.ok(core.lastConsumedSeq.p3>1000,'their numbering, not the bot\'s');assert.ok(core.score.p3>=score);assert.equal(core.players.p3.grounded,true,'an old jump is not repeated');
+  const at=m.recentShots.p3.list.length;m.accuracy.p3.step(core.players.p3,false,core.tick,1/60);core.endProtection('p3');g.run(1);
+  g.say('p3',{type:'shot',seq:3,weapon:'rifle',aim:{x:0,y:1,z:0}});g.run(.1);assert.equal(m.recentShots.p3.list.length,at+1,'and so does a shot with a low number');
+  assert.equal(m.snapshot('p2').standIns,undefined);
+});
+test('a bot stands in for everyone who left, and nobody is replaced when places stay empty',()=>{
+  const g=leaving();g.gone.add('p3');g.run(8);g.gone.add('p2');assert.equal(g.run(30),'');
+  assert.deepEqual([...g.m.stood].sort(),['p2','p3']);assert.equal(g.core.state,'playing');
+  const none=leaving({standIn:false});none.gone.add('p3');none.run(12);assert.equal(none.m.stood.size,0);assert.ok(none.core.away.has('p3'));
+});
+test('a host who lost contact with everyone waits rather than playing on against bots',()=>{
+  const g=leaving();g.gone.add('p2').add('p3');g.run(10);assert.equal(g.m.link.waiting,true);assert.equal(g.m.stood.size,0);
+});
+test('a rematch does not wait for someone who left, but does for someone still loading',()=>{
+  const g=leaving(),{m}=g,next='1'+ID.slice(1);g.gone.add('p3');g.run(1);m.end(true);
+  g.begin(next);g.ready();g.run(3);assert.equal(m.core.state,'lobby');g.run(4);assert.notEqual(m.core.state,'lobby');g.run(3);assert.equal(m.core.state,'playing');assert.ok(m.stood.has('p3'));
+  // And once more: the bot is still there. If they come back before the start, it is theirs again.
+  m.end(true);g.begin(ID);g.run(.2);assert.equal(m.core.ready.p3,true);g.gone.delete('p3');g.run(1);assert.equal(m.core.ready.p3,false);assert.equal(m.stood.size,0);
+  g.ready();g.run(3);assert.equal(m.core.state,'playing');
+  const loading=leaving();delete loading.m.peers.p3.heardAt;loading.gone.add('p3');loading.begin(next);loading.ready();loading.run(10);assert.equal(loading.m.core.state,'lobby');
+});
+test('a new host replaces the old one, and keeps bots where they were',()=>{
+  const g=leaving({ids:['p1','p2','p3','p4']});g.gone.add('p4');g.run(10);assert.ok(g.m.stood.has('p4'));
+  const saved=JSON.parse(JSON.stringify(g.m.snapshot('p2'))),n=leaving({ids:['p1','p2','p3','p4']});
+  n.gone.add('p2').add('p4');n.m.reset({matchId:ID,matchRevision:2,resume:{snapshot:saved,was:'p2'}});
+  n.run(.5);assert.ok(n.m.core.away.has('p4'));n.run(3);assert.deepEqual([...n.m.stood].sort(),['p2','p4']);assert.equal(n.m.core.away.size,0);
+  const tick=n.m.core.tick;n.run(3);assert.ok(n.m.core.tick>tick+150);assert.ok(n.m.core.players.p4.alive||n.m.core.players.p4.respawnAt);
+});

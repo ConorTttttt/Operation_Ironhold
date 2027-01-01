@@ -30,11 +30,14 @@
    * so it leaves the gun rather than a spot they have not reached on screen. */
   class Pending{
     constructor(){this.clear();}
-    clear(){this.lastSeq=-1;this.queue=[];}
-    /** Takes in a list that may repeat earlier shots. Returns the new ones. */
+    clear(){this.lastSeq=this.lastTick=-1;this.queue=[];}
+    /** Takes in a list that may repeat earlier shots. Returns the new ones. A lower number on
+     *  a later tick is new too: a bot took over from the player, or gave the place back. */
     add(shots){
-      const fresh=shots.filter(s=>s.seq>this.lastSeq);
-      for(const s of fresh){this.lastSeq=Math.max(this.lastSeq,s.seq);this.queue.push(s);}
+      const fresh=shots.filter(s=>{
+        if(s.seq<=this.lastSeq&&s.tick<=this.lastTick)return false;
+        this.lastSeq=s.seq;this.lastTick=Math.max(this.lastTick,s.tick);return true;});
+      this.queue.push(...fresh);
       return fresh;
     }
     /** Shots to draw now, given the host tick on screen. Long overdue ones are dropped. */

@@ -9645,10 +9645,10 @@ const localMP = (() => {
   const rules=mode==='pvp'&&q.get('rules')==='gungame'?'gungame':'duel',gunGameOn=rules==='gungame';
   const room=(q.get('room')||'ironhold-demo').replace(/[^A-Za-z0-9_-]/g,'').slice(0,32)||'ironhold-demo';
   const openChannel=(moving=false)=>{
-    const bot={room,mode,skill,world:mapCollision,body,weapons:GUNS.slice(0,4).map(w=>w.base)};
+    const bot={room,mode,skill,world:mapCollision,body,weapons:GUNS.map(w=>w.base)};
     if(solo&&!many)return window.IronholdBot.connect(bot);
     const net=solo?null:openNetwork(moving);
-    return isHost&&bots.length?window.IronholdBot.fill(net,{...bot,ids:bots}):net;
+    return isHost&&(bots.length||standIns)?window.IronholdBot.fill(net,{...bot,ids:bots}):net;
   };
   const openNetwork=moving=>useMoQ?window.IronholdMoQ.connect({
     role,room,mode,token:q.get('moqToken')||'',players:many?people.filter(id=>id!==me):null,moving,
@@ -9672,12 +9672,15 @@ const localMP = (() => {
   /* Places nobody took, played by programs on the host's PC. Always the last ones, and
      everyone else when playing alone. Only people connect to each other, or can host. */
   const bots=many?ids.filter(id=>id!=='p1'&&id!==me&&(solo||(q.get('bots')||'').includes(id.slice(1)))):[],people=ids.filter(id=>!bots.includes(id));
+  // Whether a bot takes the place of someone who leaves, until they come back.
+  const standIns=many&&people.length>1&&!!q.get('bot');
   const order=(q.get('order')||'').split(','),turns=many&&order.length===people.length&&people.every(id=>order.includes(id))?order:people;
   let hostId=isHost?me:many?turns[0]:'p1',council=null; // council: see host-handover.js
   const teams=many&&/^[01]+$/.test(q.get('teams')||'')&&q.get('teams').length===count&&new Set(q.get('teams')).size===2?
     Object.fromEntries(ids.map((id,i)=>[id,+q.get('teams')[i]])):null;
   const isFriend=id=>mode==='coop'||id===me||!!teams&&teams[id]===teams[me];
-  const nameOf=id=>id===me?'YOU':bots.includes(id)?'BOT'+(bots.length>1?' '+(bots.indexOf(id)+1):''):many?'PLAYER '+id.slice(1):mode==='pvp'?'ENEMY':'TEAMMATE';
+  let kept=[];                             // whose place a bot is keeping
+  const nameOf=id=>id===me?'YOU':bots.includes(id)?'BOT'+(bots.length>1?' '+(bots.indexOf(id)+1):''):many?'PLAYER '+id.slice(1)+(kept.includes(id)?' (BOT)':''):mode==='pvp'?'ENEMY':'TEAMMATE';
   /** guns: with this player's own, for the copy that predicts them. */
   const buildCore=mine=>{const core=new coreAPI.DuoHost({mode,rules,ids,teams,...motorEnv});if(mine){if(mine.guns)core.setGuns(me,mine.guns,mine.kit);core.setGear(me,mine.gear||0);core.setSkins(me,mine.skins);}return core;};
   const myGuns=()=>({...(gunGameOn?{}:{guns:pickedGuns(),kit:pickedKit(),gear:pickedGear()}),skins:pickedSkins()});
@@ -9845,7 +9848,7 @@ const localMP = (() => {
   /** This player was hit. Told by the snapshot and by the hit event, whichever is first,
       and once for each pellet, but only a kill is news after the first. */
   function hurt({seq,part,killed,from,by=others[0].id}){
-    const shot=by+':'+seq,own=by===me,killer=nameOf(by);
+    const shot=by+':'+seq+(kept.includes(by)?'b':''),own=by===me,killer=nameOf(by);
     if(!hurtBy.has(shot)){
       hurtBy.add(shot);if(hurtBy.size>64)hurtBy.delete(hurtBy.values().next().value);
       G.dmgFlash=Math.min(.7,G.dmgFlash+.3);updateVitalsUI();
@@ -9894,7 +9897,7 @@ const localMP = (() => {
     if(link.waiting)Object.assign(ns,{code:'disconnected',title:many?'CONNECTION LOST':'CONNECTION LOST — MATCH PAUSED',
       detail:many?`Reconnecting, or moving to a new host. ${Math.ceil(link.leftMs/1000)}s left.`:`Reconnecting to the other player. ${Math.ceil(link.leftMs/1000)}s left.`});
     // The host took this player off the field after losing contact.
-    else if(isClient&&snap?.away?.includes(me)&&state==='playing')Object.assign(ns,{code:'disconnected',title:'CONNECTION LOST',detail:'You are off the field. Rejoining the match…'});
+    else if(isClient&&missing(snap).includes(me)&&state==='playing')Object.assign(ns,{code:'disconnected',title:'CONNECTION LOST',detail:'You are off the field. Rejoining the match…'});
     const ui=document.getElementById('mpLife');
     if(ns.code==='hidden'||ns.code==='finished'){
       ui.classList.remove('on');lastLifeNotice='';return;
@@ -9946,10 +9949,20 @@ const localMP = (() => {
   }
   let gone=[];                             // who is off the field after losing contact
   const isAway=id=>gone.includes(id);
-  function noteAway(list=[]){
-    for(const o of others)if(isAway(o.id)!==list.includes(o.id))feedNote(o.name+(isAway(o.id)?' IS BACK':' LOST CONNECTION'));
-    gone=list;
+  const left=new Set(),replaced=new Set(); // who is missing until they are back in person, and who of them a bot replaced
+  function noteAway(list=[],standing=[]){
+    for(const {id} of others){
+      const now=standing.includes(id)?' LEFT, A BOT TOOK OVER':list.includes(id)?' LOST CONNECTION':'';
+      // After a change of host the place may be empty again for a moment. That is no news.
+      const news=now?!left.has(id)||standing.includes(id)&&!replaced.has(id):left.has(id);
+      if(news)feedNote('PLAYER '+id.slice(1)+(now||' IS BACK'));
+      if(now)left.add(id);else{left.delete(id);replaced.delete(id);}
+      if(standing.includes(id))replaced.add(id);
+    }
+    gone=list;kept=standing;
   }
+  /** Everyone who is missing, whether or not a bot plays for them. */
+  const missing=s=>[...(s?.away||[]),...(s?.standIns||[])];
   /** Draw every other player where each was at one moment. What was shown goes with each shot. */
   function showOthers(sample){
     // At most two bodies in full detail: the nearest.
@@ -10115,9 +10128,9 @@ const localMP = (() => {
   }
   function startPageHost(){
     const duel=mode==='pvp'?window.IronholdSpawns.duelOptions(mapCollision,body):{};
-    match=new window.IronholdHostMatch.HostMatch({mode,rules,ids,bots,host:me,teams,env:{...motorEnv,...duel},weapons:GUNS.map(w=>w.base),send,
+    match=new window.IronholdHostMatch.HostMatch({mode,rules,ids,bots,standIn:standIns?(id,yes)=>channel.standIn(id,yes):null,host:me,teams,env:{...motorEnv,...duel},weapons:GUNS.map(w=>w.base),send,
       worldRayDistance:mapCollision.worldRayDistance,surfaceAt:mapCollision.surfaceAt,hooks:{...enemyHooks,hit:hostHit,hurt,news,shot:s=>other(s.by||'p2').incoming.add([s]),
-        ticked(core){items.push(core.tick,match.items.list());noteAway(core.ids.filter(id=>core.away.has(id)));for(const o of others)o.showAvatar(isAway(o.id)?null:{...core.players[o.id],pose:stability.poseOf(core.players[o.id],core.tick)});localView.tick(core.players[me]);showHost(core.players[me]);},
+        ticked(core){items.push(core.tick,match.items.list());noteAway(core.ids.filter(id=>core.away.has(id)),[...match.stood]);for(const o of others)o.showAvatar(isAway(o.id)?null:{...core.players[o.id],pose:stability.poseOf(core.players[o.id],core.tick)});localView.tick(core.players[me]);showHost(core.players[me]);},
         finished:core=>hostFinished(mode==='coop'?G.kills>=10:core.leaders().includes(me))}});
     hostCore=match.core;link=match.link;
   }
@@ -10128,7 +10141,7 @@ const localMP = (() => {
     workerLink=window.IronholdWorkerHost.connect({url:'multiplayer/host-worker.js',onmessage:fromWorker,onfail:workerFailed,
       setup:{three:document.querySelector('script[src*="three"]').src,weapons,body,
         map:window.IronholdMapCollision.describe({THREE,colliders,worldSolid,groundMesh,ceilMesh}),
-        config:{role,mode,rules,ids,me,bots,order:turns,epoch:matchRevision,moving,teams,room,transport,skill,moqToken:q.get('moqToken')||'',sidecar:q.get('sidecar')||'ws://127.0.0.1:9564/game',
+        config:{role,mode,rules,ids,me,bots,standIns,order:turns,epoch:matchRevision,moving,teams,room,transport,skill,moqToken:q.get('moqToken')||'',sidecar:q.get('sidecar')||'ws://127.0.0.1:9564/game',
           ticket:q.get('ticket')||'',gateway:q.get('gateway')||'wss://127.0.0.1:9443/game'}}});
   }
   function fromWorker(m){
@@ -10136,7 +10149,7 @@ const localMP = (() => {
       if(m.matchId!==matchId)return;           // still in flight from before a restart
       workerTick=m;hostCore=m.core;taken=null;link=m.link;connected=m.connected;rtt=m.rtt;workerDropped=m.dropped;
       if(m.stepMs!==undefined)tickMs.add(m.stepMs);
-      noteAway(m.core.away);items.push(m.core.tick,m.core.items);
+      noteAway(m.core.away,m.core.standIns);items.push(m.core.tick,m.core.items);
       if(G.started&&!G.over)for(const o of others){const p=m.core.players[o.id];
         o.tickView.push(m.at,performance.now(),m.core.tick,{...p,pose:stability.poseOf(p,m.core.tick)});}
     }else if(m.type==='hit')hostHit(m);
@@ -10258,7 +10271,7 @@ const localMP = (() => {
     snap={...s,arrival};connected=true;
     lastReceived=arrival;clientMatchReady=s.state==='playing';
     updateLobby(s.state,s.countdownTicks);
-    noteAway(s.away);items.push(s.tick,s.items,arrival);
+    noteAway(s.away,s.standIns);items.push(s.tick,s.items,arrival);
     for(const o of others)o.timeline.push(s.players[o.id],arrival,s.tick);
     // Being hit shows at once, with the health it cost; the bullet waits for its shooter.
     // With more than two, a shot doesn't say who it struck, so the hit event has to.
@@ -10290,13 +10303,13 @@ const localMP = (() => {
     const m=ev.data;
     if(!m||m.room!==room||m.mode!==mode||typeof m.type!=='string')return;
     const now=performance.now();
-    if(council){
-      council.heard(ev.from,now);if(m.type==='peer'){council.hear(ev.from,m,now);if(m.epoch>council.epoch&&m.host!==hostId)councilTick();return;}
+    if(council&&!ev.bot){
+      council.heard(ev.from,now);if(isHost)match.heard(ev.from,now);if(m.type==='peer'){council.hear(ev.from,m,now);if(m.epoch>council.epoch&&m.host!==hostId)councilTick();return;}
       if(isClient&&ev.from!==hostId)return;
     }
     if(m.role===role)return;
     if(isHost){
-      match.receive(m,now,ev.from);connected=match.connected;rtt=match.rtt;
+      match.receive(m,now,ev.from,ev.bot);connected=match.connected;rtt=match.rtt;
     }else{
       if(m.type==='ack'&&Number.isSafeInteger(m.matchRevision)&&m.matchRevision>=matchRevision){
         // A host-issued revision is the only authority to begin another match.
@@ -10358,7 +10371,7 @@ const localMP = (() => {
   const newMatchId=()=>(typeof crypto!=='undefined'&&crypto.randomUUID)?crypto.randomUUID():String(performance.now());
   function councilTick(){
     if(!council)return;
-    const now=performance.now(),change=council.update(now,snap?.state==='playing'?snap.away:[]);
+    const now=performance.now(),change=council.update(now,snap?.state==='playing'?missing(snap):[]);
     if(change?.lead)startHosting();
     else if(change?.follow)isHost?stopHosting(change):followHost(change);
     const said=council?.message(now);
@@ -10385,7 +10398,7 @@ const localMP = (() => {
       if(live)link={waiting:true,leftMs:1000};
       if(G.started&&!G.over)workerLink.post('reset',{matchId,matchRevision,resume:taken});
     }else{
-      attachChannel(openChannel(true));startPageHost();prediction=null;council=newCouncil();
+      attachChannel(openChannel(true));startPageHost();prediction=null;council=newCouncil();for(const id of people)match.heard(id,performance.now());
       if(G.started&&!G.over){match.reset({matchId,matchRevision,resume:taken});hostCore=match.core;}
       taken=null;
     }
@@ -10400,7 +10413,7 @@ const localMP = (() => {
   }
   /** This player was hosting, lost contact, and is back to find that the others went on. */
   function stopHosting(change){
-    if(G.started)snap={...hostCore,mode,remainingTicks:hostCore.matchTicks,away:[...hostCore.away||[]],arrival:performance.now()};
+    if(G.started)snap={...hostCore,mode,remainingTicks:hostCore.matchTicks,away:[...hostCore.away||[]],standIns:hostCore.standIns||[...match.stood],arrival:performance.now()};
     workerLink?.stop();workerLink=null;inWorker=false;match=null;hostCore=null;taken=null;
     if(channel)dropChannel();
     role='client';isHost=false;isClient=true;hostId=change.follow;
@@ -10416,7 +10429,7 @@ const localMP = (() => {
     ready=true;halted=false;localReady=false;reloadRequest=false;ended=false;enteredMatch=false;fireSeq=0;lastSnapshotTick=-1;previousLifeId=-1;
     snap=null;endScore=null;lastSnapshotArrival=0;lastLifeNotice='';lastInputAck=-1;unackedInputs=[];facedLife=-1;
     readyAcked=false;readyRevision=0;hostTickOffset=0;jumpPressCounter=0;reloadPressCounter=0;throwPressCounter=0;
-    if(isClient)link.clear();outbox.clear();localView.clear();others.forEach(o=>o.clear());remoteTimeline.restart();gone=[];shown=null;markedHits.clear();countedHits.clear();hurtBy.clear();lastModeState='lobby';
+    if(isClient)link.clear();outbox.clear();localView.clear();others.forEach(o=>o.clear());remoteTimeline.restart();gone=[];kept=[];left.clear();replaced.clear();shown=null;markedHits.clear();countedHits.clear();hurtBy.clear();lastModeState='lobby';
     if(mode==='pvp'){duelShown.us=duelShown.them=-1;showDuelScore(0,0);}G.time=ruleSet.matchTicks/60;if(gunGameOn)gunGame.reset();$('killMsg').className='';aiTimelines.forEach(t=>t.clear());
     correctionCount=0;document.getElementById('mpLife').classList.remove('on');
     if(isHost){connected=false;

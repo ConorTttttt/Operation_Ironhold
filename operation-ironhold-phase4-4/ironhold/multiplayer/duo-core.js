@@ -264,6 +264,11 @@
       else{this.away.delete(id);p.respawnAt=Math.max(1,this.tick);}
       return true;
     }
+    /** Someone else plays this place from now on, and counts their inputs from the start. */
+    newHands(id){
+      this.lastSeq[id]=this.lastConsumedSeq[id]=-1;this.lastCommand[id]=this.actionCounters[id]=null;this.commandAge[id]=Infinity;
+      this.pendingActions[id]={jump:false,reload:false,toss:false};if(this.inputBuffer[id])this.inputBuffer[id]=new InputBuffer();
+    }
     /** Carry on a match that another player was hosting, from the last snapshot of it. */
     restore(s){
       for(const id of this.ids){
