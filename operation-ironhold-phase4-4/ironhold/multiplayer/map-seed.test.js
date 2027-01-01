@@ -10,8 +10,8 @@ const props=html.slice(start,end);
 const placing=props.slice(props.indexOf('/* ---- crates'),props.indexOf('/* ---- burnt-out flatbed'));
 const helpers=html.match(/const rand  = [\s\S]*?const pick  = .*\n/)[0];
 function yard(search){const colliders=[];
-  new Function('rng','PI','THREE','MAT','addCollider','mapRects','instancedByColor',helpers+placing)(
-    mapRandom(search),Math.PI,{BoxGeometry:class{},CylinderGeometry:class{}},{},(...c)=>colliders.push(c),[],()=>{});
+  new Function('YARD','rng','PI','THREE','MAT','addCollider','mapRects','instancedByColor',helpers+placing)(
+    true,mapRandom(search),Math.PI,{BoxGeometry:class{},CylinderGeometry:class{}},{},(...c)=>colliders.push(c),[],()=>{});
   return colliders;}
 test('host and joining player build identical crates and barrels',()=>{
   const host=yard('?localmp=host&mode=pvp&room=duel1');

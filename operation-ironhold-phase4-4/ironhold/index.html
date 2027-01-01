@@ -525,7 +525,7 @@
   </div>
 
   <div id="mapWrap" class="panel">
-    <div class="lbl"><span>Tactical</span><span id="mapMode">SECTOR 7</span></div>
+    <div class="lbl"><span>Tactical</span><span id="mapMode" data-map-word="sector">SECTOR 7</span></div>
     <canvas id="minimap" width="172" height="172"></canvas>
   </div>
 
@@ -600,12 +600,12 @@
 </div>
 
 <div class="screen" id="startScreen">
-  <div class="slug tl">IRONHOLD // SECTOR 7</div>
-  <div class="slug tr">CONTAINER YARD 04<br>GRID 118-042</div>
+  <div class="slug tl">IRONHOLD // <span data-map-word="sector">SECTOR 7</span></div>
+  <div class="slug tr"><span data-map-word="place">CONTAINER YARD 04</span><br>GRID 118-042</div>
   <div class="slug br">10 HOSTILES · 03:00 ON THE CLOCK</div>
   <div class="col">
     <div class="eyebrow">CLASSIFIED // TASK FORCE IRONHOLD</div>
-    <div class="title">WAREHOUSE<br>DISTRICT<small>SECTOR 7 — HOSTILE</small></div>
+    <div class="title"><span data-map-word="title">WAREHOUSE<br>DISTRICT</span><small><span data-map-word="sector">SECTOR 7</span> — HOSTILE</small></div>
     <div class="rule"></div>
     <div class="keys">
       <div class="key"><kbd data-key-name="move">W A S D</kbd> <span>MOVE</span></div>
@@ -696,7 +696,7 @@
 <div class="screen hide" id="endScreen">
   <div class="eyebrow" id="endTag">MISSION REPORT</div>
   <div class="title" id="endTitle">MISSION FAILED</div>
-  <div id="endSub">SECTOR 7 — WAREHOUSE DISTRICT</div>
+  <div id="endSub" data-map-word="end">SECTOR 7 — WAREHOUSE DISTRICT</div>
   <div class="rule"></div>
   <div id="stats">
     <div class="stat"><div class="v" id="sKills">0<span>/10</span></div><div class="k">ELIMINATIONS</div></div>
@@ -720,6 +720,8 @@
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="vendor/GLTFLoader.js"></script>
+<!-- The maps: each has a file of its own in assets/maps. Before baked-light.js, which needs to know which one this is. -->
+<script src="multiplayer/maps.js"></script>
 <script src="assets/light/baked-light.js"></script>
 <script src="assets/light/mirror.js"></script>
 <script src="assets/characters/soldier.js"></script>
@@ -770,6 +772,9 @@ if (typeof THREE === 'undefined') {
   document.getElementById('boot').textContent = 'FAILED TO LOAD THREE.JS — CHECK CONNECTION';
   throw new Error('three.js missing');
 }
+
+/* Which map this is, with its light, sky and sounds. The yard is built here; others build themselves. */
+const MAP = window.IronholdMaps.get(window.IronholdMaps.mapId(location.search)), YARD = !MAP.build;
 
 /* ------------------------------- helpers -------------------------------- */
 const clamp = THREE.MathUtils.clamp;
@@ -908,13 +913,13 @@ const SFX = (function(){
        for 10-30m of steel, then an exponentially decaying diffuse tail.
        ------------------------------------------------------------------- */
     if (ctx.createConvolver){
-      const sr = ctx.sampleRate, ir = ctx.createBuffer(2, (sr*1.6)|0, sr);
+      const sr = ctx.sampleRate, tail = MAP.sound.tail, ir = ctx.createBuffer(2, (sr*tail)|0, sr);
       const echoes = [0.021,0.037,0.058,0.081,0.112,0.147,0.191,0.244];
       for (let ch=0; ch<2; ch++){
         const b = ir.getChannelData(ch);
         for (let i=0;i<b.length;i++){
           const t = i/sr;
-          b[i] = (Math.random()*2-1) * Math.pow(1 - t/1.6, 3.2) * 0.34;
+          b[i] = (Math.random()*2-1) * Math.pow(1 - t/tail, 3.2) * 0.34;
         }
         echoes.forEach((e,k)=>{
           const i = ((e + (ch?0.004:0)) * sr)|0;
@@ -926,7 +931,7 @@ const SFX = (function(){
       const conv = ctx.createConvolver(); conv.buffer = ir;
       const hp = ctx.createBiquadFilter(); hp.type='highpass'; hp.frequency.value=180;
       const lp = ctx.createBiquadFilter(); lp.type='lowpass';  lp.frequency.value=4200;
-      const wet = ctx.createGain(); wet.gain.value = 0.60;
+      const wet = ctx.createGain(); wet.gain.value = MAP.sound.wet;
       verbSend = ctx.createGain(); verbSend.gain.value = 1.0;
       verbSend.connect(hp); hp.connect(lp); lp.connect(conv); conv.connect(wet); wet.connect(master);
     }
@@ -1071,7 +1076,7 @@ const SFX = (function(){
   function startAmbient(){
     const src = ctx.createBufferSource(); src.buffer=noiseBuf; src.loop=true;
     const lp = ctx.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value=170; lp.Q.value=.6;
-    const g  = ctx.createGain(); g.gain.value=0.055;
+    const g  = ctx.createGain(); g.gain.value=MAP.sound.wind;
     src.connect(lp); lp.connect(g); g.connect(master); src.start();
     ambNodes.push(src);
 
@@ -1084,6 +1089,10 @@ const SFX = (function(){
       o.connect(og); og.connect(master); o.start(); lfo.start();
       ambNodes.push(o,lfo);
     });
+    if (MAP.sound.hum) for (const [f, much] of [[100,1],[200,.5],[300,.22]]){        // lamps and fans
+      const o=ctx.createOscillator(), og=ctx.createGain(); o.frequency.value=f; og.gain.value=MAP.sound.hum*much;
+      o.connect(og); og.connect(master); o.start(); ambNodes.push(o);
+    }
     /* distant metal creaks */
     (function creak(){
       if(!ready) return;
@@ -1607,9 +1616,9 @@ function loadModel(path, use){
 /* a shade under the painted horizon haze: geometry still dissolves into the
    sky, but ground haze sits darker than air haze the way it does outdoors,
    which is what keeps the far district from bleaching into the backdrop */
-const FOG_COLOR = 0xa39b8d;
+const FOG_COLOR = MAP.fog.color;
 const scene = new THREE.Scene();
-scene.fog = new THREE.FogExp2(FOG_COLOR, 0.0074);
+scene.fog = new THREE.FogExp2(FOG_COLOR, MAP.fog.density);
 
 let BASE_FOV = 75;              // vertical degrees; the player can change it, see GAME SETTINGS
 /* Near at 0.06 against a 400 far gives a 6700:1 depth range and the far side of
@@ -1989,7 +1998,7 @@ const compMat = postMat(`
     tScene:{value:null}, tBloom:{value:null}, res:{value:new THREE.Vector2()},
     time:{value:0}, bloom:{value:0.49}, vig:{value:0.43}, dmg:{value:0}, low:{value:0},
     ab:{value:0.5}, flash:{value:0}, scope:{value:0},
-    grade:{value:0.9}, exposure:{value:1.16}, contrast:{value:1.055}, grainAmount:{value:0.009}
+    grade:{value:0.9}, exposure:{value:MAP.exposure}, contrast:{value:1.055}, grainAmount:{value:0.009}
   });
 
 /* =========================================================================
@@ -2292,17 +2301,15 @@ for (const [tex, name] of [['concrete','floor'],['cast','concrete'],['wall','wal
 /* =========================================================================
    4. LIGHTING + SKY
    ========================================================================= */
-/* ~31° elevation. Low enough that a 2.85m container throws a 4.7m shadow, which
-   is what gives the yard its shape, and high enough that the warehouse doesn't
-   drop a single black wedge across half the play area. */
-const SUN_DIR = new THREE.Vector3(-0.62, 0.47, 0.46).normalize();
+/* The numbers for each map are in multiplayer/maps.js and assets/maps. */
+const SUN_DIR = new THREE.Vector3(...MAP.sun.dir).normalize();
 
 /* Sun against total fill is roughly 2.3 : 1.4. Closing that gap further does
    crush the shadow sides, and opening it flattens the containers into the sky —
    the yard is open enough that most of the frame is directly lit either way, so
    the contrast has to come from the vertical faces rather than cast shadows. */
-scene.add(new THREE.HemisphereLight(0xa6bacd, 0x6f6450, 0.74));
-const sun = new THREE.DirectionalLight(0xffdcae, 2.35);
+scene.add(new THREE.HemisphereLight(MAP.hemi.sky, MAP.hemi.ground, MAP.hemi.strength));
+const sun = new THREE.DirectionalLight(MAP.sun.color, MAP.sun.strength);
 sun.position.copy(SUN_DIR).multiplyScalar(92);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048,2048);
@@ -2315,11 +2322,11 @@ sun.shadow.normalBias = 0.026;
 scene.add(sun); scene.add(sun.target);
 
 /* fake ground bounce so shadowed faces read as warm grey instead of black */
-const bounce = new THREE.DirectionalLight(0xb0916a, 0.36);
+const bounce = new THREE.DirectionalLight(MAP.bounce.color, MAP.bounce.strength);
 bounce.position.set(0.45,-0.85,-0.55);
 scene.add(bounce);
 /* cool counter-fill from the open sky opposite the sun */
-const skyFill = new THREE.DirectionalLight(0x8fa8c4, 0.28);
+const skyFill = new THREE.DirectionalLight(MAP.fill.color, MAP.fill.strength);
 skyFill.position.set(0.75,0.55,-0.62);
 scene.add(skyFill);
 
@@ -2337,7 +2344,7 @@ scene.add(skyFill);
    So the sky is evaluated per fragment instead. It is resolution independent
    by construction: the scope magnifies the ray directions, not a bitmap.
    ------------------------------------------------------------------------- */
-const SKY_HAZE = '#b0a99c';
+const SKY_HAZE = MAP.sky.haze;
 
 /* Authored in sRGB because every other colour in this project is, and the
    grade downstream was tuned against those numbers. The shader converts once
@@ -2348,17 +2355,17 @@ const skyUniforms = {
   uTime:   { value: 0 },
   uSun:    { value: SUN_DIR.clone() },
   uSunXZ:  { value: new THREE.Vector2(SUN_DIR.x, SUN_DIR.z).normalize() },
-  uZen:    { value: SKY_C('#2f4055') },
-  uHigh:   { value: SKY_C('#5c6d7c') },
-  uMid:    { value: SKY_C('#8b9196') },
-  uLow:    { value: SKY_C('#a8a79f') },
+  uZen:    { value: SKY_C(MAP.sky.zenith) },
+  uHigh:   { value: SKY_C(MAP.sky.high) },
+  uMid:    { value: SKY_C(MAP.sky.mid) },
+  uLow:    { value: SKY_C(MAP.sky.low) },
   uHaze:   { value: SKY_C(SKY_HAZE) },
-  uGround: { value: SKY_C('#8a8378') },
+  uGround: { value: SKY_C(MAP.sky.ground) },
   /* the deck is dirty weather over a working yard, not a fair weather cumulus
      field: the two tones stay close together so the sky reads as one heavy
      ceiling rather than a set of separate bright clouds */
-  uCloudD: { value: SKY_C('#71757c') },
-  uCloudL: { value: SKY_C('#c6c1b6') },
+  uCloudD: { value: SKY_C(MAP.sky.cloudDark) },
+  uCloudL: { value: SKY_C(MAP.sky.cloudLight) },
   ...SMOKE.uniforms()
 };
 
@@ -2754,7 +2761,7 @@ function box(w,h,d,x,y,z,mat,opt){
 }
 
 /* ---- floor ---- */
-{
+if (MAP.slab){
   const g = new THREE.PlaneGeometry(HALF*2+16, HALF*2+16);
   g.rotateX(-PI/2);
   /* One picture of the whole slab goes over the repeating floor: worn tone, oil and
@@ -2784,7 +2791,7 @@ function box(w,h,d,x,y,z,mat,opt){
    Yard markings: bay numbers, hazard hatching, walkways and tyre tracks, painted
    once across the whole slab. The floor's own shader mixes them in.
    ------------------------------------------------------------------------- */
-{
+if (MAP.slab){
   const SPAN = HALF*2+16, S = 2048, PPM = S/SPAN;
   const c = document.createElement('canvas'); c.width=c.height=S;
   const x = c.getContext('2d');
@@ -2889,7 +2896,7 @@ function box(w,h,d,x,y,z,mat,opt){
 }
 
 /* ---- perimeter: solid collision + chain link visuals ---- */
-{
+if (MAP.fence){
   const H = 3.3;
   const fenceGeos = [];
   for (const side of [0,1,2,3]){
@@ -2983,7 +2990,7 @@ function box(w,h,d,x,y,z,mat,opt){
 }
 
 /* ---- two-story warehouse building (west) — sniper deck ---- */
-{
+if (YARD){
   const X0=-29, X1=-15, Z0=-14, Z1=6;
   const cx=(X0+X1)/2, cz=(Z0+Z1)/2, W=X1-X0, D=Z1-Z0;
   const DECK = 4.42;
@@ -3201,7 +3208,7 @@ let sortContainers = () => {};      // picks each container's level of detail
    players and the host's worker always agree. The boxes are what you see too if the
    model can't be loaded. */
 const CONTAINER_COLORS = [0xa85748, 0x707f56, 0x53718c];     // red, green, blue
-{
+if (YARD || MAP.containers?.length){
   const CW=2.7, CH=2.85, CL=6.28;                   // width(X) height(Y) length(Z)
   const geo = new THREE.BoxGeometry(CW-0.05,CH-0.02,CL-0.10);  // the panels sit inside the frame
   {
@@ -3211,7 +3218,7 @@ const CONTAINER_COLORS = [0xa85748, 0x707f56, 0x53718c];     // red, green, blue
   const RED=0, GREEN=1, BLUE=2, STEP=6.853;         // the gaps are too narrow to walk through
   const row = i => -20.36 + i*STEP;
   /* x, y, z, turns of 90 degrees (doors face +z at 0), colour */
-  const list = [
+  const list = MAP.containers || [
     /* east corridor — two rows running north/south */
     ...[RED,BLUE,GREEN,RED,GREEN,BLUE,RED].map((c,i)=>[12.6,0,row(i),i%3?0:2,c]),
     ...[GREEN,RED,BLUE,GREEN,BLUE,RED,BLUE].map((c,i)=>[19.4,0,row(i),i%3?2:0,c]),
@@ -3371,7 +3378,7 @@ const CONTAINER_COLORS = [0xa85748, 0x707f56, 0x53718c];     // red, green, blue
 }
 
 /* ---- guard shack (north-east) ---- */
-{
+if (YARD){
   const x=25.0,z=-14.0;
   box(6.4,0.25,6.4, x,0,z, MAT.concrete,{collide:false,ground:true});
   box(6.4,3.2,0.35, x,0.25,z-3.0, MAT.wall,{map:'#3b4147'});
@@ -3383,7 +3390,7 @@ const CONTAINER_COLORS = [0xa85748, 0x707f56, 0x53718c];     // red, green, blue
 }
 
 /* ---- concrete jersey barriers ---- */
-{
+if (YARD){
   const g = new THREE.BoxGeometry(2.5,1.05,0.55);
   metreUVs(g, 2.5, 1.05, 0.55, TILE_METRES.get(MAT.concrete));
   const list = [
@@ -3406,7 +3413,7 @@ const CONTAINER_COLORS = [0xa85748, 0x707f56, 0x53718c];     // red, green, blue
 }
 
 /* ---- long dividing wall with a breach gap ---- */
-{
+if (YARD){
   box(0.6, 3.6, 9.0, -8.0, 0, -20.0, MAT.wall, {map:'#3b4147'});
   box(0.6, 3.6, 6.0, -8.0, 0, -8.0,  MAT.wall, {map:'#3b4147'});
   box(0.6, 1.1, 3.2, -8.0, 0, -14.0, MAT.concrete, {map:'#3b4147'});
@@ -3417,7 +3424,7 @@ const CONTAINER_COLORS = [0xa85748, 0x707f56, 0x53718c];     // red, green, blue
 if (window.IronholdMapSeed) rng = window.IronholdMapSeed.mapRandom(location.search);
 
 /* ---- crates (instanced, some stacked) ---- */
-{
+if (YARD){
   const S=1.25;
   const g = new THREE.BoxGeometry(S,S,S);
   const list = [];
@@ -3443,7 +3450,7 @@ if (window.IronholdMapSeed) rng = window.IronholdMapSeed.mapRandom(location.sear
 }
 
 /* ---- barrel stacks ---- */
-{
+if (YARD){
   const R=0.36,H=0.95;
   const g = new THREE.CylinderGeometry(R,R,H,24,1);
   const list = [];
@@ -3505,7 +3512,7 @@ function cardTex(){
 /* ---- burnt-out flatbed in the open centre ----
    Soot is only on the panels the fire actually touched; the rest is faded
    paint and rust, which keeps the wreck from reading as one black mass. */
-{
+if (YARD){
   const G = new THREE.Group();
   G.position.set(0.5,0,-1.5); G.rotation.y = 0.42;
 
@@ -3662,7 +3669,7 @@ const scanTyres = {spots:[], ready(){}, show(){}}, rustMats = [MAT.rust];    // 
    reference and evidence of use. Everything merges per material so the whole
    pass costs about a dozen draw calls.
    ------------------------------------------------------------------------- */
-{
+if (YARD){
   const MC = {
     wood   : new THREE.MeshStandardMaterial({ map:TEX.wood, color:sRGB(0x8a7250), roughness:.95, metalness:.02 }),
     woodDk : new THREE.MeshStandardMaterial({ map:TEX.wood, color:sRGB(0x5e4c33), roughness:.96, metalness:.02 }),
@@ -3963,6 +3970,11 @@ const scanTyres = {spots:[], ready(){}, show(){}}, rustMats = [MAT.rust];    // 
   }
 }
 
+/* ---- any other map builds itself, from its own file ---- */
+if (!YARD) MAP.build({THREE, MAT, TEX, HALF, scene, colliders, worldSolid, groundMesh, ceilMesh, mapRects, extraShadows, farOff,
+  box, addCollider, instancedByColor, mergeGeoms, metreUVs, TILE_METRES, relief, addGrain, rustMats, scanTyres, tyreShape, clothTex, cardTex,
+  sRGB, cvs, finishTex, rand, randI, pick, rng:()=>rng()});
+
 rng = Math.random;                 // effects and AI go back to plain random
 
 /* -------------------------------------------------------------------------
@@ -4044,7 +4056,7 @@ const contactShadows = (()=>{
    60m island. It parallaxes properly, which a painted backdrop cannot.
    ------------------------------------------------------------------------- */
 const farMats = [];
-{
+if (MAP.district){
   /* the play area's textured slab stops at 38m; this carries the ground out to
      the horizon so distant structures have something to stand on */
   const gp = new THREE.PlaneGeometry(460,460);
@@ -4258,7 +4270,7 @@ const dustField = (()=>{
         /* motes catch the light when you face into the sun */
         vec3 vd = normalize(p - camPos);
         float halo = pow(max(dot(vd, normalize(sunDir)), 0.0), 3.0);
-        vA = edge * near * (0.05 + halo*0.55) * (0.6 + 0.4*sin(aSeed*9.1 + time*1.3)) * smokeThrough(mv.xyz);
+        vA = edge * near * (0.05 + halo*0.55*${MAP.dust.toFixed(2)}) * (0.6 + 0.4*sin(aSeed*9.1 + time*1.3)) * smokeThrough(mv.xyz);
         gl_Position = projectionMatrix * mv;
         gl_PointSize = clamp(pxScale * 0.016 / max(dist,0.4), 1.0, 4.0);
       }`,
@@ -4310,11 +4322,7 @@ const _sfT = new THREE.Vector3(), _sfX = new THREE.Vector3(), _sfM = new THREE.M
       }`
   });
   const dir = SUN_DIR.clone().negate();                 // travel direction of light
-  const spots = [
-    [ 8.6, -14.2, 5.2, 11], [ 8.6,  4.8, 5.2, 11], [ 16.0, -4.6, 4.2, 10],
-    [-13.6, 10.6, 6.0, 12], [ 0.6, -6.0, 6.6, 12], [ 22.4, 12.0, 5.0, 10],
-    [-19.0, -8.0, 5.6, 11], [ 4.0, 20.0, 5.4, 11]
-  ];
+  const spots = MAP.shafts;
   for (const [sx, sz, w, len] of spots){
     const m = new THREE.Mesh(shaftGeo, shaftMat);
     const top = new THREE.Vector3(sx,0,sz).addScaledVector(dir, -len*0.5);
@@ -4358,7 +4366,7 @@ function grainNow(){
     m.needsUpdate=true;
   }
 }
-function fineNow(on){ fineOn=on; grainNow(); return IronholdLight.use(isGL2 && on); }
+function fineNow(on){ fineOn=on; grainNow(); return IronholdLight.use(isGL2 && (on || !!MAP.light?.always)); }
 let chooseSurfaces=()=>fineNow(graphics.pictures===2);           // see HIGH
 /** Puts the current choices into effect. Costs nothing where nothing changed. */
 function applyGraphics(){
@@ -4734,7 +4742,7 @@ const SHELLS = [];
 }
 /* Where the yard is under water, read once from the picture that draws the puddles (its green). */
 let puddles = null;
-if (/^http/.test(location.protocol)) new THREE.ImageLoader().load('assets/textures/yard.jpg', img => {
+if (MAP.slab && /^http/.test(location.protocol)) new THREE.ImageLoader().load('assets/textures/yard.jpg', img => {
   const N=256, c=document.createElement('canvas'); c.width=c.height=N;
   const x=c.getContext('2d'); x.drawImage(img,0,0,N,N);
   const d=x.getImageData(0,0,N,N).data;
@@ -6429,19 +6437,8 @@ function updateEnemyTags(){
 }
 
 /* patrol routes (loops of waypoints) */
-const ROUTES = [
-  [[16,-22],[16,-6],[16,8],[16,20],[16,4]],                 // corridor north/south
-  [[-22,-10],[-18,0],[-22,3],[-26,-6]],                     // second floor (upper)
-  [[-2,6],[5,-4],[0,-10],[-5,-2]],                          // centre / vehicle
-  [[16,20],[8,22],[2,16],[10,10]],                          // south-east
-  [[-14,-22],[-4,-25],[4,-20],[-6,-16]],                    // north strip
-  [[24,-8],[24,-18],[18,-22],[20,-10]],                     // guard shack
-  [[-20,-6],[-24,2],[-18,4],[-16,-4]],                      // second floor (upper) 2
-  [[-6,20],[2,24],[-10,26],[-16,20]],                       // south open
-  [[-14,10],[-6,12],[-10,4],[-16,2]],                       // west yard
-  [[8,-14],[2,-6],[10,2],[14,-10]]                          // roamer
-];
-const UPPER_ROUTES = new Set([1,6]);
+const ROUTES = MAP.routes;
+const UPPER_ROUTES = new Set(MAP.upper);
 
 const ST = { PATROL:0, ALERT:1, COMBAT:2, DEAD:3 };
 const enemies = [];
@@ -6470,7 +6467,7 @@ function spawnEnemies(){
        there for three minutes. Snap every leg to open floor at load. */
     /* the upper floor is reachable by ramp, which a flat flood fill can't see,
        so only ground routes get the reachability constraint */
-    const floorY = upper ? 4.42 : 0;
+    const floorY = upper ? MAP.deck : 0;
     const route = upper
       ? ROUTES[i].map(([wx,wz]) => nearestFree(wx, wz, 0.5, 1.7, 6, floorY))
       : ROUTES[i].map(([wx,wz]) => nearestReachable(wx, wz, 0.5, 1.7, 10));
@@ -10702,7 +10699,7 @@ function keepStillShadows(still){
   IronholdLight.attach(scene, on => {
     contactShadows.baked(on, IronholdLight.still);
     /* those footprints hid a thin line of sun along the foot of shaded walls (see MAT.container.shadowSide) */
-    walls.material.shadowSide = on ? THREE.FrontSide : null;
+    if (walls) walls.material.shadowSide = on ? THREE.FrontSide : null;
     IronholdMirror.use(on, vmScene);
     redrawStillShadows();
   });
@@ -10735,8 +10732,8 @@ function keepStillShadows(still){
 
   /* The real truck, forklift and skip. Only looks and shadows change: the boxes they
      replace are still there for bullets and footing, as with the containers. */
-  loadModel('assets/props/yard-props.glb', ({scene:model}) => {
-    for (const [name, x, z, turn] of [['truck',0.5,-1.5,0.42], ['forklift',17.6,1.2,-0.5], ['skip',-11.8,17.6,0.16]]){
+  if (MAP.props.length) loadModel('assets/props/yard-props.glb', ({scene:model}) => {
+    for (const [name, x, z, turn] of MAP.props){
       const o = model.getObjectByName(name);
       o.position.set(x,0,z); o.rotation.set(0,turn,0); o.updateMatrixWorld(true);
       o.receiveShadow = true; o.material.color.setScalar(0.8);     // the flat light here bleaches paint
@@ -10754,7 +10751,7 @@ function keepStillShadows(still){
      Fetched the first time SCANNED PROPS is on; the plain ones come back when it goes off. */
   let asked = null, swap = null, scansShown = false;
   scanTyres.ready = () => {
-    if (asked) return asked;
+    if (asked || !scanTyres.spots.length) return asked;
     loadModel('assets/props/scanned-props.glb', ({scene:model}) => {
       const o = model.getObjectByName('tyre'), m = o.material, pictures = [m.map, m.normalMap]; o.updateMatrixWorld(true);
       const shape = o.geometry.clone().applyMatrix4(o.matrixWorld);
@@ -10913,15 +10910,18 @@ const HIGH = (() => {
     if (fine===(graphics.pictures===2) && scans===!!graphics.scans) return;
     fine = graphics.pictures===2; scans = !!graphics.scans;
     const mine = ++turn, files = Promise.all([ready, fine && IronholdLight.ready(), scans && scanTyres.ready()]);
-    const names = HIGH.NAMES.filter(n => (n==='rust' ? scans : fine) && (!only || only.split(',').includes(n)));
+    const names = HIGH.NAMES.filter(n => (!MAP.surfaces || MAP.surfaces.includes(n)) && (n==='rust' ? scans : fine) && (!only || only.split(',').includes(n)));
     return (isGL2 ? HIGH.use(names, files) : files).then(() => {
       if (mine===turn){ scanTyres.show(scans); return fineNow(fine); }
     });
   };
+  if (isGL2 && MAP.light?.always) modelLoads.push(IronholdLight.use(true));
   modelLoads.push(chooseSurfaces(Promise.all(modelLoads.slice())));
   dressGuns = m => HIGH.guns(m);
 }
 
+if (!YARD) for (const el of document.querySelectorAll('[data-map-word]'))
+  el.replaceChildren(...[].concat(MAP.words[el.dataset.mapWord]).flatMap((w, i) => i ? [document.createElement('br'), w] : [w]));
 spawnEnemies();
 UI.slots.forEach((el, slot) => { el.lastElementChild.textContent = WEAPONS[slot].name; });
 WEAPONS[0].vm.group.visible = true;
@@ -10962,12 +10962,14 @@ function frame(now){
        so the containers pass close enough to give real parallax */
     if (!G.started && !G.over){
       const t = now*0.000048;
+      if (MAP.menuCamera) MAP.menuCamera(t, camera); else {
       const r = 23.0 + Math.sin(t*0.83)*2.4;
       /* held above the stacks: at eye height the path scrapes container roofs
          and the frame fills with a single flat panel */
       camera.position.set(Math.sin(t)*r, 6.3 + Math.sin(t*1.31)*0.9, Math.cos(t)*r*1.04);
       camera.lookAt(Math.sin(t+0.7)*4.5, 1.4 + Math.sin(t*0.7)*0.4, Math.cos(t+0.7)*4.5);
       camera.rotateZ(Math.sin(t*1.9)*0.012);
+      }
       if (camera.fov !== BASE_FOV - 8){ camera.fov = BASE_FOV - 8; camera.updateProjectionMatrix(); }
       /* enemies aren't ticking here, so their nameplates have to be cleared
          explicitly or they hang over the menu like a debug overlay */

@@ -59,7 +59,9 @@ function openBrowser(url){
 
 /* ---- the app ------------------------------------------------------------- */
 async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairing.PORT}){
-  const page=fs.readFileSync(path.join(__dirname,'page.html'),'utf8');
+  const maps=require(path.join(game,'multiplayer/maps.js'));
+  const page=fs.readFileSync(path.join(__dirname,'page.html'),'utf8')
+    .replaceAll('__MAPS__',maps.LIST.map(m=>`<option value="${m.id}">${m.name} (${m.note.toLowerCase()})</option>`).join(''));
   const contentSha=sha256(fs.readFileSync(path.join(game,'index.html'))),driverSha=sha256(fs.readFileSync(driver));
   const apiToken=crypto.randomBytes(24).toString('base64url');
   const temp=fs.mkdtempSync(path.join(os.tmpdir(),'ironhold-')); // private to this user
@@ -133,14 +135,15 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
       if(!e.friendly)note(e.stack||e.message);
       stop();state={phase:'error',message:e.message};});
   }
-  const host=choice=>begin(async run=>{
+  const roomOn=map=>maps.roomFor(map,'match-'+crypto.randomBytes(4).toString('hex'));
+  const host=(choice,map)=>begin(async run=>{
     state={phase:'starting'};
     const ips=await addresses();
     // Gun game is a 1v1 match with its own rules; the network only knows 1v1 and co-op.
     const mode=choice==='coop'?'coop':'pvp',rules=choice==='gungame'?'gungame':'duel';
     if(!ips.length)throw Error('This PC is not connected to a network.');
     const me=await identity(await udpPort()),secret=pairing.newSecret();
-    const session={id:crypto.randomBytes(12).toString('hex'),room:'match-'+crypto.randomBytes(4).toString('hex'),
+    const session={id:crypto.randomBytes(12).toString('hex'),room:roomOn(map),
       mode,rules,expires:Math.floor(Date.now()/1000)+HOURS*3600};
     if(run.cancelled)return;
     run.pair=pairing.hostPairing({secret,build,session,mine:me.mine,port:pairPort});
@@ -151,12 +154,12 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
     if(!run.cancelled)await connect(run,'host',session,me,peer);
   });
   /** Three or four players: everyone waits in the lobby until the host starts. */
-  const hostGroup=game=>begin(async run=>{
+  const hostGroup=(game,map)=>begin(async run=>{
     state={phase:'starting'};
     const ips=await addresses();
     if(!ips.length)throw Error('This PC is not connected to a network.');
     const places=[];for(let i=0;i<3;i++)places.push(await identity(await udpPort(i)));
-    const secret=pairing.newSecret(),session={room:'match-'+crypto.randomBytes(4).toString('hex'),mode:'pvp'};
+    const secret=pairing.newSecret(),session={room:roomOn(map),mode:'pvp'};
     if(run.cancelled)return;
     const codes=ips.map(a=>({...a,code:pairing.makeCode(a.ip,secret)}));
     const show=view=>{if(!run.cancelled)state={phase:'lobby',role:'host',you:'p1',codes,...view};};
@@ -207,8 +210,8 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
       let body='';req.setEncoding('utf8');
       req.on('data',d=>{body+=d;if(body.length>1000)req.destroy();});
       req.on('end',()=>{let v;try{v=JSON.parse(body||'{}');}catch{json(400,{});return;}
-        if(pathname==='/api/host'&&['pvp','coop','gungame'].includes(v.mode))host(v.mode);
-        else if(pathname==='/api/lobby'&&['teams','ffa'].includes(v.game))hostGroup(v.game);
+        if(pathname==='/api/host'&&['pvp','coop','gungame'].includes(v.mode))host(v.mode,v.map);
+        else if(pathname==='/api/lobby'&&['teams','ffa'].includes(v.game))hostGroup(v.game,v.map);
         else if(pathname==='/api/partner')current?.lobby?.setPartner(v.id);
         else if(pathname==='/api/start')current?.go?.();
         else if(pathname==='/api/join')join(v.code);
