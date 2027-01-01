@@ -17,8 +17,10 @@ looks the same without them, and needs more graphics memory.
 - **Game Hub's open matches, and invitations to friends or the clan.** `weave.openMatch()` names the players.
 - **The party.** Without such a match, a member opens one in any mode and the others join it.
 
-Everyone connects to everyone with `weave.realtime`. The connection offers contain addresses. They go to the
-players of the match as signals, and are not stored.
+Everyone connects to everyone with `weave.realtime`. It goes through Game Hub's relay, so the players do
+not learn each other's IP address. Only a party whose members turned off "Hide my IP address" connects directly;
+matches with anyone else always ask for the relay. The offers go to the players of the match as signals, and are
+not stored.
 
 ## Results
 

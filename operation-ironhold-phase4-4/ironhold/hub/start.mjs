@@ -85,7 +85,8 @@ async function connectAll(now) {
     if (!mine.opening) {
       mine.opening = true;
       const [a, b] = [Math.min(seat, table.seat), Math.max(seat, table.seat)];
-      mine.session = await weave.realtime.open({ match: `${table.match.id}-${a}${b}` });
+      // Strangers never get an address, even from someone who shares it with their party.
+      mine.session = await weave.realtime.open({ match: `${table.match.id}-${a}${b}`, relayOnly: !table.match.party });
       if (sessions[seat] !== mine) return void mine.session.close().catch(() => {});
       const port = mine.session.takePort();
       relay.postMessage({ type: 'link', player: `p${seat + 1}` }, [port]);

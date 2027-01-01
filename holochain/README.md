@@ -99,8 +99,11 @@ the new file to `resources/default-apps/ironhold-records.happ` of Game Hub.
 ## Who can find out an address
 
 Players who take part in a Holochain network can find out each other's IP address. For `records/` these
-are all players with a career, and for `play/` the members of the party. The players of a match also send
-each other their addresses to connect directly.
+are all players with a career, and for `play/` the members of the party. Only a Holochain that connects
+through a relay changes that; it is a setting of the whole conductor and belongs to Game Hub.
+
+The match itself does not show an address. Game Hub connects its players through the relay unless a player
+turns off "Hide my IP address", and the game asks for the relay in any match that was not made in the party.
 
 ## Build and test
 
