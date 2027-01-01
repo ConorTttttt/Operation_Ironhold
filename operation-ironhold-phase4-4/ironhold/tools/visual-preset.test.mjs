@@ -4,12 +4,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
+import { createRequire } from 'node:module';
+const Maps = createRequire(import.meta.url)('../multiplayer/maps.js');
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const cut = (from, to) => { const a = html.indexOf(from), b = html.indexOf(to, a); assert.ok(a>=0 && b>a, from); return html.slice(a, b); };
 const table = cut('const GRAPHICS = Object.freeze', "const canvas   = document.getElementById('c')");
 const runtime = cut('let shadowPart=[1,1];', '/* =========================================================================\n   GAME SETTINGS');
 const LEVELS = ['low','medium','high','ultra'], CHOICES = ['pictures','shadows','shading','edges','sharp','extras','scans'];
-function fixture(saved = {}) {
+function fixture(saved = {}, MAP = Maps.get('yard')) {
   const listen = o => Object.assign(o, {listeners:{}, addEventListener(k,fn){this.listeners[k]=fn;}});
   const buttons = [...LEVELS, ...LEVELS].map(name => listen({dataset:{graphics:name}, attributes:{}, setAttribute(k,v){this.attributes[k]=v;}}));
   const sliders = CHOICES.map(name => listen({dataset:{gfx:name}, nextElementSibling:{textContent:''}}));
@@ -23,7 +25,7 @@ function fixture(saved = {}) {
   const floor=material(), crate=material();
   const storage = new Map(Object.entries(saved)), timers=[], done=[];
   const canvas = listen({}), page = listen({});
-  const context = {document:doc, canvas, addEventListener:page.addEventListener.bind(page),
+  const context = {MAP, document:doc, canvas, addEventListener:page.addEventListener.bind(page),
     dustField:{points:{visible:false}}, sunShafts:[{visible:false}], relief:[[floor,{id:'floor'}],[crate,{id:'crate'}]], grained:[floor,crate],
     sun:{shadow:{mapSize:{x:2048,y:2048,set(x,y){this.x=x;this.y=y;}},map:null}}, renderer:{shadowMap:{needsUpdate:false}},
     isGL2:true, IronholdLight:{on:false, use(on){this.on=on;}}, finePictures:[()=>done.push('fine')], PACKED:{resize:()=>done.push('pictures')}, allocTargets:()=>done.push('targets'),
@@ -93,7 +95,8 @@ test('a PC that High or Ultra stopped starts on Medium',()=>{
   f.pick('high'); f.canvas.listeners.webglcontextlost(); assert.equal(f.state().name,'medium');
 });
 test('no level touches what players see through, stand on or are hit by',()=>{
-  assert.match(html,/scene\.fog = new THREE\.FogExp2\(FOG_COLOR, 0\.0074\)/);
+  assert.ok(html.includes('scene.fog = new THREE.FogExp2(FOG_COLOR, MAP.fog.density);'));          // the map alone decides it
+  assert.equal(Maps.get('yard').fog.density,.0074);
   for(const word of ['fog','collider','worldSolid','groundMesh','hitbox','smoke','exposure','vig']) assert.ok(!new RegExp(word,'i').test(runtime),word);
   assert.ok(!/graphics\./.test(cut('function blocked(','function fireWeapon(')));
 });
@@ -110,4 +113,8 @@ test('every picture and model the yard asks for is in the repository',()=>{
 test('only High and Ultra use the baked light',()=>{
   const f=fixture();
   for(const name of [...LEVELS, 'low']){ f.pick(name); assert.equal(f.context.IronholdLight.on, name==='high' || name==='ultra', name); }
+});
+test('a map whose lamps exist only in the baked light has it on every level',()=>{
+  const yard=Maps.get('yard'), f=fixture({},{...yard, light:{...yard.light, always:true}});
+  for(const name of LEVELS){ f.pick(name); assert.equal(f.context.IronholdLight.on, true, name); }
 });

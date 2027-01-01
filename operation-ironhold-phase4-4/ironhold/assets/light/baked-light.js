@@ -12,10 +12,12 @@
  * for the number of lights there are, so with one sky light all of them are exactly as before. */
 (function(){
   'use strict';
-  const FROM = [-33,0,-33], CELLS = [177,27,177], STEP = 0.375, GROUND = [792,792], TOP = 1.6, FADE = 1.5, OPEN = 0.62;
-  const SIZE = CELLS.map(n => (n-1)*STEP), [X,Y,Z] = CELLS;
+  const FADE = 1.5;
   window.IronholdLight = {on:false, still:[], attach(){}, ready:() => Promise.resolve(), use:() => Promise.resolve(), fill:() => 1};
-  if (typeof THREE==='undefined' || !THREE.DataTexture3D) return;
+  const baked = window.IronholdMaps?.get(window.IronholdMaps.mapId(location.search)).light;
+  if (!baked || typeof THREE==='undefined' || !THREE.DataTexture3D) return;
+  const {from:FROM, cells:CELLS, step:STEP, ground:GROUND, top:TOP, open:OPEN} = baked;           // see multiplayer/maps.js
+  const SIZE = CELLS.map(n => (n-1)*STEP), [X,Y,Z] = CELLS;
 
   const shared = t => { t.clone = () => t; return t; };       // three.js copies uniforms per material; one picture must do for all
   const probes = shared(new THREE.DataTexture3D(null, 1, 1, 1));
@@ -77,7 +79,7 @@
 
   const flag = new THREE.HemisphereLight(0, 0, 1);
   let grid = null, scene = null, changed = null, wanted = false, loading = null;
-  const load = () => loading || (loading = fetch('assets/light/yard.bin').then(r => { if (!r.ok) throw Error(r.status); return r.arrayBuffer(); }).then(data => {
+  const load = () => loading || (loading = fetch('assets/light/'+baked.file).then(r => { if (!r.ok) throw Error(r.status); return r.arrayBuffer(); }).then(data => {
     const head = 4 + new DataView(data).getUint32(0, true), all = new Uint8Array(data, head), size = X*Y*Z*8;
     const {still, cells, from, step} = JSON.parse(new TextDecoder().decode(new Uint8Array(data, 4, head-4)));
     if (String([cells,from,step])!==String([CELLS,FROM,STEP]) || all.length!==size+GROUND[0]*GROUND[1]*4) throw Error('made for another grid');

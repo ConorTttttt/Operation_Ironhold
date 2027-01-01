@@ -15,10 +15,12 @@ ul{list-style:none;margin:10px 0 14px;padding:0}li{padding:7px 0;border-top:1px 
 <p id="error" role="alert" hidden></p>
 <div id="idle">
 <section><h2>Host a match</h2><p>You get a code to read out to whoever is joining. 2v2 and free-for-all are for up to four players, and bots can take the empty places.</p>
+<p><label>Map: <select id="map">__MAPS__</select></label></p>
 <div class="row"><button id="pvp">Host 1v1</button><button id="gungame" class="plain">Host gun game</button><button id="teams" class="plain">Host 2v2</button><button id="ffa" class="plain">Host free-for-all</button><button id="coop" class="plain">Host co-op</button></div></section>
 <section><h2>Join a match</h2><p>Type the code from the host's screen.</p>
 <form id="join"><input id="code" aria-label="Join code" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false"><button>Join</button></form></section>
 <section><h2>Practice on your own</h2><p>No second PC or code needed. The bot plays a 1v1 by the same rules as a real opponent. Against the squad, you have one life and three minutes to beat 10 soldiers.</p>
+<p><label>Map: <select id="botMap">__MAPS__</select></label></p>
 <div class="row"><button id="bot">Fight a bot</button><select id="skill" aria-label="How good the bot is"><option value="easy">Easy bot</option><option value="regular">Regular bot</option><option value="hard">Hard bot</option></select>
 <button id="squad" class="plain">Fight the squad</button></div></section>
 </div>
@@ -50,12 +52,16 @@ function draw(s){
     $('nets').hidden=s.codes.length<2;$('show').textContent=s.codes[0].code;}
 }
 $('net').onchange=()=>$('show').textContent=$('net').value;
-$('pvp').onclick=()=>call('host',{mode:'pvp'});$('gungame').onclick=()=>call('host',{mode:'gungame'});$('coop').onclick=()=>call('host',{mode:'coop'});
-// Practice needs no connection, so it is only a page to open. Each room name makes a different yard.
+$('pvp').onclick=()=>call('host',{mode:'pvp',map:map()});$('gungame').onclick=()=>call('host',{mode:'gungame',map:map()});$('coop').onclick=()=>call('host',{mode:'coop',map:map()});
+/* The map chosen last is offered again. Hosting and practice share the choice. */
+const maps=[$('map'),$('botMap')],map=()=>$('map').value;
+for(const m of maps)m.onchange=()=>{for(const o of maps)o.value=m.value;try{localStorage.setItem('ironhold-map',m.value);}catch{}};
+try{const was=localStorage.getItem('ironhold-map');if([...$('map').options].some(o=>o.value===was))for(const m of maps)m.value=was;}catch{}
+// Practice needs no connection, so it is only a page to open. Each room name makes a different yard; its first word can name another map.
 try{$('skill').value=localStorage.getItem('ironhold-bot')||'easy';}catch{}
 $('bot').onclick=()=>{const bot=$('skill').value;try{localStorage.setItem('ironhold-bot',bot);}catch{}
-  location.href='/index.html?'+new URLSearchParams({localmp:'host',transport:'bot',mode:'pvp',bot,room:'practice-'+Math.random().toString(36).slice(2,10),menu:1});};
-$('squad').onclick=()=>location.href='/index.html?menu=1';
+  location.href='/index.html?'+new URLSearchParams({localmp:'host',transport:'bot',mode:'pvp',bot,room:(map()==='yard'?'':map()+'-')+'practice-'+Math.random().toString(36).slice(2,10),menu:1});};
+$('squad').onclick=()=>location.href='/index.html?menu=1&map='+map();
 $('join').onsubmit=e=>{e.preventDefault();call('join',{code:$('code').value});};
 document.querySelectorAll('.stop').forEach(b=>b.onclick=()=>call('stop'));
 // Coming back here from a match ends that match's connection.
@@ -92,5 +98,5 @@ $('mate').onchange=()=>call('partner',{id:$('mate').value});$('go').onclick=()=>
 // Who takes the empty places is remembered for next time.
 let fill='regular';try{fill=localStorage.getItem('ironhold-fill')??fill;}catch{}
 $('fill').onchange=()=>{fill=$('fill').value;try{localStorage.setItem('ironhold-fill',fill);}catch{}call('bots',{bots:fill||null});};
-$('teams').onclick=()=>call('lobby',{game:'teams',bots:fill||null});$('ffa').onclick=()=>call('lobby',{game:'ffa',bots:fill||null});
+$('teams').onclick=()=>call('lobby',{game:'teams',bots:fill||null,map:map()});$('ffa').onclick=()=>call('lobby',{game:'ffa',bots:fill||null,map:map()});
 </script></html>
