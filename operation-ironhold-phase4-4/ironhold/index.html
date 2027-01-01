@@ -2782,6 +2782,16 @@ function metreUVs(geo, w, h, d, metres){
 function addCollider(x,y,z,w,h,d){
   colliders.push({ minX:x-w/2, maxX:x+w/2, minY:y, maxY:y+h, minZ:z-d/2, maxZ:z+d/2 });
 }
+/** Something turned by ry about (px, pz). Colliders are always square to the map, so it is laid
+    out in tiles small enough to follow its sides. x0..x1 and z0..z1 are its own, unturned. */
+function addTurned(px, pz, ry, x0, x1, z0, z1, h, tile=0.5){
+  const c = Math.cos(ry), s = Math.sin(ry), nx = Math.ceil((x1-x0)/tile-1e-6), nz = Math.ceil((z1-z0)/tile-1e-6);
+  const w = (x1-x0)/nx, d = (z1-z0)/nz, W = w*Math.abs(c)+d*Math.abs(s), D = w*Math.abs(s)+d*Math.abs(c);
+  for (let i=0;i<nx;i++) for (let k=0;k<nz;k++){
+    const lx = x0+(i+.5)*w, lz = z0+(k+.5)*d;
+    addCollider(px+lx*c+lz*s, 0, pz-lx*s+lz*c, W, h, D);
+  }
+}
 /**
  * One InstancedMesh per tint. r128 declares vColor for USE_INSTANCING_COLOR but
  * only multiplies it into diffuse under USE_COLOR, so setColorAt() alone is a
@@ -3753,7 +3763,7 @@ if (YARD){
         if (wx<mnx) mnx=wx; if (wx>mxx) mxx=wx;
         if (wz<mnz) mnz=wz; if (wz>mxz) mxz=wz;
       }
-      addCollider((mnx+mxx)/2, 0, (mnz+mxz)/2, mxx-mnx, h, mxz-mnz);
+      addTurned(G.position.x, G.position.z, G.rotation.y, x0, x1, z0, z1, h, 0.6);
       /* draw exactly what blocks you: one rect per hull box, so the shape on the
          minimap is the shape you bump into rather than a tidy rectangle that
          misses the engine bay */
@@ -3910,7 +3920,8 @@ if (YARD){
     put(CYL16, MC.woodDk, px-c*0.30, 0.92, pz+s*0.30, PI/2, ry, 0, 0.92,0.12,0.92);
     put(CYL16, MC.dark,   px, 0.92, pz, PI/2, ry, 0, 0.46,0.56,0.46);
     extraShadows.push({x:px,z:pz,hw:0.95,hd:0.95,s:0.62});
-    addCollider(px,0,pz,1.9,1.84,1.9);
+    for (const side of [-.3,.3]) addCollider(px+c*side, 0, pz-s*side, 1.84, 1.84, 0.16);
+    addCollider(px,0,pz,0.92,1.38,0.56);
     mapRects.push({x:px,z:pz,w:1.9,d:1.9,c:'#4e555c'});
   }
 
@@ -3922,7 +3933,7 @@ if (YARD){
     const flat = rng()<0.3;
     put(BOX, MC.card, px, flat?h*0.14:h/2, pz, flat?PI/2*rand(0.8,1.0):0, rand(0,6), flat?rand(-.3,.3):0, w, flat?h*0.28:h, d);
     extraShadows.push({x:px,z:pz,hw:w*0.6,hd:d*0.6,s:0.42});
-    if (!flat) addCollider(px, 0, pz, w*1.05, h, d*1.05);
+    /* no collider: like the cones, too small to stop anyone */
   }
   for (let i=0;i<14;i++){
     const px=rand(-27,27), pz=rand(-27,27);
@@ -3979,9 +3990,10 @@ if (YARD){
         put(BAG, MC.sack, px+c*off, 0.11+row*0.21, pz-s*off, 0, ry+rand(-.1,.1), 0, 0.44,0.21,0.30);
       }
     }
-    addCollider(px,0,pz,2.4,0.66,0.4);
-    extraShadows.push({x:px,z:pz,hw:1.2,hd:0.3,s:0.6});
-    mapRects.push({x:px,z:pz,w:2.4,d:0.4,c:'#4e555c'});
+    addTurned(px,pz,ry,-1.15,1.15,-.17,.17,0.66,0.34);
+    const across = Math.abs(Math.sin(ry))>.7;
+    extraShadows.push({x:px,z:pz,hw:across?0.3:1.2,hd:across?1.2:0.3,s:0.6});
+    mapRects.push({x:px,z:pz,w:across?0.4:2.4,d:across?2.4:0.4,c:'#4e555c'});
   }
 
   /* ---------- yard light masts ---------- */
@@ -4028,7 +4040,7 @@ if (YARD){
       p=L(fx,fz); put(CYL, MC.rubber, p[0], 0.30, p[1], 0,ry,PI/2, 0.30,0.20,0.30);
     }
     bucket = loose;
-    addCollider(px,0,pz,1.9,2.5,2.4);
+    addTurned(px,pz,ry,-.65,.65,-.92,1.1,2.5);
     mapRects.push({x:px,z:pz,w:1.9,d:2.4,c:'#5a6068'});
     extraShadows.push({x:px,z:pz,hw:0.9,hd:1.2,s:0.7});
   }
@@ -4049,9 +4061,11 @@ if (YARD){
           row++;
         }
       }
-      addCollider(px,0,pz,3.6,1.1,1.6);
-      extraShadows.push({x:px,z:pz,hw:1.8,hd:0.8,s:0.62});
-      mapRects.push({x:px,z:pz,w:3.6,d:1.6,c:'#4e555c'});
+      const across = Math.abs(s)>.7;                         // these pipes lie end over end, in one line
+      if (across){ addCollider(px,0,pz,0.36,1.1,4.5); for (const side of [-1.6,1.6]) addCollider(px,0,pz+side,1.0,0.4,0.14); }
+      else addCollider(px,0,pz,3.6,1.1,1.6);
+      extraShadows.push({x:px,z:pz,hw:across?0.4:1.8,hd:across?2.25:0.8,s:0.62});
+      mapRects.push({x:px,z:pz,w:across?0.4:3.6,d:across?4.5:1.6,c:'#4e555c'});
     };
     rackAt(-24.0, 14.0, 0.0);
     rackAt( 6.5, -27.0, PI/2);
@@ -4073,7 +4087,7 @@ if (YARD){
 
 /* ---- any other map builds itself, from its own file ---- */
 if (!YARD) MAP.build({THREE, MAT, TEX, HALF, scene, colliders, worldSolid, groundMesh, ceilMesh, mapRects, extraShadows, farOff,
-  box, addCollider, instancedByColor, mergeGeoms, metreUVs, TILE_METRES, relief, addGrain, rustMats, scanTyres, tyreShape, clothTex, cardTex,
+  box, addCollider, addTurned, instancedByColor, mergeGeoms, metreUVs, TILE_METRES, relief, addGrain, rustMats, scanTyres, tyreShape, clothTex, cardTex,
   sRGB, cvs, finishTex, plainTex, loadPicture, rand, randI, pick, rng:()=>rng()});
 
 rng = Math.random;                 // effects and AI go back to plain random
