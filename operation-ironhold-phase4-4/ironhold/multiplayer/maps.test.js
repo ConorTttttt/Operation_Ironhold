@@ -30,6 +30,6 @@ test('each map has a file the page loads before the light, and everything a matc
   }
 });
 test('everything that works out paths or movement knows how large the map is',()=>{
-  const html=require('node:fs').readFileSync(require('node:path').join(__dirname,'../index.html'),'utf8'),calls=html.match(/IronholdMapCollision\.(create|describe)\(\{[^}]*\}/g);
-  assert.ok(calls.length>=4);for(const c of calls)assert.match(c,/half:HALF/,c);
+  const html=require('node:fs').readFileSync(require('node:path').join(__dirname,'../index.html'),'utf8'),calls=html.match(/IronholdMapCollision\.(create|describe|motorEnv)\(\{[^}]*\}/g);
+  assert.ok(calls.length>=5);for(const c of calls)assert.match(c,/half:HALF/,c);
 });

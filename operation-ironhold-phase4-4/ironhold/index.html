@@ -8838,7 +8838,7 @@ loadSettings();                 // everything the settings change exists by now
    same 60 steps a second: jumps reach as high and feel the same at any frame rate. */
 const soloMove = (() => {
   const Duo = window.IronholdDuo, clock = new Duo.FixedClock({rate:60, maxSteps:5}), view = new window.IronholdStability.LocalView();
-  const env = window.IronholdMapCollision.motorEnv({blocked, moveSlide, groundAt, ceilingAt}, {radius:P_RADIUS, standHeight:STAND_H});
+  const env = window.IronholdMapCollision.motorEnv({blocked, moveSlide, groundAt, ceilingAt, half:HALF}, {radius:P_RADIUS, standHeight:STAND_H});
   let p = Duo.createPlayer(0, 0);
   function step(dt, input){
     const {pos, vel} = player;
