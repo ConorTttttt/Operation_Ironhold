@@ -19,8 +19,8 @@ async function link(base,url,links){
   for(const [k,v] of Object.entries({...me,token:q.get('moqToken')}))u.searchParams.set(k,v);
   const ws=l.ws=new WebSocket(u,{headers:{origin:base.replace(/\/$/,'')}}),ready=new Set();
   ws.addEventListener('message',e=>{const at=e.data.indexOf('{'),from=e.data.slice(0,at),m=JSON.parse(e.data.slice(at));
-    if(m.kind){if(m.state==='ready')ready.add(from);else l.lost.push(from);}else l.got(m,from);});
-  l.send=(m,to='')=>ws.send(to+JSON.stringify({...m,...me}));
+    if(m.kind){if(m.state==='ready')ready.add(from);else l.lost.push(from);}else if(m.type!=='peer')l.got(m,from);});
+  l.send=(m,to='p1')=>ws.send(to+JSON.stringify({...m,...me}));
   for(let i=0;i<450&&ready.size<links;i++)await sleep(100);
   check(ready.size===links,`only ${ready.size} of ${links} links came up`);return l;
 }
@@ -34,7 +34,7 @@ async function link(base,url,links){
     if(game==='teams'){await h.call('partner',{id:'p2'});await js[2].until(s=>s.teams.p2===0,'the teams');}
     await h.call('start',{});
     const urls=[];for(const a of [h,...js])urls.push((await a.until(s=>s.phase==='ready','the match')).url);
-    const T=Date.now(),[host,...joins]=await Promise.all(urls.map((u,i)=>link([h,...js][i].base,u,i?1:count-1)));
+    const T=Date.now(),[host,...joins]=await Promise.all(urls.map((u,i)=>link([h,...js][i].base,u,count-1)));
     const linked=Date.now()-T,ids=urls.map((_,i)=>'p'+(i+1)),t=host.q.get('teams');
     joins.forEach((j,i)=>check(j.q.get('you')===ids[i+1]&&j.q.get('teams')===t&&j.q.get('players')===String(count),'wrong place in the match'));
     const teams=t&&Object.fromEntries(ids.map((id,i)=>[id,+t[i]]));check(!teams||t==='0011','wrong teams');

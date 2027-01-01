@@ -192,14 +192,14 @@
   class DuoHost{
     constructor({mode='coop',rules='duel',bufferInputs=false,bufferHost=false,move,ground,ceiling=null,mantle=null,
       spawnPoints=[],canSee=()=>false,protectTicks=0,random=Math.random,
-      ids=['p1','p2'],teams=null,scoreLimit=null,spawns=null,onThrow=null}={}){
+      ids=['p1','p2'],host='p1',teams=null,scoreLimit=null,spawns=null,onThrow=null}={}){
       if(!['coop','pvp'].includes(mode)||!Object.hasOwn(RULES,rules)||(mode==='coop'&&rules!=='duel')||typeof move!=='function'||typeof ground!=='function'||
           (ceiling!==null&&typeof ceiling!=='function')||
           (mantle!==null&&typeof mantle!=='function'))throw Error('invalid host options');
-      if(!Array.isArray(ids)||ids.length<2||ids.length>MAX_PLAYERS||ids.some((id,i)=>id!=='p'+(i+1))||
+      if(!Array.isArray(ids)||ids.length<2||ids.length>MAX_PLAYERS||ids.some((id,i)=>id!=='p'+(i+1))||!ids.includes(host)||
           (teams&&(mode!=='pvp'||ids.some(id=>![0,1].includes(teams[id]))||new Set(ids.map(id=>teams[id])).size!==2)))
         throw Error('invalid players');
-      // p1 is always the host. teams is null when everyone in a PvP match is an enemy.
+      // Any player can be the host. teams is null when everyone in a PvP match is an enemy.
       this.ids=Object.freeze([...ids]);this.teams=teams?Object.freeze(Object.fromEntries(ids.map(id=>[id,teams[id]]))):null;
       const each=make=>Object.fromEntries(ids.map((id,i)=>[id,make(id,i)]));
       this.rules=RULES[rules];this.overtime=false;
@@ -225,9 +225,9 @@
       this.actionCounters=each(()=>({jumpPress:0,reloadPress:0,throwPress:0}));
       this.pendingActions=each(()=>({jump:false,reload:false,toss:false}));
       this.lastCommand=each(()=>null);this.commandAge=each(()=>Infinity);
-      this.inputBuffer=bufferInputs?Object.fromEntries(ids.slice(1).map(id=>[id,new InputBuffer()])):{};
+      this.inputBuffer=bufferInputs?Object.fromEntries(ids.filter(id=>id!==host).map(id=>[id,new InputBuffer()])):{};
       // The host player is only buffered when their page predicts movement too.
-      if(bufferHost)this.inputBuffer.p1=new InputBuffer();
+      if(bufferHost)this.inputBuffer[host]=new InputBuffer();
       this.tick=0;this.score=each(()=>0);this.state='lobby';this.away=new Set();
       this.ready=each(()=>false);this.countdownTicks=0;this.matchTicks=this.rules.matchTicks;
     }
@@ -264,6 +264,18 @@
       else{this.away.delete(id);p.respawnAt=Math.max(1,this.tick);}
       return true;
     }
+    /** Carry on a match that another player was hosting, from the last snapshot of it. */
+    restore(s){
+      for(const id of this.ids){
+        const p=JSON.parse(JSON.stringify(s.players[id])),own=this.players[id];
+        for(const k of Object.keys(own))if(!(k in p))delete own[k];
+        Object.assign(own,p);this.score[id]=s.score[id];this.ready[id]=true;
+        // How often each has pressed jump, reload or throw so far is only known from their next input.
+        this.actionCounters[id]=null;
+      }
+      Object.assign(this,{tick:s.tick,state:s.state,reason:s.reason,matchTicks:s.remainingTicks,countdownTicks:s.countdownTicks,overtime:!!s.overtime});
+      this.away=new Set(s.away||[]);
+    }
     accept(c,id='p2'){
       if(!this.players[id]||!validateInput(c)||c.seq<=this.lastSeq[id])return false;
       const buffer=this.inputBuffer[id];
@@ -274,6 +286,7 @@
     useCommand(id,c){
       // Input may be superseded on the Latest lane before the next host tick.
       // Sticky action revisions preserve brief presses until one simulation step.
+      this.actionCounters[id]??={jumpPress:c.jumpPress??0,reloadPress:c.reloadPress??0,throwPress:c.throwPress??0};
       for(const [field,action] of [['jumpPress','jump'],['reloadPress','reload'],['throwPress','toss']]){
         if(c[field]!==undefined&&c[field]>this.actionCounters[id][field]){
           this.actionCounters[id][field]=c[field];this.pendingActions[id][action]=true;

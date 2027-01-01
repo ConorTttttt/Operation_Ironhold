@@ -3,7 +3,7 @@
  * doing and draws what comes back; see worker-host.js for the page's side.
  */
 'use strict';
-let match=null,channel=null,timer=0,running=false,paused=false,tickAt=0,servedAt=0,dropped=0,stepMs;
+let match=null,channel=null,council=null,timer=0,running=false,paused=false,tickAt=0,servedAt=0,dropped=0,stepMs;
 const DT=1000/60,MAX_BEHIND=5;
 const now=()=>performance.now();
 const post=(type,data)=>self.postMessage({type,...data});
@@ -12,26 +12,37 @@ function start({three,config,weapons,map,body}){
   importScripts(three);
   self.window=self; // the shared modules publish themselves on window
   importScripts('arsenal.js','gun-skins.js','items.js','duo-core.js','hit-authority.js','weapon-accuracy.js','net-snapshot.js','shot-repeat.js','link-health.js','remote-shots.js',
-    'map-collision.js','spawn-points.js','host-match.js','ws-bridge.js','moq-bridge.js','group-tabs.js',
+    'map-collision.js','spawn-points.js','host-match.js','host-handover.js','ws-bridge.js','moq-bridge.js','group-tabs.js',
     ...(config.transport==='bot'?['bot-player.js']:[]));
-  const {role,mode,rules,ids,teams,room,transport}=config;
+  const {role,mode,rules,ids,me,teams,room,transport}=config,many=ids.length>2;
   const world=IronholdMapCollision.fromData(THREE,map);
-  channel=transport==='bot'?IronholdBot.connect({room,mode,skill:config.skill,world,body,weapons:weapons.slice(0,4)}):transport==='moq'?IronholdMoQ.connect({role,room,mode,token:config.moqToken,url:config.sidecar,players:ids.length>2?ids:null}):
+  channel=transport==='bot'?IronholdBot.connect({room,mode,skill:config.skill,world,body,weapons:weapons.slice(0,4)}):transport==='moq'?IronholdMoQ.connect({role,room,mode,token:config.moqToken,url:config.sidecar,players:many?ids.filter(id=>id!==me):null,moving:config.moving}):
     transport==='ws'?IronholdLAN.connect({role,room,mode,ticket:config.ticket,url:config.gateway}):
-    ids.length>2?IronholdGroupTabs.connect({room,me:'p1'}):new BroadcastChannel('ironhold-phase35-'+room);
-  match=new IronholdHostMatch.HostMatch({mode,rules,ids,teams,bufferHost:true,weapons,worldRayDistance:world.worldRayDistance,surfaceAt:world.surfaceAt,
+    many?IronholdGroupTabs.connect({room,me}):new BroadcastChannel('ironhold-phase35-'+room);
+  match=new IronholdHostMatch.HostMatch({mode,rules,ids,host:me,teams,bufferHost:true,weapons,worldRayDistance:world.worldRayDistance,surfaceAt:world.surfaceAt,
     env:{...IronholdMapCollision.motorEnv(world,body),...IronholdSpawns.duelOptions(world,body)},
     send:(type,payload,to)=>channel.postMessage({type,role,mode,room,...payload},to),
     hooks:{hit:e=>post('hit',e),hurt:e=>post('hurt',e),news:e=>post('news',e),shot:shot=>post('remote-shot',{shot}),
-      finished:core=>{const win=core.leaders().includes('p1');match.end(win);
+      finished:core=>{const win=core.leaders().includes(me);match.end(win);
         publish();running=false;post('finished',{win});}}});
+  const peers=()=>{for(const id of ids)if(id!==me)channel.postMessage({type:'peer',role,mode,room,...council.message(now())},id);};
+  if(many){
+    council=new IronholdHandover.Council({ids,me,order:config.order,host:me,epoch:config.epoch,now:now()});peers();
+    // Not on the page's clock, which slows down in a hidden window.
+    setInterval(()=>{const change=council.update(now());
+      if(change?.follow){running=false;clearTimeout(timer);match.connected=false;post('handover',change);council=null;channel.close();self.close();return;}
+      peers();},IronholdHandover.HANDOVER.everyMs);
+  }
   channel.onmessage=ev=>{const m=ev.data;
+    if(many&&m&&m.room===room&&m.mode===mode){
+      council?.heard(ev.from,now());if(m.type==='peer'){council?.hear(ev.from,m,now());return;}
+    }
     if(m&&m.room===room&&m.mode===mode&&m.role!==role&&typeof m.type==='string'){
       const was=match.connected;match.receive(m,now(),ev.from);
       if(match.connected!==was)publish();
     }};
   if(transport==='moq'){
-    channel.onstatus=event=>{if(event.state!=='ready'){if(event.player)match.peers[event.player].connected=false;else match.connected=false;}post('link',{event});};
+    channel.onstatus=event=>{if(event.state!=='ready'){council?.left(event.player);if(event.player)match.peers[event.player].connected=false;else match.connected=false;}post('link',{event});};
     channel.onclose=()=>{match.connected=false;post('closed');};
   }
   post('started');
@@ -40,7 +51,7 @@ function publish(){
   const c=match.core;
   post('tick',{at:tickAt,stepMs,link:{waiting:match.link.waiting,leftMs:match.link.leftMs},dropped,connected:match.connected,rtt:match.rtt,shotSeq:match.localShotSeq,
     matchId:match.matchId,core:{tick:c.tick,state:c.state,reason:c.reason,countdownTicks:c.countdownTicks,
-      matchTicks:c.matchTicks,overtime:c.overtime,score:c.score,away:c.ids.filter(id=>c.away.has(id)),players:c.players,items:match.items.list(),ackSeq:c.lastConsumedSeq.p1}});
+      matchTicks:c.matchTicks,overtime:c.overtime,score:c.score,away:c.ids.filter(id=>c.away.has(id)),players:c.players,items:match.items.list(),ackSeq:c.lastConsumedSeq[match.host]}});
 }
 function loop(){
   if(!running||paused)return;
@@ -64,6 +75,6 @@ self.onmessage=({data:m})=>{
     clearTimeout(timer);paused=m.paused;
     if(!paused){channel.nudge();tickAt=servedAt=now();loop();}
   }else if(m.type==='reset'){
-    clearTimeout(timer);paused=false;match.reset(m);tickAt=servedAt=now();running=true;loop();
+    clearTimeout(timer);paused=false;match.reset(m);if(council)council.epoch=m.matchRevision;tickAt=servedAt=now();running=true;loop();
   }
 };

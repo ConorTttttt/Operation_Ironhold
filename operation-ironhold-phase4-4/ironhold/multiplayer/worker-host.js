@@ -45,7 +45,7 @@
       worker.onerror=ev=>{ev.preventDefault?.();fail(ev.message||'worker could not start');};
       worker.postMessage({type:'start',...setup});
     }
-    return {post(type,data){if(!failed)worker?.postMessage({type,...data});}};
+    return {post(type,data){if(!failed)worker?.postMessage({type,...data});},stop(){failed=true;worker?.terminate();}};
   }
   return Object.freeze({TickView,connect});
 });
