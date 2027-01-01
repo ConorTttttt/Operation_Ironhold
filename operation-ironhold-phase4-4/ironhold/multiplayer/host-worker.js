@@ -8,18 +8,19 @@ const DT=1000/60,MAX_BEHIND=5;
 const now=()=>performance.now();
 const post=(type,data)=>self.postMessage({type,...data});
 
-function start({three,config,weapons,map,body}){
+function start({three,config,weapons,map,body,ports}){
   importScripts(three);
   self.window=self; // the shared modules publish themselves on window
   importScripts('modes.js');
   if(IronholdModes.withRules(config.rules))importScripts('mode-'+config.rules+'.js');
   importScripts('arsenal.js','gun-skins.js','items.js','drops.js','survival.js','melee.js','duo-core.js','hit-authority.js','weapon-accuracy.js','net-snapshot.js','shot-repeat.js','link-health.js','remote-shots.js',
     'map-collision.js','spawn-points.js','host-match.js','host-handover.js','ws-bridge.js','moq-bridge.js','group-tabs.js',
-    ...(config.transport==='bot'||config.bots.length||config.standIns?['bot-player.js']:[]));
+    ...(config.transport==='hub'?['hub-bridge.js']:[]),...(config.transport==='bot'||config.bots.length||config.standIns?['bot-player.js']:[]));
   const {role,mode,rules,ids,me,bots,standIns,teams,room,transport}=config,many=ids.length>2,people=ids.filter(id=>!bots.includes(id));
   const bot={room,mode,rules,skill:config.skill,body,weapons};
   const world=IronholdMapCollision.fromData(THREE,map);
   channel=transport==='bot'?many?null:IronholdBot.connect({...bot,world}):transport==='moq'?IronholdMoQ.connect({role,room,mode,token:config.moqToken,url:config.sidecar,players:many?people.filter(id=>id!==me):null,moving:config.moving}):
+    transport==='hub'?IronholdHub.connect({role,room,mode,port:ports[0],players:many?people.filter(id=>id!==me):null}):
     transport==='ws'?IronholdLAN.connect({role,room,mode,ticket:config.ticket,url:config.gateway}):
     many?IronholdGroupTabs.connect({room,me}):new BroadcastChannel('ironhold-phase35-'+room);
   if(bots.length||standIns)channel=IronholdBot.fill(channel,{...bot,world,ids:bots});
@@ -47,7 +48,7 @@ function start({three,config,weapons,map,body}){
       const was=match.connected;match.receive(m,now(),ev.from,ev.bot);
       if(match.connected!==was)publish();
     }};
-  if(transport==='moq'){
+  if(transport==='moq'||transport==='hub'){
     channel.onstatus=event=>{if(event.state!=='ready'){council?.left(event.player);if(event.player)match.peers[event.player].connected=false;else match.connected=false;}post('link',{event});};
     channel.onclose=()=>{match.lostPeople();post('closed');};
   }

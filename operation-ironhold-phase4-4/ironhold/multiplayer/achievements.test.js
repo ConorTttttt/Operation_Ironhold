@@ -21,8 +21,8 @@ test('a new player has none, and each step opens the right skins',()=>{
   assert.deepEqual(open(record(...MODES.map(m=>row(m,10,0,150)))),ACHIEVEMENTS.map(a=>a.skin));
 });
 test('a broken record is refused',()=>{
-  for(const bad of [null,{},{modes:'x'},{modes:[null]},record(row('bots')),record({...row('duel'),won:-1}),record(row('duel'),row('duel'))])assert.equal(validRecord(bad),false);
-  assert.ok(validRecord(record()));
+  for(const bad of [null,{},{modes:'x'},{modes:[null]},record(row('No such mode')),record({...row('duel'),won:-1}),record(row('duel'),row('duel'))])assert.equal(validRecord(bad),false);
+  assert.ok(validRecord(record()));assert.ok(validRecord(record({...row('survival'),kind:'together',finished:2})));
 });
 test('without match records every skin is open',async()=>{
   const p=new Progress();assert.equal(p.locks,false);assert.ok(p.of('gilt').open);assert.equal(await p.refresh(),false);p.afterMatch();

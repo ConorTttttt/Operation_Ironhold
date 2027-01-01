@@ -1,7 +1,10 @@
 # Ironhold on Holochain
 
-`records/` keeps player profiles and signed match results. The game does not use it yet, and
-no playtest download contains it.
+- `records/` keeps player profiles and signed match results, on one network for everybody.
+- `play/` is what Game Hub starts for every party. It stores nothing. The match setup and the connection
+  offers go over its signals, which are delivered to the players of the match and never kept.
+
+Only the Game Hub build uses them (see `hub/README.md` of the game). No playtest download contains them.
 
 ## How a match gets into the records
 
@@ -33,7 +36,7 @@ Everyone on the network can read all of this, and it cannot be deleted from othe
   The game should advise against using a real name.
 - **Match start:** match id, mode, game version, start time, the players' keys and teams, and their
   signatures.
-- **Report:** how the match ended, the kills of each player, and which guns its author made their own
+- **Report:** how the match ended, the kills and points of each player, and which guns its author made their own
   kills with.
 
 Win records are worked out from the reports each time and are not stored.
@@ -50,7 +53,7 @@ Win records are worked out from the reports each time and are not stored.
 So do not use it for ranked play or prizes. It does stop somebody adding a player who did not agree to
 the match, reporting for somebody else, and changing a result afterwards.
 
-Practice against bots cannot get in by accident: there is no mode for it, and a bot has no key to sign with.
+Practice against bots cannot get in by accident: a bot has no key to sign with.
 
 ## Calls
 
@@ -65,15 +68,21 @@ Zome `records`. `local: true` reads what this PC already has and does not wait f
 | `start_match` | `{terms, signatures}` | Hash of the match |
 | `report_match` | `{match_hash, result, guns}` | The match, with its status |
 | `get_matches` | `{player, limit, local}` | Matches, newest first |
-| `get_record` | `{player, local}` | Wins, draws, defeats and kills per mode, and kills per gun |
+| `get_record` | `{player, local}` | Per mode: wins, draws, defeats, matches finished, kills and best points. Kills per gun |
 | `sign_owner` | A key from another network | Signature that this player has that key too |
 | `check_owner` | `{player, owner, signature}` | Whether the signature holds |
 
-- Terms: `{match_id, mode, game_version, started_at, players, teams}`. `match_id` is 32 lowercase hex
-  characters. `mode` is `duel`, `gun_game`, `teams`, `free_for_all` or `coop`. `started_at` is in
-  microseconds. `players` has the host first. `teams` is a 0 or 1 for each player, or empty.
-- Result: `{ending, kills}`. `ending` is `finished`, or `cleared` or `failed` in co-op, or `cut_short`,
-  which has no kills.
+- Terms: `{match_id, mode, kind, game_version, started_at, players, teams}`. `match_id` is 32 lowercase
+  hex characters. `mode` is any id, such as `duel` or `hold`. `kind` is `versus` (the players against each
+  other) or `together` (all against the computer). `started_at` is in microseconds. `players` has the host
+  first, 2 to 8 of them. `teams` is a 0 or 1 for each player, or empty.
+- Result: `{ending, kills, points}`. `points` is what the mode is won by: kills, rounds or seconds, or the
+  wave in Survival. Players of one side have the same points. `ending` is:
+  - `finished`: between players, most points won. Together, nobody won or lost, as in Survival.
+  - `cleared` or `failed`: a mission together.
+  - `cut_short`: no kills and no points.
+
+  The rules know the kind and not the mode, so a new mode or gun needs no new network.
 - Guns: `[{gun, kills}]` with the gun's id in the game, such as `rifle` or `sa8`, for the player's own
   kills. It can be left out.
 
@@ -83,11 +92,15 @@ whose, the hub sends them `sign_owner` of its lobby key. Nothing about that is s
 ## Connecting it to Game Hub
 
 Game Hub gives a game a separate network for every party, so records kept there would stay in that
-party. For a win record that follows the player, the hub has to install `ironhold_records.happ` once
-for each PC, on one shared network, the way it installs its lobby. That is a change to the hub.
+party. The hub therefore installs `ironhold_records.happ` once for each PC, when the player starts their
+career, and lets the game use it through `signedResults` of its API. After a change in `records/`, copy
+the new file to `resources/default-apps/ironhold-records.happ` of Game Hub.
 
-The hub already keeps its own match history on each PC. The game should pass the same result to the
-hub's `reportMatch`.
+## Who can find out an address
+
+Players who take part in a Holochain network can find out each other's IP address. For `records/` these
+are all players with a career, and for `play/` the members of the party. The players of a match also send
+each other their addresses to connect directly.
 
 ## Build and test
 

@@ -34,8 +34,8 @@
         yaw:a.yaw+Math.atan2(Math.sin(b.yaw-a.yaw),Math.cos(b.yaw-a.yaw))*t};
     }
   }
-  /** Starts the worker. onfail runs if it cannot start or stops with an error. */
-  function connect({url,setup,onmessage,onfail}){
+  /** Starts the worker. transfer has the ports it takes over. onfail runs if it cannot start or stops with an error. */
+  function connect({url,setup,transfer=[],onmessage,onfail}){
     let failed=false;
     const fail=error=>{if(failed)return;failed=true;worker?.terminate();onfail(error);};
     let worker=null;
@@ -43,7 +43,7 @@
     if(worker){
       worker.onmessage=ev=>{if(!failed)onmessage(ev.data);};
       worker.onerror=ev=>{ev.preventDefault?.();fail(ev.message||'worker could not start');};
-      worker.postMessage({type:'start',...setup});
+      worker.postMessage({type:'start',...setup,ports:transfer},transfer);
     }
     return {post(type,data){if(!failed)worker?.postMessage({type,...data});},stop(){failed=true;worker?.terminate();}};
   }

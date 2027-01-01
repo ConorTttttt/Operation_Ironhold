@@ -17,7 +17,8 @@ function sourceFiles(root){
   add(`${GAME}/audio`,f=>/\.(flac|md)$/.test(f),'game/audio');
   add(`${GAME}/network`,code,'game/network');
   add(`${GAME}/network/moq`,code,'game/network/moq');
-  add(`${GAME}/vendor`,code,'game/vendor');
+  // The Game Hub build has a three.js of its own; the app ships the one in THREE.
+  add(`${GAME}/vendor`,f=>code(f)&&!f.startsWith('three-'),'game/vendor');
   // Models and pictures, in whatever folders they are kept.
   const assets=dir=>{for(const e of fs.readdirSync(path.join(root,GAME,dir),{withFileTypes:true}).sort((a,b)=>a.name<b.name?-1:1)){
     const at=`${dir}/${e.name}`;if(e.isDirectory())assets(at);else out.push({path:'game/'+at,from:path.join(root,GAME,at)});}};

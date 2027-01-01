@@ -1,6 +1,5 @@
 /* What a player has to do for each skin. It is worked out from their match record, which counts
- * only matches that every player in them confirmed: see get_record in holochain/README.md on
- * feat/signed-results. Practice against bots is never in it.
+ * only matches that every player in them confirmed: see get_record in holochain/README.md. Practice against bots is never in it.
  *
  * The game does not reach those records by itself. Whoever runs it (Game Hub) sets
  *   window.ironholdRecords = async () => record
@@ -20,10 +19,11 @@
    * open, even with match records, and the skins screen says nothing about unlocking. */
   const DECIDED=false;
   const MODES=['duel','gun_game','teams','free_for_all','coop'];
-  const EMPTY=Object.freeze({won:0,drew:0,lost:0,kills:0});
+  const EMPTY=Object.freeze({won:0,drew:0,lost:0,finished:0,kills:0});
   /** One mode's numbers. The record leaves out modes that were never played. */
   const of=(record,mode)=>({...EMPTY,...(record.modes||[]).find(m=>m.mode===mode)});
-  const finished=m=>m.won+m.drew+m.lost,sum=(record,modes,f)=>modes.reduce((n,mode)=>n+f(of(record,mode)),0);
+  const finished=m=>m.won+m.drew+m.lost+m.finished, // finished: in modes that nobody wins, such as Survival
+    sum=(record,modes,f)=>modes.reduce((n,mode)=>n+f(of(record,mode)),0);
   const wins=(...modes)=>record=>sum(record,modes,m=>m.won);
   /* skin: its id in gun-skins.js. done: how far along, out of `need`. */
   const ACHIEVEMENTS=[
@@ -47,8 +47,9 @@
     const done=Math.min(a.need,a.done(record));return {done,need:a.need,open:done>=a.need};
   }
   const count=v=>Number.isSafeInteger(v)&&v>=0;
-  const validRecord=r=>!!r&&Array.isArray(r.modes)&&r.modes.length<=MODES.length&&new Set(r.modes.map(m=>m&&m.mode)).size===r.modes.length&&
-    r.modes.every(m=>m&&MODES.includes(m.mode)&&['won','drew','lost','kills'].every(k=>count(m[k])));
+  // Newer modes than this list knows are fine: they count for no skin yet.
+  const validRecord=r=>!!r&&Array.isArray(r.modes)&&r.modes.length<=64&&new Set(r.modes.map(m=>m&&`${m.mode} ${m.kind||''}`)).size===r.modes.length&&
+    r.modes.every(m=>m&&/^[a-z0-9_-]{1,24}$/.test(m.mode)&&['won','drew','lost','kills'].every(k=>count(m[k]))&&(m.finished===undefined||count(m.finished)));
   /* Keeps the latest record, as the page needs answers at once. A match counts only when every player's
    * report has arrived, so after one the record is read again for about a minute.
    *   read   the function that fetches the record, or nothing

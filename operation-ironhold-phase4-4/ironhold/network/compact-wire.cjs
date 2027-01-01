@@ -10,8 +10,15 @@
  * Two players use the first format. Three or four, and two in Survival, use the second, which adds the
  * number of players, their teams, who is away, whose place a
  * bot is keeping, and who fired each shot.
+ *
+ * packBytes and unpackBytes work on bytes alone, so that the page can use them too: see hub-bridge.cjs.
  */
-const {isDeepStrictEqual}=require('node:util');
+/** Are two values of plain data the same? */
+function same(a,b){
+ if(!a||!b||typeof a!=='object'||typeof b!=='object')return Object.is(a,b);
+ const keys=Object.keys(a);
+ return Array.isArray(a)===Array.isArray(b)&&keys.length===Object.keys(b).length&&keys.every(k=>Object.hasOwn(b,k)&&same(a[k],b[k]));
+}
 const FORMAT=19,GROUP_FORMAT=20,IDS=['p1','p2','p3','p4'],STATES=['lobby','countdown','playing','finished'],{IDS:WEAPONS}=require('../multiplayer/arsenal.js');
 class Writer{
  constructor(){this.b=[];}
@@ -19,19 +26,19 @@ class Writer{
  uint(v){if(!Number.isSafeInteger(v)||v<0)throw Error('not a count');while(v>127){this.b.push(v%128|128);v=Math.floor(v/128);}this.b.push(v);}
  int(v){this.uint(v<0?-v*2-1:v*2);}
  milli(v){this.int(Math.round(v*1000)||0);}
- double(v){const x=Buffer.alloc(8);x.writeDoubleLE(v);this.b.push(...x);}
- text(s){const x=Buffer.from(s,'utf8');this.uint(x.length);this.b.push(...x);}
+ double(v){const x=new DataView(new ArrayBuffer(8));x.setFloat64(0,v,true);this.b.push(...new Uint8Array(x.buffer));}
+ text(s){const x=new TextEncoder().encode(s);this.uint(x.length);this.b.push(...x);}
  flags(...list){this.uint(list.reduce((n,x,i)=>x?n|1<<i:n,0));}
 }
 class Reader{
- constructor(b){this.b=b;this.o=0;}
+ constructor(b){this.b=b;this.o=0;this.view=new DataView(b.buffer,b.byteOffset,b.byteLength);}
  take(n){if(this.o+n>this.b.length)throw Error('short message');const at=this.o;this.o+=n;return at;}
  byte(){return this.b[this.take(1)];}
  uint(){let v=0,scale=1;for(let i=0;i<8;i++){const x=this.byte();v+=(x&127)*scale;if(x<128){if(!Number.isSafeInteger(v))throw Error('too large');return v;}scale*=128;}throw Error('too long');}
  int(){const v=this.uint();return v%2?-(v+1)/2:v/2;}
  milli(){return this.int()/1000;}
- double(){return this.b.readDoubleLE(this.take(8));}
- text(){const n=this.uint(),at=this.take(n);return this.b.toString('utf8',at,at+n);}
+ double(){return this.view.getFloat64(this.take(8),true);}
+ text(){const n=this.uint(),at=this.take(n);return new TextDecoder().decode(this.b.subarray(at,at+n));}
  flags(n){const v=this.uint();return Array.from({length:n},(_,i)=>!!(v&1<<i));}
  end(){if(this.o!==this.b.length)throw Error('trailing bytes');}
 }
@@ -154,24 +161,34 @@ function getInputs(r){
  return m;
 }
 const packable=t=>t==='snapshot'||t==='input';
-/** The packed message, or the same message when it can't be packed exactly. */
-function pack(msg){
- if(!packable(msg.type))return msg;
+const headOf=({type,room,mode,role})=>({type,room,mode,role});
+/** The body of a message, or null when it can't be packed exactly. */
+function packBytes(msg){
+ if(!packable(msg.type))return null;
  try{
   const w=new Writer();w.byte(msg.type==='snapshot'&&isGroup(msg.snapshot)?GROUP_FORMAT:FORMAT);
   if(msg.type==='snapshot')putSnapshot(w,msg.snapshot);else putInputs(w,msg);
-  const out={type:msg.type,room:msg.room,mode:msg.mode,role:msg.role,b:Buffer.from(w.b).toString('base64')};
-  return isDeepStrictEqual(unpack(out),JSON.parse(JSON.stringify(msg)))?out:msg;
- }catch{return msg;}
+  const bytes=Uint8Array.from(w.b);
+  return same(unpackBytes(bytes,headOf(msg)),JSON.parse(JSON.stringify(msg)))?bytes:null;
+ }catch{return null;}
+}
+/** The message with this head, or null when the body is damaged. */
+function unpackBytes(bytes,head){
+ try{
+  const r=new Reader(bytes),format=r.byte();
+  if(format!==FORMAT&&!(format===GROUP_FORMAT&&head.type==='snapshot'))return null;
+  const body=head.type==='snapshot'?{snapshot:getSnapshot(r,format===GROUP_FORMAT)}:getInputs(r);
+  r.end();return {...headOf(head),...body};
+ }catch{return null;}
+}
+/** The packed message, or the same message when it can't be packed exactly. */
+function pack(msg){
+ const bytes=packBytes(msg);
+ return bytes?{...headOf(msg),b:Buffer.from(bytes).toString('base64')}:msg;
 }
 /** The original message, or null when the packed form is damaged. */
 function unpack(m){
  if(!m||typeof m!=='object'||typeof m.b!=='string'||!packable(m.type))return m;
- try{
-  const r=new Reader(Buffer.from(m.b,'base64')),head={type:m.type,room:m.room,mode:m.mode,role:m.role};
-  const format=r.byte();if(format!==FORMAT&&!(format===GROUP_FORMAT&&m.type==='snapshot'))return null;
-  const body=m.type==='snapshot'?{snapshot:getSnapshot(r,format===GROUP_FORMAT)}:getInputs(r);
-  r.end();return {...head,...body};
- }catch{return null;}
+ return unpackBytes(Buffer.from(m.b,'base64'),m);
 }
-module.exports={pack,unpack};
+module.exports={pack,unpack,packBytes,unpackBytes};
