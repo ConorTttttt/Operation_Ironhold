@@ -23,6 +23,7 @@
    *   respawnTicks  from death to the next life; 0 when the mode itself says when
    *   supply        'pvp' (a grenade and a medical kit for each life, the usual), 'coop' or 'none'
    *   drops         false when the dead leave no guns
+   *   waves         true when soldiers come in waves, which survival.js decides
    *   goal          the short line between the two scores
    *   hint          the line on the start screen */
   const play=o=>Object.freeze({limit:null,matchTicks:18000,overtimeTicks:0,respawnTicks:180,supply:'pvp',drops:true,goal:'',hint:'',...o});
@@ -44,7 +45,9 @@
       note:'One player has double health, but everyone sees where they are. Kill them to take their place. First to 15 points.',
       play:play({limit:15,overtimeTicks:3600,goal:'FIRST TO 15',hint:'KILL THE HUNTED TO TAKE THEIR PLACE — FIRST TO 15 POINTS WINS'})},
     {id:'coop',name:'Co-op',group:'Together against the computer',sides:'pair',rules:'duel',least:2,bots:false,note:'Two of you against 10 soldiers.'},
-    {id:'survival',name:'Survival',group:'Together against the computer',sides:'squad',rules:'survival',least:1,bots:false,hidden:true,note:'',play:play({respawnTicks:0})}
+    {id:'survival',name:'Survival',group:'Together against the computer',sides:'squad',rules:'survival',least:1,bots:false,
+      note:'Waves of soldiers that keep getting harder. Take guns and ammo from the bodies. How many waves can you beat?',
+      play:play({waves:true,matchTicks:864000,respawnTicks:0,supply:'coop',goal:'STAY ALIVE',hint:'BEAT AS MANY WAVES AS YOU CAN'})}
   ].map(Object.freeze));
   const BY_ID=Object.fromEntries(LIST.map(m=>[m.id,m])),PLAY=LIST.filter(m=>m.play);
   const has=id=>typeof id==='string'&&Object.hasOwn(BY_ID,id);

@@ -20,7 +20,7 @@
   /* hooks, all optional:
    *   stepWorld()               advance the enemies, once per tick
    *   actors()                  enemies' hitboxes
-   *   hitActor(id,pellet,aim)   damage an enemy; true if it counted
+   *   hitActor(id,pellet,aim,by) damage an enemy; true if it counted
    *   hit({part,seq,killed,target}) the host player's shot landed
    *   hurt({part,seq,killed,from,by}) the host player was hit, from that spot
    *   news({shooter,target,part}) one joining player killed another
@@ -55,7 +55,9 @@
     constructor({mode,rules='duel',env,weapons,worldRayDistance,surfaceAt=()=>null,send,hooks={},bufferHost=false,ids=['p1','p2'],host='p1',teams=null,bots=[],standIn=null}){
       Object.assign(this,{standIn,stood:new Set(),bots,bufferHost,mode,rules,env,weapons,worldRayDistance,surfaceAt,send,hooks,ids,host,teams});
       this.clients=ids.filter(id=>id!==host);this.peers=Object.fromEntries(this.clients.map(id=>[id,newPeer()]));
-      this.many=this.clients.length>1;this.playOn=this.many&&mode==='pvp';if(!this.playOn)this.standIn=null;
+      // In Survival the others also play on, even with two players or alone.
+      const waves=!!Duo.RULES[rules]?.waves;
+      this.many=this.clients.length>1||waves;this.playOn=waves||this.many&&mode==='pvp';if(waves)this.standIn=null;if(!this.playOn)this.standIn=null;
       this.reset({matchId:null,matchRevision:0,announce:false});this.ready=false;
     }
     /* The page and worker ask about the connection as a whole. */
@@ -63,7 +65,7 @@
     set connected(yes){for(const id of this.clients)this.peers[id].connected=yes;}
     /** The network connection is gone. Bots don't use it, so they play on. */
     lostPeople(){for(const id of this.clients)if(!this.bots.includes(id))this.peers[id].connected=false;}
-    get rtt(){return Math.max(...this.clients.map(id=>this.peers[id].rtt));}
+    get rtt(){return Math.max(0,...this.clients.map(id=>this.peers[id].rtt));}
     set rtt(ms){for(const id of this.clients)this.peers[id].rtt=ms;}
     /** The link that is holding the match up, if any. */
     get link(){
@@ -223,7 +225,7 @@
         if(core.state==='playing'?core.away.has(id)&&now-peer.lastReceived>STAND_IN_MS:core.state==='lobby'&&now-peer.heardAt>STAND_IN_MS)this.takeOver(id);
       }
       // Playing on needs someone to play against, or the hope of their return.
-      if(this.playOn&&core.state==='playing')lost=this.cutOff?this.clients.every(id=>this.bots.includes(id)||this.peers[id].link.state==='lost'):!this.ids.some(a=>!core.away.has(a)&&this.ids.some(b=>core.areEnemies(a,b)&&(this.stood.has(b)||this.peers[b]?.link.state!=='lost')));
+      if(this.playOn&&core.state==='playing')lost=this.cutOff?this.clients.every(id=>this.bots.includes(id)||this.peers[id].link.state==='lost'):!this.ids.some(a=>!core.away.has(a)&&this.ids.some(b=>core.areEnemies(a,b)&&(this.stood.has(b)||this.peers[b]?.link.state!=='lost')))&&!core.rules.waves;
       if(lost){core.finish('peer-disconnected');return 'lost';}
       return wasWaiting&&!this.link.waiting&&core.state==='playing'?'resumed':'';
     }
@@ -306,7 +308,7 @@
             hit=core.damage(target,pellet.damage,id);killed=hit&&!core.players[target].alive;
             if(hit&&target===this.host)hooks.hurt?.({part:pellet.part,seq:req.seq,killed,from,...(this.many?{by:id}:{})});
           }else if(mode==='coop'&&target.startsWith('ai-')){
-            const result=hooks.hitActor?.(target,pellet,aim);hit=!!result;killed=!!result?.killed;
+            const result=hooks.hitActor?.(target,pellet,aim,id);hit=!!result;killed=!!result?.killed;if(killed)core.creditKill(id);
           }
           if(!hit)continue;
           // Everyone hears of a kill; a hit concerns only the two players in it.
@@ -330,6 +332,7 @@
       }
       hits.push(...(hooks.blast?.(item,clear)||[]));
       for(const {target,killed} of hits){
+        if(killed&&target.startsWith('ai-'))core.creditKill(by);
         for(const to of this.clients)if(!this.many||killed||to===by||to===target)
           this.send('hit-confirmed',{seq,shooter:by,part:'blast',target,killed},to);
         if(target===this.host)hooks.hurt?.({part:'blast',seq,killed,from,by});

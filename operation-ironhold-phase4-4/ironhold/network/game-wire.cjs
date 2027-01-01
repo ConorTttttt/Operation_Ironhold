@@ -5,7 +5,7 @@
  */
 const {pack,unpack}=require('./compact-wire.cjs');
 const {IDS:GUN_IDS,validPick,validKit}=require('../multiplayer/arsenal.js'),{validSkins}=require('../multiplayer/gun-skins.js');
-const {validGear,MAX_ITEMS}=require('../multiplayer/items.js'),Drops=require('../multiplayer/drops.js');
+const {validGear,MAX_ITEMS}=require('../multiplayer/items.js'),Drops=require('../multiplayer/drops.js'),Survival=require('../multiplayer/survival.js');
 // What a mode of its own remembers about the match: small, and plain values only.
 const goodPlay=p=>isObj(p)&&JSON.stringify(p).length<=600;
 const goodTraits=p=>(p.pace===undefined||goodNum(p.pace,3)&&p.pace>0)&&(p.most===undefined||goodInt(p.most)&&p.most<=1000)&&(p.only===undefined||goodInt(p.only)&&p.only<=3);
@@ -64,6 +64,7 @@ function validateMessage(m,source){
    if(s.items!==undefined&&!(Array.isArray(s.items)&&s.items.length<=MAX_ITEMS&&s.items.every(goodItem)))return false;
    if(s.play!==undefined&&!goodPlay(s.play))return false;
    if(s.drops!==undefined&&!(Array.isArray(s.drops)&&s.drops.length<=Drops.DROP.most&&s.drops.every(goodDrop)))return false;
+   if(s.survival!==undefined&&!(m.mode==='coop'&&Survival.validState(s.survival)))return false;
  }
  if((m.type==='hello'||m.type==='ready')&&!goodGuns(m))return false;
  if(m.type==='ready'&&(!ID.test(m.matchId||'')||!goodInt(m.revision)))return false;
