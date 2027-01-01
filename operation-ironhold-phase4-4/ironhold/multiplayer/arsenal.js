@@ -14,11 +14,14 @@
   'use strict';
   /* model: where the gun is held. far: how far from the eye when aiming. cues: how far
    * through the reload each sound comes. left and right: when a hand is off its usual
-   * grip, in seconds into the clip. grips are poses in hands_fp.glb. */
+   * grip, in seconds into the clip. A hand with
+   * two places to go has a list of them. grips are poses in hands_fp.glb. */
   const LONG={cycle:'Fire',hip:[.150,-.165,-.560],rot:[-.030,.150,.060],cues:[.14,.55,.77],
     left:{Reload:['mag',.06,.32,1.60,1.90]},right:{Reload:['bolt',1.68,1.92,2.13,2.42]}};
   const SHORT={cycle:'Fire',hip:[.100,-.088,-.440],rot:[-.020,.110,.050],cues:[.10,.52,.80],
     elbows:[[.55,-.86,-.14],[.18,-.94,-.14]],left:{Reload:['mag',.06,.46,.96,1.18]}};
+  /* the left hand goes from the magazine straight to the cocking handle */
+  const LEFT_HAND={Reload:[['mag',.06,.32,1.60,1.77],['bolt',1.77,1.94,2.18,2.45]]};
   /* handling: whose magazine and bolt sounds it uses, and how fast they are played: below 1 is heavier. */
   const NEW_GUNS=[
     {id:'wr62',slot:0,name:'WR-62 WALNUT',blurb:'Hits harder, kicks harder, 20 rounds',
@@ -61,7 +64,33 @@
       recoilKick:.100,recoilRot:.120,camPitch:.034,camYaw:.008,fovKick:1.3,
       reloadTime:2.70,drawTime:.78,shakeAmt:.40,range:200,falloffStart:200,falloffRange:1,falloffMin:1,
       adsFov:19,adsSpread:.004,adsTime:.22,scope:true,noise:14,casing:'sniper',flash:.25,
-      model:{...LONG,file:'sa8_sniper',grips:'sa8',far:.42,hip:[.155,-.185,-.580],rot:[-.028,.150,.060]}}
+      model:{...LONG,file:'sa8_sniper',grips:'sa8',far:.42,hip:[.155,-.185,-.580],rot:[-.028,.150,.060]}},
+    /* The two submachine guns beat the rifles up close and lose to them from about 20 m. They are on the rifle's key. */
+    {id:'mp5',slot:0,name:'MP5',blurb:'Quick up close, weak far away',
+      sound:'mp5',volume:.66,handling:'rifle',handlingRate:1.14,
+      magSize:30,reserve:210,maxReserve:210,damage:30,headMult:1.8,rpm:905,auto:true,semiToggle:true,pellets:1,
+      /* rates are a hair over a whole number of pictures at 60 a second, or the game would lose one each shot */
+      spreadBase:.0044,spreadMax:.040,spreadShot:.0036,spreadRecover:.085,moveSpread:.006,airSpread:.014,crouchMult:.62,
+      recoilKick:.024,recoilRot:.038,camPitch:.0088,camYaw:.0036,fovKick:.40,
+      reloadTime:2.00,drawTime:.42,shakeAmt:.11,range:100,falloffStart:13,falloffRange:24,falloffMin:.45,
+      adsFov:48,adsSpread:.42,adsTime:.16,noise:28,casing:'pistol',flash:.7,
+      model:{...LONG,file:'mp5_smg',grips:'mp5',far:.30,cues:[.14,.55,.76],left:LEFT_HAND,right:undefined}},
+    {id:'uzi',slot:0,name:'UZI',blurb:'Fastest of all, for close fights',
+      sound:'uzi',volume:.68,handling:'rifle',handlingRate:1.06,
+      magSize:32,reserve:224,maxReserve:224,damage:26,headMult:1.7,rpm:1210,auto:true,semiToggle:true,pellets:1,
+      spreadBase:.0070,spreadMax:.062,spreadShot:.0050,spreadRecover:.090,moveSpread:.005,airSpread:.012,crouchMult:.70,
+      recoilKick:.030,recoilRot:.050,camPitch:.0104,camYaw:.0062,fovKick:.45,
+      reloadTime:1.85,drawTime:.36,shakeAmt:.14,range:80,falloffStart:9,falloffRange:20,falloffMin:.40,
+      adsFov:54,adsSpread:.55,adsTime:.14,noise:30,casing:'pistol',flash:.9,
+      model:{...LONG,file:'uzi_smg',grips:'uzi',far:.34,hip:[.145,-.155,-.500],cues:[.14,.55,.76],left:LEFT_HAND,right:undefined}},
+    {id:'ar10',slot:0,name:'AR-10',blurb:'One shot a click, strong far away',
+      sound:'ar10',volume:.86,handling:'rifle',handlingRate:.92,
+      magSize:20,reserve:100,maxReserve:100,damage:52,headMult:2.0,rpm:320,auto:false,semiToggle:false,pellets:1,
+      spreadBase:.0060,spreadMax:.060,spreadShot:.0130,spreadRecover:.090,moveSpread:.016,airSpread:.030,crouchMult:.58,
+      recoilKick:.058,recoilRot:.085,camPitch:.0240,camYaw:.0060,fovKick:1.0,
+      reloadTime:2.40,drawTime:.64,shakeAmt:.28,range:180,falloffStart:45,falloffRange:60,falloffMin:.70,
+      adsFov:36,adsSpread:.22,adsTime:.24,noise:42,casing:'battle',flash:1.1,
+      model:{...LONG,file:'ar10_rifle',grips:'ar10',far:.32}}
   ];
   const STANDARD=['rifle','shotgun','pistol','sniper'],SLOTS=STANDARD.length;
   /** Every gun's id, in the order of their numbers. */
@@ -101,8 +130,9 @@
   const FITS={rifle:['scope3','suppressor','brake','foregrip','laser','mag'],wr62:['reddot','scope3','suppressor','brake','foregrip','laser','mag'],
     shotgun:['reddot','suppressor','laser'],ds12:['reddot','suppressor','foregrip','laser'],
     pistol:['reddot','suppressor','laser','mag'],h50:['reddot','laser','mag'],q9:['laser','mag'],
-    sniper:['suppressor','mag'],sa8:['mag']};
-  const MORE_ROUNDS={rifle:40,wr62:30,pistol:20,h50:9,q9:22,sniper:7,sa8:14};
+    sniper:['suppressor','mag'],sa8:['mag'],
+    mp5:['reddot','scope3','suppressor','foregrip','laser','mag'],uzi:['reddot','suppressor','laser','mag'],ar10:['reddot','scope3','suppressor','brake','foregrip','laser','mag']};
+  const MORE_ROUNDS={rifle:40,wr62:30,pistol:20,h50:9,q9:22,sniper:7,sa8:14,mp5:40,uzi:42,ar10:28};
   /* A sniper's damage never drops with range, so its suppressor costs aiming time instead. */
   const SPECIAL={sniper:{suppressor:{down:'Slower to aim',to:{adsTime:times(1.25)}}}};
   const attachment=(n,a)=>({...a,...SPECIAL[IDS[n]]?.[a.id],to:{...a.to,...SPECIAL[IDS[n]]?.[a.id]?.to}});

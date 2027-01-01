@@ -43,7 +43,7 @@
   }
   /* On these guns the handguard is in one piece with the barrel. Its loose shells that lie between
    * these two points along the gun are painted too. */
-  const HANDGUARDS={wr62:[-.335,-.12],ds12:[-.38,-.1],h50:[-.17,-.04],sa8:[-.44,-.1]};
+  const HANDGUARDS={wr62:[-.335,-.12],ds12:[-.38,-.1],h50:[-.17,-.04],sa8:[-.44,-.1],mp5:[-.31,-.14],ar10:[-.431,-.125]};
   const HEAD=`
     uniform vec3 uSkin[4]; uniform vec4 uSkinHow; uniform vec3 uSkinSize;
     varying vec3 vSkinAt; varying vec3 vSkinDir; varying float vSkinPart;

@@ -72,7 +72,16 @@ for i in 1, 2, 3:
     body = punch(add((puff(sniper, 90, 6500, .14), 1), (filt(rifle, 'high', 1500), .30), (thump(.3, 140, 50, .022, .055), .40), (filt(load('rifle_bolt'), 'high', 900), .14)), 2.2)
 # Loud on a small speaker too, which plays nothing under about 400 Hz: a long roar above that, not more thump.
     save(f'sa8_{i}', punch(add((body, .50), (crack(i, sniper), 1), (roar(sniper, .10), .80), (roar(sniper, .32), .16)), 2.6))
+    # The MP5: a pistol round from a longer barrel, tight and dry. Shots come fast, so each ends soon.
+    save(f'mp5_{i}', fade(punch(add((pitched(pistol, .94), 1), (filt(pitched(rifle, 1.2), 'high', 1400), .38), (thump(.16, 190, 75, .014, .030), .30), (filt(load('pistol_bolt'), 'high', 1200), .07)), 1.5), .075, .040))
+    # The Uzi: lower and looser, with its heavy bolt clacking home.
+    save(f'uzi_{i}', fade(punch(add((pitched(pistol, .82), 1), (filt(pitched(shotgun, 1.5), 'low', 1300), .30), (filt(load('rifle_bolt'), 'high', 1000), .20), (thump(.16, 170, 65, .016, .034), .34)), 1.9), .065, .034))
+    # The AR-10: the M4's crack on a heavier round, between it and the sniper rifles.
+    save(f'ar10_{i}', punch(add((pitched(rifle, .88), 1), (filt(pitched(sniper, 1.12), 'high', 300), .42), (thump(.35, 145, 48, .022, .06), .38)), 1.8))
 for i in 1, 2:
+    save(f'mp5_far_{i}', fade(pitched(load(f'pistol_far_{i}'), .95), .16, .08))
+    save(f'uzi_far_{i}', fade(pitched(load(f'pistol_far_{i}'), .82), .15, .07))
+    save(f'ar10_far_{i}', add((pitched(load(f'rifle_far_{i}'), .88), 1), (pitched(load(f'sniper_far_{i}'), 1.1), .45)))
     save(f'wr62_far_{i}', pitched(load(f'rifle_far_{i}'), .82))
     save(f'ds12_far_{i}', pitched(load(f'shotgun_far_{i}'), 1.12))
     save(f'h50_far_{i}', add((pitched(load(f'pistol_far_{i}'), .74), 1), (filt(load(f'shotgun_far_{i}'), 'low', 700), .4)))

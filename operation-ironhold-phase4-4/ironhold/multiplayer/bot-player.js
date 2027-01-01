@@ -28,6 +28,7 @@
   /* How it likes to use each gun: the distance it tries to keep, and how often it picks it. */
   const KINDS=['rifle','shotgun','pistol','sniper']; // what is on each of the four keys
   const GUNS=Object.freeze({rifle:{range:14,pick:5},shotgun:{range:5,pick:2},pistol:{range:11,pick:2},sniper:{range:26,pick:1}});
+  const NEARER=Object.freeze({mp5:9,uzi:6}); // submachine guns are on the rifle's key, but want to be closer
 
   /* ---- finding its way ---------------------------------------------------- */
   const STEP=.5,RISE=.62,DROP=5;
@@ -196,7 +197,7 @@
       const engaged=this.sees&&this.onTarget>=s.react;
       // A fight that is getting nowhere is one to move in on.
       const health=foe.hp+foe.armor;this.stale=engaged&&health===this.foeHealth?this.stale+TICK:0;this.foeHealth=health;
-      const keep=me.blade?1.1:this.stale>4?2:like.range; // with only a knife left, right up to them
+      const keep=me.blade?1.1:this.stale>4?2:NEARER[gun.id]||like.range; // with only a knife left, right up to them
       let lookYaw=this.yaw,lookPitch=0,aimed=false;
       if(this.sees){
         const at=this.trail[0],up=(foe.crouch?1.08:1.72)-(this.high||this.headOnly?.13:s.aimAt);
