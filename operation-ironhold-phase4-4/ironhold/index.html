@@ -8369,7 +8369,7 @@ const squad = (() => {
     /** Which way to walk after a player he can't see, or null to go straight at him. */
     hunt(e){
       const m = markOf(e), at = e.obj.position;
-      if (!same(at, m.at)) e.offLevel = true; else if (!e.offLevel) return null;
+      if (Math.abs(at.y-m.at.y)>.6) e.offLevel = true; else if (!e.offLevel) return null;   // part of the way up the stairs is not there yet
       if (e.climb || same(at, m.at)){ e.post = null; route(e, m.at, 1400); return follow(e, ways(), perfNow, 200) || (same(at, m.at) ? null : STAY); }
       look(e, m);
       if (!e.post || e.postOf!==m || perfNow>e.postTill){
