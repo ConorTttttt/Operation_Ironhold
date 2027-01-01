@@ -26,7 +26,7 @@ const rule=(on,...r)=>{execFileSync('iptables',[on?'-I':'-D','INPUT','-p','udp',
     const until=(what,f,x,ms=60000)=>Promise.all([...left].map(p=>p.waitForFunction(f,x,{timeout:ms,polling:50}).catch(async()=>{
       throw Error(`${what} never happened: ${JSON.stringify(await all(()=>typeof localMP==='undefined'?location.href:{host:localMP.hostId,...localMP.stats(),feed:UI.feed.innerText,life:document.getElementById('mpLife').textContent}))} ${errs}`);})));
     const [h,...js]=pages;
-    await sleep(500);await h.click('#'+game);await h.waitForFunction(()=>groupShow.textContent.length>10);
+    await sleep(500);await h.check('#'+game);await h.click('#hostGo');await h.waitForFunction(()=>groupShow.textContent.length>10);
     const code=await h.textContent('#groupShow');
     if(process.env.WEAK)rule(true,'--dport',port(0,3),'-m','statistic','--mode','random','--probability','.5');
     for(const p of js){await p.fill('#code',code);await p.click('#join button');await p.waitForFunction(()=>!lobby.hidden);}

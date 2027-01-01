@@ -29,7 +29,7 @@
     {id:'mode',name:'FIRE MODE',base:['KeyV'],pad:'Pad11'},
     {id:'grenade',name:'THROW GRENADE',base:['KeyG'],pad:'Pad5'},
     {id:'medkit',name:'MEDICAL KIT',base:['KeyQ'],pad:'Pad4'},
-    {id:'pickup',name:'TAKE A GUN',base:['KeyE'],pad:''},
+    {id:'pickup',name:'TAKE A GUN / PLANT',base:['KeyE'],pad:''},
     {id:'gun1',name:'RIFLE',base:['Digit1'],pad:'Pad12'},
     {id:'gun2',name:'SHOTGUN',base:['Digit2'],pad:'Pad15'},
     {id:'gun3',name:'PISTOL',base:['Digit3'],pad:'Pad13'},
