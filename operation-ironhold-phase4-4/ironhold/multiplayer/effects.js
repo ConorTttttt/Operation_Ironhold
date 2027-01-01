@@ -115,8 +115,9 @@
       gl_FragColor = vec4(col*a, a);
     }`;
 
-  /** How a scene's effects are kept. yard: the world, with a floor, wind and haze; otherwise the gun in your hands. */
-  function create({THREE,smoke,scene,camera,sunDir,sheet,most=900,yard=true,wind={x:.42,z:-.26}}){
+  /** lightAt(x,y,z): on a map without daylight, how light and what colour it is there. Puffs and chips take it on as they appear.
+   *  How a scene's effects are kept. yard: the world, with a floor, wind and haze; otherwise the gun in your hands. */
+  function create({THREE,smoke,scene,camera,sunDir,sheet,most=900,yard=true,wind={x:.42,z:-.26},lightAt=null}){
     const S=17,data=new Float32Array(most*S),buffer=new THREE.InstancedInterleavedBuffer(data,S,1);
     buffer.setUsage(THREE.DynamicDrawUsage);
     const geo=new THREE.InstancedBufferGeometry();
@@ -138,6 +139,7 @@
     function spawn(x,y,z,vx,vy,vz,o){
       const p=all[head];head=(head+1)%most;
       p.x=x;p.y=y;p.z=z;p.vx=vx;p.vy=vy;p.vz=vz;p.life=p.max=o.life;p.color=o.color;
+      if(lightAt&&!o.light){const l=lightAt(x,y,z);p.color=[0,1,2].map(i=>o.color[i]*l[i]);}
       p.size=o.size;p.grow=o.grow||0;p.alpha=o.alpha===undefined?1:o.alpha;p.drag=o.drag===undefined?2.4:o.drag;p.grav=o.grav===undefined?-9:o.grav;
       p.light=!!o.light;p.look=o.look===undefined?LOOK.puff[Math.random()*4|0]:o.look;p.turn=o.turn===undefined?Math.random()*6.283:o.turn;p.spin=o.spin||0;
       p.stretch=o.stretch||0;p.hot=o.hot||0;p.follow=!!o.follow;p.bounce=o.bounce===undefined?.28:o.bounce;p.drift=o.drift||0;

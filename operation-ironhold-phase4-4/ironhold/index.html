@@ -722,6 +722,7 @@
 <script src="vendor/GLTFLoader.js"></script>
 <!-- The maps: each has a file of its own in assets/maps. Before baked-light.js, which needs to know which one this is. -->
 <script src="multiplayer/maps.js"></script>
+<script src="assets/maps/night.js"></script>
 <script src="assets/light/baked-light.js"></script>
 <script src="assets/light/mirror.js"></script>
 <script src="assets/characters/soldier.js"></script>
@@ -2366,6 +2367,7 @@ const skyUniforms = {
      ceiling rather than a set of separate bright clouds */
   uCloudD: { value: SKY_C(MAP.sky.cloudDark) },
   uCloudL: { value: SKY_C(MAP.sky.cloudLight) },
+  uNight:  { value: MAP.sky.night },
   ...SMOKE.uniforms()
 };
 
@@ -2386,7 +2388,7 @@ const skyMat = new THREE.ShaderMaterial({
   fragmentShader: `
   precision highp float;
   varying vec3 vDir, vSmoke;
-  uniform float uTime;
+  uniform float uTime, uNight;
   uniform vec3  uSun, uZen, uHigh, uMid, uLow, uHaze, uGround, uCloudD, uCloudL;
   uniform vec2  uSunXZ;
 
@@ -2447,7 +2449,8 @@ const skyMat = new THREE.ShaderMaterial({
     col = mix(col, uMid,  smoothstep(0.11, 0.36, t));
     col = mix(col, uHigh, smoothstep(0.36, 0.68, t));
     col = mix(col, uZen,  smoothstep(0.68, 1.00, t));
-    col += vec3(0.30,0.21,0.11) * pow(sd, 2.2) * 0.62;
+    float glow = 1.0-uNight, cloudy = 0.0;
+    col += vec3(0.30,0.21,0.11) * pow(sd, 2.2) * 0.62 * glow;
 
     if (d.y > -0.02){
       /* Project onto a flat slab overhead. Clouds bunch towards the horizon on
@@ -2479,9 +2482,28 @@ const skyMat = new THREE.ShaderMaterial({
       float cir = smoothstep(0.52, 0.86, fbm3(sp, fw*K*2.6)) * 0.10;
 
       float fade = smoothstep(0.008, 0.075, d.y);
-      col = mix(col, vec3(0.80,0.81,0.82), cir*fade);
+      col = mix(col, mix(vec3(0.80,0.81,0.82), uCloudL, uNight), cir*fade);
       col = mix(col, cc, cov*fade*0.94);
-      col += vec3(0.40,0.30,0.17) * pow(sd, 55.0) * (1.0 - cov*0.55);
+      col += vec3(0.40,0.30,0.17) * pow(sd, 55.0) * (1.0 - cov*0.55) * glow;
+      if (uNight > 0.5){
+        /* clouds near the moon are lit through, and it has a ring of haze */
+        cloudy = cov*fade;
+        col += vec3(0.20,0.23,0.29) * (pow(sd, 90.0)*0.55 + pow(sd, 9.0)*0.16) * (0.45 + 0.9*cov*n2);
+        float off = acos(min(sd, 1.0))/0.021;                 // its edge is 1
+        if (off < 1.15){
+          vec3 side = normalize(cross(uSun, vec3(0.0,1.0,0.0))), up = cross(side, uSun);
+          vec2 m = vec2(dot(d, side), dot(d, up))/0.021;
+          float seas = smoothstep(0.35, 0.70, fbm3(m*1.3+7.0, fwidth(m.x)*1.3));
+          col = mix(col, vec3(1.06,1.07,1.02)*(1.0-0.24*seas)*(1.0-0.22*off*off), (1.0-smoothstep(1.0-fwidth(off)*1.5, 1.0, off))*(1.0-cov*0.45));
+        }
+        /* stars: one in some of the cells of a grid laid on a cube round you */
+        vec3 a = abs(d); vec2 g = (a.x>a.y && a.x>a.z ? d.yz/a.x : a.y>a.z ? d.xz/a.y : d.xy/a.z)*70.0;
+        float wide = max(length(fwidth(g)), 0.02);
+        vec2 c = floor(g)+(a.x>a.y && a.x>a.z ? 300.0 : a.y>a.z ? 700.0 : 1100.0)*sign(d.x+d.y*0.3), h = vec2(hash21(c), hash21(c+17.0));
+        float far = length(fract(g)-0.25-0.5*h), big = hash21(c+41.0);
+        float star = step(0.72, hash21(c+5.0))*(0.25+1.5*big*big*big)*(1.0-smoothstep(0.0, max(0.055, wide*0.9), far))*min(1.0, 0.11/wide);
+        col += mix(vec3(0.80,0.88,1.0), vec3(1.0,0.90,0.76), h.x)*star*0.55*(1.0-smoothstep(0.05, 0.45, cloudy))*smoothstep(0.06, 0.30, d.y);
+      }
     }
 
     /* The haze band has to reach a good twenty degrees up. It is the only
@@ -2526,19 +2548,19 @@ const farOff = [skyDome];           // what surrounds the yard, for reflections
    ------------------------------------------------------------------------- */
 {
   const pos=[], col=[], idx=[];
-  const DARK = new THREE.Color('#56565b');
+  const DARK = new THREE.Color(MAP.sky.night ? '#0d1016' : '#56565b');
   const HAZE = new THREE.Color(SKY_HAZE);
   const D2R = Math.PI/180;
 
   /* az/width in degrees of azimuth, y0/y1 in degrees of elevation: the
      silhouette is authored in the angles it subtends, then projected out to
      whatever radius the rank sits at */
-  const push = (R, az, wDeg, y0Deg, y1Deg, blend)=>{
+  const push = (R, az, wDeg, y0Deg, y1Deg, blend, lamp)=>{
     const hw = R*Math.tan(wDeg*0.5*D2R);
     const s = Math.sin(az*D2R), c = Math.cos(az*D2R);
     const cx = R*s, cz = R*c, tx = c, tz = -s;
     const y0 = y0Deg*D2R*R, y1 = y1Deg*D2R*R;
-    const k = DARK.clone().lerp(HAZE, blend).convertSRGBToLinear();
+    const k = lamp || DARK.clone().lerp(HAZE, blend).convertSRGBToLinear();
     const b = pos.length/3;
     pos.push(cx-tx*hw, y0, cz-tz*hw,  cx+tx*hw, y0, cz+tz*hw,
              cx+tx*hw, y1, cz+tz*hw,  cx-tx*hw, y1, cz-tz*hw);
@@ -2553,6 +2575,7 @@ const farOff = [skyDome];           // what surrounds the yard, for reflections
       if (k < 0.16){                                   // chimney stack
         const w = rand(0.30,0.62)*scale, h = rand(1.9,3.2)*scale;
         push(R, az+w*0.5, w, -0.4, h, blend);
+        if (MAP.sky.night) push(R-1, az+w*0.5, .07, h-.12, h-.05, 0, {r:2.2, g:.10, b:.05});      // red warning lamp
         az += w + rand(0.9,3.6)*scale;
       } else if (k < 0.32){                            // gantry crane
         const w = rand(3.2,5.6)*scale, h = rand(1.2,1.9)*scale, leg = 0.26*scale;
@@ -2574,6 +2597,10 @@ const farOff = [skyDome];           // what surrounds the yard, for reflections
         const w = rand(3.8,15.0)*scale, h = rand(0.5,1.3)*scale;
         push(R, az+w*0.5, w, -0.4, h, blend);
         if (Math.random()<0.45) push(R, az+w*0.3, w*0.22, h, h+0.30*scale, blend);
+        if (MAP.sky.night) for (let j=rand(-3,w*.9)|0;j>0;j--){    // a window or a lamp here and there, most of them sodium
+          const much = rand(.25,1.1)*(1-blend*.6), y = rand(.12,h*.85);
+          push(R-1, az+rand(.2,w-.2), rand(.05,.13), y, y+rand(.04,.08), 0, Math.random()<.7 ? {r:1.5*much, g:.72*much, b:.22*much} : {r:.9*much, g:1.05*much, b:1.15*much});
+        }
         az += w + rand(1.1,5.0)*scale;
       }
     }
@@ -3973,7 +4000,7 @@ if (YARD){
 /* ---- any other map builds itself, from its own file ---- */
 if (!YARD) MAP.build({THREE, MAT, TEX, HALF, scene, colliders, worldSolid, groundMesh, ceilMesh, mapRects, extraShadows, farOff,
   box, addCollider, instancedByColor, mergeGeoms, metreUVs, TILE_METRES, relief, addGrain, rustMats, scanTyres, tyreShape, clothTex, cardTex,
-  sRGB, cvs, finishTex, rand, randI, pick, rng:()=>rng()});
+  sRGB, cvs, finishTex, plainTex, loadPicture, rand, randI, pick, rng:()=>rng()});
 
 rng = Math.random;                 // effects and AI go back to plain random
 
@@ -4366,7 +4393,7 @@ function grainNow(){
     m.needsUpdate=true;
   }
 }
-function fineNow(on){ fineOn=on; grainNow(); return IronholdLight.use(isGL2 && (on || !!MAP.light?.always)); }
+function fineNow(on){ fineOn=on; IronholdMirror.pools=on; grainNow(); return IronholdLight.use(isGL2 && (on || !!MAP.light?.always)); }
 let chooseSurfaces=()=>fineNow(graphics.pictures===2);           // see HIGH
 /** Puts the current choices into effect. Costs nothing where nothing changed. */
 function applyGraphics(){
@@ -4645,9 +4672,11 @@ function ceilingAt(x, z, headY){
    ========================================================================= */
 /* --- particles: see multiplayer/effects.js. FX is the yard's, VMFX the gun's in your hands --- */
 const LOOK = window.IronholdEffects.LOOK;
+/* By night smoke and dust take on the light of the lamps around them, against what they get in the yard by day. */
+const lightAt = MAP.sky.night ? (x,y,z) => (IronholdLight.colour({x,y,z}) || [.16,.19,.24]).map(c => Math.min(1.1, .03+c*.85)) : null;
 const [FX, VMFX] = (sheet => [
-  window.IronholdEffects.create({THREE, smoke:SMOKE, scene, camera, sunDir:SUN_DIR, sheet}),
-  window.IronholdEffects.create({THREE, smoke:SMOKE, scene:vmScene, camera:vmCamera, sunDir:new THREE.Vector3(-.4,.75,.6).normalize(), sheet, most:60, yard:false})
+  window.IronholdEffects.create({THREE, smoke:SMOKE, scene, camera, sunDir:SUN_DIR, sheet, lightAt}),
+  window.IronholdEffects.create({THREE, smoke:SMOKE, scene:vmScene, camera:vmCamera, sunDir:new THREE.Vector3(-.4,.75,.6).normalize(), sheet, most:60, yard:false, lightAt:lightAt && (() => lightAt(camera.position.x, camera.position.y, camera.position.z))})
 ])(window.IronholdEffects.makeSheet(THREE));
 /* sparks: a hot colour well above white, so that they glow, drawn as streaks along their flight */
 const spark = (x,y,z, vx,vy,vz, size, life, more) => FX.spawn(x,y,z, vx,vy,vz,
@@ -9009,6 +9038,11 @@ function updateViewmodel(dt, mdx, mdy){
   const fill = IronholdLight.fill(camera.position);
   vmAmb.intensity  = (VM_LIGHT_BASE.amb  + 0.24*ae)*fill*(IronholdLight.on ? 0.8 : 1);      // reflections do part of its work
   vmKey.intensity  = VM_LIGHT_BASE.key  + 0.40*ae;
+  if (MAP.sky.night){                                       // no sun: the lamps here, and a little of the moon
+    const c = IronholdLight.colour(camera.position) || [.16,.19,.24], most = Math.max(...c, .01), much = Math.min(1, .10+most*.75);
+    vmKey.color.setRGB(.35+.65*c[0]/most, .35+.65*c[1]/most, .35+.65*c[2]/most); vmAmb.color.copy(vmKey.color);
+    vmKey.intensity *= much; vmAmb.intensity *= .35+.65*much;
+  }
   vmFill.intensity = (VM_LIGHT_BASE.fill + 0.30*ae)*fill;
   vmRim.intensity  = (VM_LIGHT_BASE.rim  + 0.16*ae)*fill;
 
@@ -9216,7 +9250,7 @@ const items = (() => {
     if (blastT>0){                                 // the gun's own flash light, so that no new light has to be built into every surface
       blastT -= dt; if (flashT<=0){ muzzleLight.position.copy(blastAt); muzzleLight.position.y += .5; muzzleLight.intensity = Math.max(0, blastT/.16)*11; }
     }
-    smokeClouds = clouds; smokeTime = now*.001; SMOKE.update(clouds, camera, smokeTime);
+    smokeClouds = clouds; smokeTime = now*.001; SMOKE.update(clouds, camera, smokeTime, lightAt);
   }
 
   /* ---- hands ---- */

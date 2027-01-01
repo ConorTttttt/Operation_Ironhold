@@ -11,12 +11,13 @@
  * Must be loaded after baked-light.js and before any material is made. */
 (function(){
   'use strict';
-  /* where water can lie, [x0, z0, x1, z1] in metres, from tools/art/high/puddles.py */
+  /* where water can lie in the yard, [x0, z0, x1, z1] in metres, from tools/art/high/puddles.py. Other maps name their own. */
   const PUDDLES = [[-38,-10,-29,1],[-36,-26,-27,-17],[-29,-5,-28,-4],[-29,13,-25,18],[-27,6,-25,8],[-22,3,-15,7],[-19,-36,-13,-28],
     [-19,-15,-12,-7],[-18,-2,-15,1],[-18,1,-16,2],[-14,0,-8,4],[-14,26,-12,28],[-13,20,-11,24],[-10,18,-8,19],[-6,22,-3,23],
     [-5,-23,-3,-22],[-5,-19,-1,-16],[-4,8,-2,10],[-3,-21,-2,-20],[-2,-12,5,-1],[0,7,2,11],[3,-28,9,-22],[4,14,8,17],[4,21,6,23],
     [7,-3,13,2],[12,-25,17,-21],[15,15,20,21],[17,-2,28,4],[18,13,19,14],[20,-23,23,-21],[22,-19,28,-6],[25,-27,27,-25],
     [26,11,28,13],[28,-37,34,-31],[28,18,37,31]];
+  const maps = window.IronholdMaps, WATER = maps?.get(maps.mapId(location.search)).puddles || PUDDLES;
   const FAR = 34, FADE = 10;                 // metres to the furthest water that mirrors the yard, and over how many it fades
   const SKY = 256, YARD_LAYER = 1, SKY_LAYER = 2;
   const off = {uniforms:{}, use(){}, draw(){}, resize(){}};
@@ -69,7 +70,7 @@
   const outline = new THREE.Scene(), water = {value:null};
   {
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(PUDDLES.flatMap(([a,b,c,d]) => [a,0,b, c,0,b, c,0,d, a,0,b, c,0,d, a,0,d]), 3));
+    g.setAttribute('position', new THREE.Float32BufferAttribute(WATER.flatMap(([a,b,c,d]) => [a,0,b, c,0,b, c,0,d, a,0,b, c,0,d, a,0,d]), 3));
     const m = new THREE.Mesh(g, new THREE.ShaderMaterial({uniforms:{water}, side:THREE.DoubleSide, colorWrite:false, depthFunc:THREE.AlwaysDepth,
       vertexShader:'varying vec2 at; void main(){ at = vec2(position.x, -position.z)/76.0+0.5; gl_Position = projectionMatrix*viewMatrix*vec4(position, 1.0); gl_Position.z = gl_Position.w*0.999999; }',
       fragmentShader:'uniform sampler2D water; varying vec2 at; void main(){ if (texture2D(water, at).g < 0.44) discard; gl_FragColor = vec4(0.0); }'}));
@@ -81,7 +82,7 @@
   function waterInView(from){
     let l=1, t=1, r=0, b=0;
     const {elements:p} = eye.projectionMatrix, near = eye.near;
-    for (const [x0,z0,x1,z1] of PUDDLES){
+    for (const [x0,z0,x1,z1] of WATER){
       const dx = Math.max(x0-from.x, 0, from.x-x1), dz = Math.max(z0-from.z, 0, from.z-z1);
       if (dx*dx+dz*dz > FAR*FAR) continue;
       const c = [[x0,z0],[x1,z0],[x1,z1],[x0,z1]].map(([x,z]) => v.set(x,0,z).applyMatrix4(eye.matrixWorldInverse).toArray());
@@ -102,7 +103,7 @@
     }
     return r>l && b>t ? [l,t,r,b].map(n => Math.max(0, Math.min(1, n))) : null;
   }
-  /* What water shows: lit, solid things. Effects, name tags and anything see-through are left out. */
+  /* What water shows: lit, solid things, and lamps. Effects, name tags and anything see-through are left out. */
   function mark(scene){
     scene.traverse(o => {
       const m = o.material, g = o.geometry;
@@ -110,11 +111,13 @@
         if (!g.boundingSphere) g.computeBoundingSphere();
         if (g.boundingSphere.radius*o.matrixWorld.getMaxScaleOnAxis() < 0.3) return;
       }
-      if (o.isLight || (o.isMesh && m && m.isMeshStandardMaterial && !m.transparent && !m.userData.mesh)) o.layers.enable(YARD_LAYER);
+      if (o.isLight || (o.isMesh && m && (m.isMeshStandardMaterial || m.userData.glows) && !m.transparent && !m.userData.mesh)) o.layers.enable(YARD_LAYER);
     });
   }
 
   window.IronholdMirror = {
+    /** Whether the pools are drawn at all. A map that always has baked light goes without on Low and Medium. */
+    pools:true,
     /** For the ground's own shader: the drawn yard, and where a spot on the water lies in it. */
     uniforms:{mirrorPools:{value:shared(new THREE.Texture())}, mirrorPlace:{value:place}},
     /** Together with the baked light. gunScene: the scene of the gun in your hands. */
@@ -149,7 +152,7 @@
       turn.decompose(eye.position, eye.quaternion, eye.scale);
       eye.fov = camera.fov; eye.aspect = camera.aspect; eye.near = camera.near; eye.far = camera.far; eye.zoom = camera.zoom;
       eye.clearViewOffset(); eye.updateMatrixWorld();
-      const part = wide && water.value && camera.position.y > 0.05 && waterInView(camera.position);
+      const part = this.pools && wide && water.value && camera.position.y > 0.05 && waterInView(camera.position);
       if (part){
         if (!pools){
           pools = target(samples && THREE.WebGLMultisampleRenderTarget || THREE.WebGLRenderTarget, wide, high);

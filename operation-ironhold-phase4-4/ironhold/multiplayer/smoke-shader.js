@@ -9,12 +9,12 @@
   'use strict';
   const Items=root.IronholdItems,MOST=Items.CLOUD.most;
   /* Shared by every material: three.js keeps these arrays, and only copies what is in them. */
-  const balls=new Float32Array(MOST*4),thick=new Float32Array(MOST*2),count=new Float32Array(2);   // count: how many clouds, and the time for the haze
-  const uniforms=()=>({smokes:{value:balls},smokeK:{value:thick},smokeN:{value:count}});
+  const balls=new Float32Array(MOST*4),thick=new Float32Array(MOST*2),hue=new Float32Array(MOST*3).fill(1),count=new Float32Array(2);   // count: how many clouds, and the time for the haze
+  const uniforms=()=>({smokes:{value:balls},smokeK:{value:thick},smokeC:{value:hue},smokeN:{value:count}});
   /* `to` is the dot, seen from the eye. smokeOver() returns the smoke's colour and how much of
    * what is behind still shows. */
   const GLSL=`
-  uniform vec4 smokes[${MOST}]; uniform vec2 smokeK[${MOST}]; uniform float smokeN[2];
+  uniform vec4 smokes[${MOST}]; uniform vec2 smokeK[${MOST}]; uniform vec3 smokeC[${MOST}]; uniform float smokeN[2];
   /* smooth lumps between -1 and 1, about as many above nought as below; far cheaper than looking up random corners */
   float smokeLump(vec3 p){ return dot(sin(p), cos(p.yzx*1.27))*0.55; }
   /* one cloud: how much of it lies on the way */
@@ -52,7 +52,7 @@
       float slope = big-smokeLump(w+sun*0.55), side = dot(q,sun)/R;
       s *= mix(1.0, smoothstep(0.10,0.62,0.5+0.42*n), smoothstep(0.62,0.98,length(p)/R));
       float sunny = clamp(0.40+0.36*side+0.42*slope+0.42*n, 0.0, 1.0);
-      lit += s*(vec3(0.150,0.163,0.186)+vec3(0.38,0.350,0.305)*sunny*sunny*(3.0-2.0*sunny)); all += s;
+      lit += s*smokeC[i]*(vec3(0.150,0.163,0.186)+vec3(0.38,0.350,0.305)*sunny*sunny*(3.0-2.0*sunny)); all += s;
     }
     if (all <= 0.0) return vec4(0.0,0.0,0.0,1.0);
     return vec4(lit/all, exp(-all));
@@ -92,8 +92,9 @@
   }
   /** Something too far off for the yard's haze, but not for smoke. */
   function noHaze(material){material.defines={...material.defines,CLEAR_AIR:''};material.fog=true;return material;}
-  /** Before drawing: the clouds, from Items.clouds(), as this camera sees them, and the time in seconds. */
-  function update(list,camera,time=0){
+  /** Before drawing: the clouds, from Items.clouds(), as this camera sees them, and the time in seconds.
+      lightAt(x,y,z), on a map without daylight: how light and what colour it is there against the yard. */
+  function update(list,camera,time=0,lightAt=null){
     count[1]=time;
     count[0]=Math.min(MOST,list.length);
     if(!count[0])return;
@@ -102,7 +103,7 @@
     for(let i=0;i<count[0];i++){
       const c=list[i];
       for(let k=0;k<3;k++)balls[i*4+k]=e[k]*c.x+e[4+k]*c.y+e[8+k]*c.z+e[12+k];
-      balls[i*4+3]=c.radius;thick[i*2]=c.density;thick[i*2+1]=c.age/60;
+      balls[i*4+3]=c.radius;thick[i*2]=c.density;thick[i*2+1]=c.age/60;if(lightAt)hue.set(lightAt(c.x,c.y+.6,c.z),i*3);
     }
   }
   root.IronholdSmoke=Object.freeze({install,fades,noHaze,update,uniforms,FADE,OVER});
