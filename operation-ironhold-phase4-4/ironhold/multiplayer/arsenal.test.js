@@ -62,6 +62,17 @@ test('a chosen gun shoots, reloads and hurts by its own numbers',()=>{
   m.fire({seq:++seq,aim:aim(eye(p1),p2),weapon:'h50'});m.tick(cmd({weapon:2}));assert.equal(p1.mag,6);
   m.receive({type:'shot',matchId:'m1',seq:1,weapon:'rifle',aim:aim(eye(p2),p1)},0);m.tick(cmd({weapon:2}));assert.equal(p2.mag,29);
 });
+test('the MP5, Uzi and AR-10 kill in the shots and the time they should, near and far',()=>{
+  const fight=(id,z)=>{const {m,p1,p2}=match('duel',{p1:[n(id),1,2,3],p2:[0,1,2,3]});let seq=0,shots=0,mag=p1.mag;
+    m.core.endProtection('p1');m.core.endProtection('p2');Object.assign(p1,{x:0,z});Object.assign(p2,{x:0,z:0});m.tick(cmd({ads:true}));
+    const from=m.core.tick;
+    for(let i=0;i<300&&p2.alive;i++){m.fire({seq:++seq,aim:aim(eye(p1),p2),weapon:id});m.tick(cmd({ads:true}));if(p1.mag<mag){shots++;mag=p1.mag;}}
+    return {shots,secs:(m.core.tick-from)/60};};
+  const near=Object.fromEntries(['mp5','uzi','ar10'].map(id=>[id,fight(id,6)])),far=Object.fromEntries(['mp5','uzi','ar10'].map(id=>[id,fight(id,38)]));
+  assert.deepEqual([near.mp5.shots,near.uzi.shots,near.ar10.shots],[5,6,3],JSON.stringify(near));
+  assert.ok(near.uzi.secs<=near.mp5.secs&&near.mp5.secs<near.ar10.secs,JSON.stringify(near));
+  assert.ok(far.ar10.shots===3&&far.mp5.shots>=10&&far.uzi.shots>far.mp5.shots,JSON.stringify(far));
+});
 test('gun game keeps its own guns whatever anyone chose',()=>{
   const {p1,p2,m}=match('gungame');
   for(const p of [p1,p2]){assert.equal(p.guns,undefined);assert.equal(p.mag,30);}

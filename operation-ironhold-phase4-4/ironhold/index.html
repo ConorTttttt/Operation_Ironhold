@@ -318,8 +318,9 @@
   #armoury{justify-content:flex-start;overflow-y:auto;padding:clamp(18px,4vh,44px) 24px;}
   #armoury .title{font-size:clamp(26px,min(4vw,6.4vh),50px);}
   #armoury .rule{margin:clamp(9px,1.8vh,18px) 0;background:linear-gradient(90deg,transparent,rgba(255,179,64,.75),transparent);}
-  #racks{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;width:min(1320px,94vw);position:relative;z-index:1;}
+  #racks{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px;width:min(1320px,94vw);position:relative;z-index:1;}
   .rack{display:flex;flex-direction:column;gap:9px;}
+  .rack:first-child{grid-column:span 2;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;gap:9px 14px;} .rack:first-child h3{grid-column:span 2;}   /* the most guns */
   .rack h3{margin:0;font-size:11px;letter-spacing:.3em;font-weight:700;color:rgba(223,230,236,.62);}
   .rack h3 b{color:var(--amber);margin-right:8px;}
   .gun{font-family:inherit;text-align:left;color:#dfe6ec;cursor:pointer;padding:9px 12px 10px;display:block;width:100%;
@@ -5720,6 +5721,7 @@ function reloadKnocks({_clip:clip}){
    wrist goes, measured from the point that carries the hand, and how each finger bends.
    Until it has loaded, or if it can't be, the built hands stay. */
 let ARMS = null;
+const KNIFE_IN_HAND = new THREE.Vector3(0,-.06,0);             // from the point that carries the hand
 loadModel('assets/weapons/hands_fp.glb', gltf => {
   const {bones, forearm, across, up, trigger, poses} = gltf.scene.userData;
   const quats = a => bones.map((_, i) => new THREE.Quaternion().fromArray(a, i*4));
@@ -5742,6 +5744,25 @@ loadModel('assets/weapons/hands_fp.glb', gltf => {
   const R = side('R', 1), L = side('L', -1);
   const ELBOWS = [new THREE.Vector3(0.22,-0.48,0.06), new THREE.Vector3(-0.16,-0.52,-0.08)];
   const pull = new THREE.Quaternion().fromArray(trigger), OPEN = new THREE.Quaternion();
+  /* A fist round the knife, worked out from where the finger joints are. Its grip lies through the
+     middle of the curled fingers, and the blade leaves by the thumb, tipped forward over the knuckles. */
+  {
+    const lean = .8, curl = 1.2, {hand, fingers} = L, turns = bones.map((n, i) => {                   // the right hand's hold on a grip, mirrored
+      const q = poses.rifle_R.bones[/^index/.test(n) ? i+3 : i]; return new THREE.Quaternion().slerp(new THREE.Quaternion(q.x, -q.y, -q.z, q.w), curl); });
+    const old = fingers.map(f => f.quaternion.clone()), at = {};
+    fingers.forEach((f, i) => f.quaternion.copy(turns[i]));
+    hand.updateWorldMatrix(true, true);
+    fingers.forEach((f, i) => { at[bones[i]] = hand.worldToLocal(f.getWorldPosition(new THREE.Vector3())); });
+    fingers.forEach((f, i) => f.quaternion.copy(old[i]));
+    const mid = new THREE.Vector3(), use = ['middle_01','middle_02','middle_03','ring_01','ring_02','ring_03'];
+    for (const n of use) mid.addScaledVector(at[n], 1/use.length);
+    const thumbwards = at.index_02.clone().sub(at.pinky_02).normalize(), ahead = at.middle_01.clone();
+    ahead.addScaledVector(thumbwards, -ahead.dot(thumbwards)).normalize();
+    const z = thumbwards.clone().multiplyScalar(-Math.cos(lean)).addScaledVector(ahead, -Math.sin(lean));
+    const y = thumbwards.clone().multiplyScalar(Math.sin(lean)).addScaledVector(ahead, -Math.cos(lean)), x = new THREE.Vector3().crossVectors(y, z);
+    const turn = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z)).invert();
+    poses.knife = {at:new THREE.Vector3(), turn:new THREE.Quaternion(), bones:turns, fromKnife:{at:mid.negate().applyQuaternion(turn), turn}};
+  }
   const elbow = new THREE.Vector3(), bend = new THREE.Quaternion();
   /* how far a wrist goes, in radians: a lot up and down, little to the thumb's side or the little finger's */
   const WRIST_UP = 0.96, WRIST_THUMB = 0.35, WRIST_LITTLE = 0.61;
@@ -5767,6 +5788,11 @@ loadModel('assets/weapons/hands_fp.glb', gltf => {
   };
   ARMS = {
     scene:gltf.scene,
+    /** Turns the fist with the knife it holds. turn: the knife's, as the gun's own root sees it. */
+    holdKnife(turn){
+      const {at, turn:hand, fromKnife} = poses.knife;
+      at.copy(fromKnife.at).applyQuaternion(turn).add(KNIFE_IN_HAND); hand.copy(turn).multiply(fromKnife.turn);
+    },
     /** right and left are [at, grip, other grip, how far towards it]. */
     pose(vm, root, right, left, sinceShot){
       if (gltf.scene.parent !== root){ root.add(gltf.scene); for (const o of vm.boxHands) o.visible = false; }
@@ -5851,7 +5877,8 @@ function useGunModel(w, g, gltf){
   vm.boxHands = [rh, lh];
   const slide = rig.at('Slide_Animated'), root = rig.at('Weapon_Root'), RH = rig.at('Hand_Right').position, LH = rig.at('Hand_Left').position;
   const grip = (side, at, when, clip, t) => {
-    const [other, ...times] = when && when[clip] || [''];
+    const all = when && when[clip] || [''];   // one change of grip, or a list of them
+    const [other, ...times] = Array.isArray(all[0]) ? [...all].reverse().find(w => t >= w[1]) || all[0] : all;
     return [at, grips+'_'+side, grips+'_'+other, other ? visit(t, ...times) : 0];
   };
   vm.animate = ({reload, draw, sinceShot, ads, cycle}) => {
@@ -5886,7 +5913,10 @@ const MOUNTS = {
   h50:    {small:[.0280,.012], under:[-.0150,0,-.085], mag:[.024,-.0045,-.2]},
   q9:     {under:[-.0150,0,-.085], mag:[.018,-.0045,-.2]},
   sniper: {muzzle:[.0190,-.745,1.05,1], brake:[-.672,.0190,.62], mag:[.032,-.046,0]},
-  sa8:    {mag:[.032,-.046,0]}
+  sa8:    {mag:[.032,-.046,0]},
+  mp5:    {sight:[.0375,-.010], scope:[.0375,-.045], muzzle:[.0120,-.406,.90,1], under:[-.0235,-.265,-.265], mag:[.030,-.205,.42]},
+  uzi:    {sight:[.0490,.058], muzzle:[.0100,-.250,.90,1], under:[-.0445,0,-.140], mag:[.035,-.160,0]},
+  ar10:   {sight:[.0478,-.010], scope:[.0478,-.045], muzzle:[.0113,-.648,.90,1], under:[-.0135,-.330,-.360], mag:[.030,-.156,.07]}
 };
 let attachShapes = null, attachWaiting = null;
 /** Calls back with the shapes, now or once they are here. */
@@ -9446,7 +9476,6 @@ const items = (() => {
     FLYING.push({kind, mesh, id:-1, was:new THREE.Vector3(), down:false, puff:0, clink:0});
   }
   const held = {knife:Melee.model(THREE)}, heldAt = new THREE.Vector3(), heldTurn = new THREE.Euler();
-  held.knife.rotation.order = 'YXZ';
   for (const k of ['frag','smoke','kit','knife']){ held[k] ||= GEAR_MODELS[k](); held[k].visible = false; if (k==='kit') held[k].scale.setScalar(.85); vmScene.add(held[k]); }
   let seen = new Set(), clouds = NONE, throwFor = -1, healFor = -1, stabFor = -1, stabWish = 0, lift = 0, blastT = 0;
   const blastAt = new THREE.Vector3(), RELEASE = Items.THROW.wind/60, DONE = (Items.THROW.wind+Items.THROW.recover)/60+.04, STABBED = (Melee.KNIFE.wind+Melee.KNIFE.recover)/60+.03;
@@ -9597,7 +9626,7 @@ const items = (() => {
   const KEYS = [[0,-.17,-.40,-.42],[.09,-.17,-.12,-.45],[.17,-.20,-.02,-.36],[RELEASE,-.09,.02,-.60],[.42,-.06,-.42,-.52]];
   /* A stab: back to the left shoulder, out in front of the chest, and away. Seconds, the hand, and how the knife points:
      up, to the left. Between stabs in gun game it waits at the first. */
-  const STAB = [[0,-.17,-.26,-.46,.60,-.50],[.055,-.26,-.20,-.36,.35,-.55],[Melee.KNIFE.wind/60,-.02,-.125,-.66,.10,.06],[.21,.01,-.15,-.63,.02,.16],[.40,-.17,-.34,-.46,.45,-.35],[.53,-.17,-.26,-.46,.60,-.50]];
+  const STAB = [[0,-.14,-.125,-.50,.70,-.45],[.055,-.25,-.15,-.38,.45,-.60],[Melee.KNIFE.wind/60,-.03,-.085,-.64,.30,-.10],[.21,.00,-.11,-.62,.22,.04],[.40,-.17,-.30,-.46,.50,-.35],[.53,-.14,-.125,-.50,.70,-.45]];
   const stabPose = [0,0,0,0,0];
   function stabAt(t){
     let n = 1; while (n<STAB.length-1 && t>STAB[n][0]) n++;
@@ -9636,10 +9665,10 @@ const items = (() => {
     if (lift<.002) lift = 0;
     const show = throwing() && throwFor<RELEASE ? (player.gear===Items.SMOKE ? 'smoke' : 'frag') : healing() ? 'kit' : player.blade || stabbing() && lift>.25 ? 'knife' : null;
     for (const k in held) held[k].visible = k===show && !player.dead && vmRoot.visible;
-    if (show){ handAt(heldAt); held[show].position.copy(heldAt); held[show].rotation.copy(show==='knife' ? heldTurn.set(stabPose[3], stabPose[4], 0) : show==='kit' ? heldTurn.set(.55,.42+Math.sin(healFor*2.3)*.06,.06) : heldTurn.set(.2-throwFor*3,.5,.35)); }
+    if (show){ handAt(heldAt); held[show].position.copy(heldAt); held[show].rotation.copy(show==='knife' ? heldTurn.set(stabPose[3], stabPose[4], 2) : show==='kit' ? heldTurn.set(.55,.42+Math.sin(healFor*2.3)*.06,.06) : heldTurn.set(.2-throwFor*3,.5,.35)); }
   }
   /* The hand that holds the magazine in a reload holds these too. */
-  const reach = new THREE.Vector3(), from = new THREE.Vector3(), PALM = new THREE.Vector3(0,-.06,0);
+  const reach = new THREE.Vector3(), from = new THREE.Vector3(), PALM = KNIFE_IN_HAND, knifeTurn = new THREE.Quaternion(), heldQ = new THREE.Quaternion();
   /** Takes the left hand off the gun, for as long as it is busy. left: see ARMS.pose(). */
   function leftHand(root, left){
     if (lift<.02) return left;
@@ -9649,7 +9678,9 @@ const items = (() => {
     for (const k in held) if (held[k].visible){                  // in the palm, wherever the hand has got to
       held[k].position.copy(from).add(PALM); root.localToWorld(held[k].position);
     }
-    return [from, left[3]<.5 || !left[2] ? left[1] : left[2], 'rifle_mag', lift];
+    const knife = held.knife.visible && ARMS;
+    if (knife) ARMS.holdKnife(root.getWorldQuaternion(knifeTurn).invert().multiply(vmScene.getWorldQuaternion(heldQ)).multiply(held.knife.quaternion));
+    return [from, left[3]<.5 || !left[2] ? left[1] : left[2], knife ? 'knife' : 'rifle_mag', lift];
   }
 
   /* ---- on the screen ---- */
@@ -10226,7 +10257,7 @@ function resetWorldState(){
 }
 /* Choosing guns: one of each kind, kept for next time. Not in gun game. */
 const racks = $('racks');
-['RIFLE','SHOTGUN','PISTOL','SNIPER'].forEach((kind, slot) => {
+['RIFLE OR SMG','SHOTGUN','PISTOL','SNIPER'].forEach((kind, slot) => {
   const rack = document.createElement('div'); rack.className = 'rack';
   rack.innerHTML = `<h3><b data-key-name="gun${slot+1}"></b>${kind}</h3>`;
   const shots = w => Math.round(60/(w.pumpTime || w.boltTime || 60/w.rpm));
@@ -10235,7 +10266,7 @@ const racks = $('racks');
     const card = document.createElement('button');
     card.type = 'button'; card.className = 'gun'; card.dataset.gun = w.number;
     card.innerHTML = `<img src="${gunPicture(w)}" alt=""><strong>${w.name}</strong><small>${w.blurb}</small>` +
-      bar('DAMAGE', w.damage*w.pellets, 160) + bar('SHOTS/MIN', shots(w), 800) + bar('ROUNDS', w.magSize, 30) + '<u></u>';
+      bar('DAMAGE', w.damage*w.pellets, 160) + bar('SHOTS/MIN', shots(w), 1200) + bar('ROUNDS', w.magSize, 30) + '<u></u>';
     card.addEventListener('click', () => {
       chooseGuns(pickedGuns().map((n, i) => i===slot ? w.number : n));
       try { localStorage.setItem(PICK_KEY, JSON.stringify(pickedGuns())); } catch(_){}
@@ -10272,12 +10303,13 @@ function showPick(){
 /* Attachments: the step after choosing guns. Each gun keeps its own. */
 const OWN_PARTS = {     // what each gun has on it already: sight, muzzle
   rifle:['Red dot','Standard barrel'], wr62:['Iron sights','Standard barrel'], shotgun:['Iron sights','Standard barrel'], ds12:['Iron sights','Standard barrel'],
-  pistol:['Iron sights','Standard barrel'], h50:['Iron sights','Standard barrel'], q9:['Red dot','Suppressor'], sniper:['Long scope','Standard barrel'], sa8:['Scope','Suppressor']};
+  pistol:['Iron sights','Standard barrel'], h50:['Iron sights','Standard barrel'], q9:['Red dot','Suppressor'], sniper:['Long scope','Standard barrel'], sa8:['Scope','Suppressor'],
+  mp5:['Iron sights','Standard barrel'], uzi:['Iron sights','Standard barrel'], ar10:['Iron sights','Standard barrel']};
 const zoomOf = w => Math.tan(75*PI/360)/Math.tan(w.adsFov*PI/360), better = (now, was) => (now>was?'+':'')+Math.round((now/was-1)*100)+'%';
 /* name, the number (more is better), what to write, and the longest bar. No writing: the change in percent. */
 const FIT_STATS = [
   ['Damage', w => w.damage*w.pellets, v => v, 160],
-  ['Shots a minute', w => 60/(w.pumpTime || w.boltTime || 60/w.rpm), v => Math.round(v), 800],
+  ['Shots a minute', w => 60/(w.pumpTime || w.boltTime || 60/w.rpm), v => Math.round(v), 1200],
   ['Rounds', w => w.magSize, v => v, 45],
   ['Full power to', w => w.falloffMin<1 ? Math.min(w.falloffStart, w.range) : w.range, v => Math.round(v)+' m', 60],
   ['Zoom', zoomOf, v => v.toFixed(1)+'x', 6.5],

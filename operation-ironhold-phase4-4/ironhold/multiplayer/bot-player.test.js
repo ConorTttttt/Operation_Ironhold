@@ -201,6 +201,13 @@ test('a bot takes the place of someone who leaves, with their guns and score',()
   assert.ok(pack(msg).b);assert.deepEqual(unpack(pack(msg)),JSON.parse(JSON.stringify(msg)));
   assert.equal(validateMessage({...msg,snapshot:{...s,standIns:['p4']}},'host'),false);
 });
+test('a bot handed an MP5, Uzi or AR-10 shoots and scores with it',()=>{
+  for(const [gun,id] of [[9,'mp5'],[10,'uzi'],[11,'ar10']]){
+    const g=leaving({guns:[gun,1,2,3]}),{core,m}=g;core.scoreLimit=1e6;g.gone.add('p3');g.run(8);
+    const was=core.score.p3,shot=new Set();g.run(25,()=>{for(const s of m.recentShots.p3.at(core.tick))shot.add(s.weapon);});
+    assert.ok(shot.has(id),id+': '+[...shot]);assert.ok(core.score.p3>was,id+' never scored');
+  }
+});
 test('they get the place back when they return, and their own inputs count again',()=>{
   const g=leaving(),{core,m}=g;g.run(1);g.gone.add('p3');g.run(12);assert.ok(m.stood.has('p3'));
   const score=core.score.p3,life=core.players.p3.lifeId;g.gone.delete('p3');g.run(.5);

@@ -96,5 +96,5 @@ test('a practice bot brings other guns than the player, whatever they chose',()=
   }
   const m=new HostMatch({mode:'pvp',env:flat,weapons,worldRayDistance:()=>Infinity,send(){},rivals:['p2']});
   m.reset({matchId:'m1',matchRevision:1});m.setReady([4,1,2,3],[0,0,0,0]);
-  const {p1,p2}=m.core.players;assert.equal(p2.guns[0],0);assert.equal(p2.guns[1],5);assert.equal(Drops.same(p1,{...Drops.gunAt(p2,2)}),false);
+  const {p1,p2}=m.core.players;assert.ok(Arsenal.slotOf(p2.guns[0])===0&&p2.guns[0]!==4);assert.equal(p2.guns[1],5);assert.equal(Drops.same(p1,{...Drops.gunAt(p2,2)}),false);
 });

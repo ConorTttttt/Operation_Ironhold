@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[3] / 'assets'
 OUT = ROOT / 'textures' / 'high'
 S = 1024
 step = art.step
-GUNS = ['m4_carbine', 'ks12_shotgun', 'p9_pistol', 'sr7_sniper', 'wr62_rifle', 'ds12_shotgun', 'h50_pistol', 'q9_pistol', 'sa8_sniper']
+GUNS = ['m4_carbine', 'ks12_shotgun', 'p9_pistol', 'sr7_sniper', 'wr62_rifle', 'ds12_shotgun', 'h50_pistol', 'q9_pistol', 'sa8_sniper', 'mp5_smg', 'uzi_smg', 'ar10_rifle']
 
 # ---- the shared wear ----
 def wear():
@@ -213,7 +213,7 @@ def gun(name):
     soot = 1.0 * step(reach, 0, P[:, 2] - muzzle[2]) * (1 - .6 * step(0, .03, muzzle[2] - P[:, 2]))
     soot = np.maximum(soot, .85 * ball(P, out - [out[0] * .3, 0, 0], .020, .024, .055 if not pistol else .035))
     hands = ball(P, [0, grip[1] + .01, grip[2] - .005], .06, .075, .055) + .7 * ball(P, [0, left[1] + .045, left[2]], .08, .075, .10) * (0 if pistol else 1)
-    if name in ('sr7_sniper', 'sa8_sniper', 'm4_carbine', 'ks12_shotgun', 'ds12_shotgun', 'wr62_rifle'):
+    if name in ('sr7_sniper', 'sa8_sniper', 'm4_carbine', 'ks12_shotgun', 'ds12_shotgun', 'wr62_rifle', 'ar10_rifle'):
         hands = hands + .5 * step(.22, .29, P[:, 2]) * step(.2, .8, N[:, 1])                      # a cheek on the stock
     zones = np.clip(.5 + .5 * soot - .42 * np.clip(hands, 0, 1) * (1 - soot), 0, 1)
 

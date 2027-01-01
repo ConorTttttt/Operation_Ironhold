@@ -11,10 +11,11 @@
 })(typeof globalThis!=='undefined'?globalThis:this,function(){
   'use strict';
   /* In ticks: wind, from the press to the hit; recover, until the gun is back up; hold, how long a
-   * press waits for hands that are still busy. front and back: damage. reach: metres between two
+   * press waits for hands that are still busy. front and back: damage. Two from
+   * the front kill a player in armour and the toughest soldier; only Survival's first, weak ones fall to one. reach: metres between two
    * bodies' middles. rise: how much higher or lower the other may stand. wide: how far off the
    * middle of the view, and behind: how far from straight behind, in radians. */
-  const KNIFE=Object.freeze({wind:8,recover:26,hold:10,front:80,back:400,reach:2.1,rise:1.3,wide:.85,behind:1.05,draw:24});
+  const KNIFE=Object.freeze({wind:8,recover:26,hold:10,front:78,back:400,reach:2.1,rise:1.3,wide:.85,behind:1.05,draw:24});
   /** Radians between the way `yaw` looks and the way from a to b. */
   const off=(yaw,a,b)=>{const t=Math.atan2(a.x-b.x,a.z-b.z)-yaw;return Math.abs(Math.atan2(Math.sin(t),Math.cos(t)));};
   /** Is a standing behind b, who looks along b.yaw? */
@@ -42,7 +43,7 @@
   function model(THREE){
     if(!shapes){
       const mat=(color,roughness,metalness)=>new THREE.MeshStandardMaterial({color:new THREE.Color(color).convertSRGBToLinear(),roughness,metalness});
-      const steel=mat(0xb4b9bd,.34,.55),dark=mat(0x24272a,.55,.3),rubber=mat(0x2b2c27,.88,0);
+      const steel=mat(0x83898e,.38,.6),dark=mat(0x24272a,.55,.3),rubber=mat(0x2b2c27,.88,0);
       // Seen from the side: a straight back that drops to the point, and a curved edge.
       const side=new THREE.Shape();side.moveTo(0,.013);side.lineTo(.105,.013);side.quadraticCurveTo(.140,.010,.168,-.004);
       side.quadraticCurveTo(.140,-.017,.108,-.018);side.lineTo(.018,-.018);side.lineTo(.012,-.011);side.lineTo(0,-.011);side.closePath();
