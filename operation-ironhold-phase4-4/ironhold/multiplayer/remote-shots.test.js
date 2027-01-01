@@ -71,3 +71,8 @@ test('the connection lets through every snapshot the host sends in a second',()=
     assert.ok(limit>=60/require('./hit-authority.js').LAG_COMPENSATION.snapshotTicks*1.25,f);
   }
 });
+
+test('a shot with a lower number is new once someone else plays that place',()=>{
+  const p=new Pending(),shot=(seq,tick)=>({seq,tick});assert.equal(p.add([shot(57,100),shot(58,105)]).length,2);
+  assert.equal(p.add([shot(57,100),shot(58,105)]).length,0);assert.deepEqual(p.add([shot(1,500)]),[shot(1,500)]);assert.equal(p.add([shot(1,500)]).length,0);assert.equal(p.add([shot(2,505),shot(3,510)]).length,2);
+});

@@ -24,7 +24,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms)),check=(ok,what)=>{if(!ok)throw 
     await sleep(500);await h.click('#'+game);await h.waitForFunction(()=>groupShow.textContent.length>10);
     const code=await h.textContent('#groupShow');
     for(const p of js){await p.fill('#code',code);await p.click('#join button');await p.waitForFunction(()=>!lobby.hidden);}
-    await h.waitForFunction(n=>lobbyList.children.length===n,count);await h.click('#go');
+    await h.selectOption('#fill','');await h.waitForFunction(n=>lobbyList.children.length===n,count);await h.click('#go');
     for(const p of pages)await p.waitForURL(/index\.html\?/,{timeout:25000,waitUntil:'commit'});
     await until('loading',()=>document.readyState==='complete'&&typeof localMP!=='undefined'&&typeof startGame==='function');
     // Drawing without a graphics card is slow, so only pictures are drawn.

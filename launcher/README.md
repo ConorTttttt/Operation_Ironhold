@@ -17,6 +17,8 @@ In the lobby for 2v2 and free-for-all, the host chooses who takes the places nob
 
 Bots run in the background match on the host's PC and use no connection, so they take the last player numbers and can't host. If another player takes over as host, their PC runs the bots from then on. `multiplayer/bot-player.js` has the bots, and `tests/bots.cjs` plays whole matches with them.
 
+Someone who leaves a match, or is out of contact for six seconds, is replaced by a bot of the same level. It takes over their place, score and guns. They get the place back with a new life as soon as they return. In a rematch the bot readies up for them. With empty places left empty, nobody is replaced. If only two people are playing and the one who hosts leaves, the match still ends.
+
 ## How it works
 
 - `main.cjs` unpacks the game, launcher and network driver to the player's app data folder and starts `app.cjs`.

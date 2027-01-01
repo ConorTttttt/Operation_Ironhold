@@ -25,6 +25,7 @@
     hard:Object.freeze({react:.24,lag:6,error:.028,settle:.7,turnRate:9,burst:[5,10],rest:[.14,.32],tap:.19,head:.35,aimAt:.44,strafe:1,sprint:true,items:.6})
   });
   /* How it likes to use each gun: the distance it tries to keep, and how often it picks it. */
+  const KINDS=['rifle','shotgun','pistol','sniper']; // what is on each of the four keys
   const GUNS=Object.freeze({rifle:{range:14,pick:5},shotgun:{range:5,pick:2},pistol:{range:11,pick:2},sniper:{range:26,pick:1}});
 
   /* ---- finding its way ---------------------------------------------------- */
@@ -110,7 +111,8 @@
   class Brain{
     constructor({world,body,weapons,skill='regular',random=Math.random,paths=null,turnOf=0}){
       // turnOf: 0 to 3. Looking around is the slow part, so several bots take turns at it.
-      Object.assign(this,{world,weapons,random,turnOf,skill:SKILLS[skill]||SKILLS.regular});
+      // It uses the standard guns, or the ones chosen by the player whose place it takes.
+      Object.assign(this,{world,all:weapons,weapons:weapons.slice(0,4),random,turnOf,skill:SKILLS[skill]||SKILLS.regular});
       this.paths=paths||new Paths(world,body);
       this.foeId=null;this.pickAt=0;this.lifeId=null;this.seq=0;this.shots=0;this.reload=0;this.jump=0;this.toss=0;this.smoke=[];this.newLife(null);
     }
@@ -120,7 +122,8 @@
       this.sees=false;this.onTarget=0;this.unseen=Infinity;this.known=null;this.way=[];this.goal=null;this.thinkAt=0;
       this.trail=[];this.off={x:0,y:0,goalX:0,goalY:0,until:0};
       this.side=this.random()<.5?1:-1;this.sideFor=0;this.pause=0;this.left=0;this.nextShot=0;this.stuck=0;this.was=null;this.stale=0;this.foeHealth=0;this.duck=false;this.wishFor=0;this.heal=false;this.tossUntil=0;
-      const guns=this.weapons.map((w,i)=>[i,GUNS[w.id]?.pick||0]);
+      if(p?.guns)this.weapons=p.guns.map(n=>this.all[n]);
+      const guns=this.weapons.map((w,i)=>[i,GUNS[KINDS[i]].pick]);
       let n=this.random()*guns.reduce((t,g)=>t+g[1],0);
       this.gun=(guns.find(g=>(n-=g[1])<0)||[0])[0];
       this.heardShot=-1;this.faceUntil=0;this.high=this.random()<this.skill.head;
@@ -179,7 +182,7 @@
       if(!me.alive)return {input:idle};
       // The match may choose the gun, as in a mode where it is earned.
       this.wishFor=me.weapon===this.gun?0:this.wishFor+1;if(this.wishFor>45){this.gun=idle.weapon=me.weapon;this.wishFor=0;}
-      const gun=this.weapons[me.weapon],like=GUNS[gun.id]||GUNS.rifle;
+      const gun=this.weapons[me.weapon],kind=KINDS[me.weapon],like=GUNS[kind];
       const eye=this.eye(me),dist=Math.hypot(foe.x-me.x,foe.y-me.y,foe.z-me.z);
       this.trail.push({x:foe.x,y:foe.y,z:foe.z});if(this.trail.length>s.lag+1)this.trail.shift();
       this.notice({me,foe,eye,dist,tick,shots});
@@ -209,7 +212,7 @@
           this.side=this.random()<s.strafe?(this.random()<.7?-this.side||1:this.side||1):0;
           this.duck=this.skill!==SKILLS.easy&&dist>12&&this.random()<.2;
         }
-        const steady=gun.id==='sniper'&&tick>=this.nextShot-12;     // stands still to take the shot
+        const steady=kind==='sniper'&&tick>=this.nextShot-12;     // stands still to take the shot
         forward=steady||Math.abs(dist-keep)<2.5?0:Math.sign(dist-keep);
         strafe=steady?0:this.side;
         if(!this.open(me,forward,strafe)){
@@ -241,7 +244,7 @@
       if(!busy&&me.reserve>0&&(me.mag===0||(this.unseen>1.5&&me.mag<gun.magSize*.5)))this.reload++;
       if(me.mag===0&&me.reserve===0&&!busy)this.gun=this.weapons.findIndex((w,i)=>me.inventory?.[i]&&me.inventory[i].mag+me.inventory[i].reserve>0);
       if(this.gun<0)this.gun=me.weapon;
-      const ads=this.sees&&!busy&&(gun.id==='sniper'||(gun.id!=='shotgun'&&dist>9));
+      const ads=this.sees&&!busy&&(kind==='sniper'||(kind!=='shotgun'&&dist>9));
       const input={...idle,forward,strafe,sprint,yaw:this.yaw,pitch:this.pitch,crouch:engaged&&this.duck&&!forward,ads,
         weapon:this.gun,reloadPress:this.reload,jumpPress:this.jump,throwPress:this.toss,heal:this.heal};
       let shot=null;
@@ -252,7 +255,7 @@
         if(gun.auto){
           if(this.left<=0)this.left=Math.round(this.between(s.burst));
           this.nextShot=tick+(--this.left>0?Math.ceil(3600/gun.rpm):this.between(s.rest)/TICK);
-        }else this.nextShot=tick+((gun.pumpTime||gun.boltTime||0)+s.tap*(.8+this.random()*.5))/TICK;
+        }else this.nextShot=tick+Math.max(60/gun.rpm,(gun.pumpTime||gun.boltTime||0)+s.tap*(.8+this.random()*.5))/TICK;
       }
       return {input,shot};
     }
@@ -384,15 +387,22 @@
   }
   /** Puts bots in some places of a match of three or four. `net` is the connection to the
    *  real players, which already says who each message is to and from, or null when there
-   *  are none. Messages for a bot never reach it. */
+   *  are none. Messages for a bot never reach it. What bots say is marked with `bot`.
+   *  standIn(id,yes) has a bot play for one of those players for a while, without cutting
+   *  them off: messages for them go to both. */
   function fill(net,{ids,...options}){
     const all=net||{onmessage:null,postMessage(){},close(){}},paths=new Paths(options.world,options.body);
     const bots=Object.fromEntries(ids.map((id,i)=>[id,connect({...options,paths,me:id,turnOf:i})]));
     const send=all.postMessage.bind(all),close=all.close.bind(all);
-    for(const id of ids)bots[id].onmessage=({data})=>all.onmessage?.({data,from:id});
-    all.postMessage=(m,to)=>{if(bots[to])bots[to].postMessage(m);else send(m,to);};
+    const standing={},listen=(id,bot)=>{bot.onmessage=({data})=>all.onmessage?.({data,from:id,bot:true});return bot;};
+    for(const id of ids)listen(id,bots[id]);
+    all.postMessage=(m,to)=>{if(bots[to])bots[to].postMessage(m);else{send(m,to);standing[to]?.postMessage(m);}};
+    all.standIn=(id,yes)=>{
+      standing[id]?.close();delete standing[id];
+      if(yes)standing[id]=listen(id,connect({...options,paths,me:id,turnOf:id.slice(1)%4}));
+    };
     all.nudge=()=>{for(const id of ids)bots[id].nudge();};
-    all.close=()=>{for(const id of ids)bots[id].close();close();};
+    all.close=()=>{for(const bot of [...Object.values(bots),...Object.values(standing)])bot.close();close();};
     return all;
   }
   return Object.freeze({connect,fill,Brain,Paths,SKILLS});
