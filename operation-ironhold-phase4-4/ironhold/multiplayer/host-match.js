@@ -52,8 +52,9 @@
   const STAND_IN_MS=6000; // silent for this long, a bot takes over
   const AWAY_MS=3000,MAX_SHOTS=8; // the newest shots in one snapshot, so it fits a packet
   class HostMatch{
-    constructor({mode,rules='duel',env,weapons,worldRayDistance,surfaceAt=()=>null,send,hooks={},bufferHost=false,ids=['p1','p2'],host='p1',teams=null,bots=[],standIn=null}){
-      Object.assign(this,{standIn,stood:new Set(),bots,bufferHost,mode,rules,env,weapons,worldRayDistance,surfaceAt,send,hooks,ids,host,teams});
+    constructor({mode,rules='duel',env,weapons,worldRayDistance,surfaceAt=()=>null,send,hooks={},bufferHost=false,ids=['p1','p2'],host='p1',teams=null,bots=[],standIn=null,rivals=[]}){
+      // rivals: bots that bring other guns than the host player, who practises alone.
+      Object.assign(this,{rivals,standIn,stood:new Set(),bots,bufferHost,mode,rules,env,weapons,worldRayDistance,surfaceAt,send,hooks,ids,host,teams});
       this.clients=ids.filter(id=>id!==host);this.peers=Object.fromEntries(this.clients.map(id=>[id,newPeer()]));
       // In Survival the others also play on, even with two players or alone.
       const waves=!!Duo.RULES[rules]?.waves;
@@ -111,7 +112,7 @@
       }
     }
     /** guns: the four the host player chose, by number; kit is what is fitted to them. See arsenal.js, items.js for gear, and gun-skins.js for skins. */
-    setReady(guns,kit,gear=0,skins){if(guns)this.core.setGuns(this.host,guns,kit);this.core.setGear(this.host,gear);if(skins)this.core.setSkins(this.host,skins);this.core.setReady(this.host);}
+    setReady(guns,kit,gear=0,skins){if(guns){this.core.setGuns(this.host,guns,kit);for(const id of this.rivals)this.core.setGuns(id,Arsenal.others(guns,this.core.random));}this.core.setGear(this.host,gear);if(skins)this.core.setSkins(this.host,skins);this.core.setReady(this.host);}
     queuedBy(id){return this.shotQueue.reduce((n,s)=>n+(s.id===id),0);}
     /** view: the tick the host player's screen was showing, if it runs behind. */
     fire({seq,aim,weapon,view}){

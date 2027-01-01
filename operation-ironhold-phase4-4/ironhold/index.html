@@ -318,6 +318,10 @@
   .gun u{display:block;text-decoration:none;font-size:11px;line-height:1.35;color:var(--amber);margin-top:5px;}
   .gun u:empty{display:none;}
   /* grenade and medical kit, one row over the guns, where it needs no scrolling */
+  #mapRow{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px;position:relative;z-index:1;margin-bottom:14px;} #mapRow[hidden]{display:none;}
+  #mapRow h3{margin:0 6px 0 0;font-size:11px;letter-spacing:.3em;font-weight:700;color:rgba(223,230,236,.62);}
+  #mapRow button{padding:7px 14px;font:inherit;font-size:12px;letter-spacing:.08em;color:#dfe6ec;background:rgba(12,16,20,.6);border:1px solid rgba(223,230,236,.25);cursor:pointer;}
+  #mapRow button:hover{border-color:var(--amber);} #mapRow button[aria-pressed=true]{color:var(--amber);border-color:var(--amber);}
   #gearRow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px 14px;width:min(1320px,94vw);position:relative;z-index:1;margin-bottom:14px;}
   #gearRow h3{margin:0;font-size:11px;letter-spacing:.3em;font-weight:700;color:rgba(223,230,236,.62);} #gearRow h3 b{color:var(--amber);margin-right:8px;}
   #gearRow h3:first-child{grid-column:span 2;}
@@ -664,6 +668,7 @@
   <div class="eyebrow">ARMOURY</div>
   <div class="title">CHOOSE YOUR GUNS</div>
   <div class="rule"></div>
+  <div id="mapRow" role="group" aria-label="Map" hidden></div>
   <div id="gearRow"></div>
   <div id="racks"></div>
   <div class="keys-end"><button type="button" class="btn" id="fitBtn">ATTACHMENTS</button><button type="button" class="btn" id="skinBtn">SKINS</button><button type="button" class="btn" id="deployBtn">DEPLOY</button></div>
@@ -6437,7 +6442,7 @@ function updateSoldiers(dt){
       if (e.deathDir !== undefined) d.set(Math.sin(e.deathDir), 0, Math.cos(e.deathDir));
       s.die(d, e.deathHead);
     }
-    if (survival.on) survival.dress(e);
+    if (survival.on || missionGuns.on) survival.dress(e);
     s.root.visible = e.obj.visible || s.dead;
     soldierDetail(p, soldierRange(s) <= second);
     s.update(Object.assign(_foePose, {x:e.obj.position.x, y:e.obj.position.y, z:e.obj.position.z, yaw:e.obj.rotation.y,
@@ -6579,7 +6584,7 @@ function spawnEnemies(){
     };
     dressSoldier(parts, i);
     for (const m of parts.hitboxes) m.userData.enemy = e;
-    if (survival.on) survival.wait(e);
+    if (survival.on) survival.wait(e); else if (missionGuns.on) missionGuns.arm(e);
     enemies.push(e);
   }
   rebuildHitMeshes();
@@ -7816,6 +7821,7 @@ function killEnemy(e, head, dir, by){
   rebuildHitMeshes();
   G.kills++;
   if (survival.on) return survival.fell(e, head, by);
+  if (missionGuns.on) missionGuns.fell(e);
   if (head && !localMP) G.headshots++;   // multiplayer credits the shooter, see countHit
   killFeed(e.name, head);
   SFX.killChime(head);
@@ -7967,7 +7973,7 @@ function enemyShoot(e, atPoint){
   dir.addScaledVector(rgt, Math.cos(a)*r).addScaledVector(upv, Math.sin(a)*r).normalize();
 
   enemyMuzzleFlash(muzzle, dir); e.p.soldier?.fire();
-  SFX.gunshot(survival.on ? GUNS[e.gun].sound : Math.random()<0.5?'rifle':'pistol', muzzle);
+  SFX.gunshot(e.gun ? GUNS[e.gun].sound : survival.on ? 'rifle' : Math.random()<0.5?'rifle':'pistol', muzzle);
 
   /* trace against the world, then test the player capsule */
   losRay.set(muzzle, dir); losRay.far = 90;
@@ -8010,7 +8016,7 @@ function enemyShoot(e, atPoint){
   }
 
   if (clearPath){
-    const dmg = survival.on ? survival.damage(e, dist) : rand(5.5, 9.0) * clamp(1 - Math.max(0,dist-25)/55, 0.5, 1);
+    const dmg = survival.on ? survival.damage(e, dist) : e.gun ? missionGuns.damage(e, dist) : rand(5.5, 9.0) * clamp(1 - Math.max(0,dist-25)/55, 0.5, 1);
     if(remote && localMP?.isHost) localMP.damageRemoteFromAI(dmg, e);
     else damagePlayer(dmg, e.obj.position);
   } else if (hits.length){
@@ -8190,7 +8196,7 @@ function updateEnemy(e, dt){
   const toP = _ePos.clone().sub(obj.position);
   const distToP = toP.length();
   let desiredX=0, desiredZ=0, moveSpeed=0, onPath=false;
-  const style = window.IronholdSurvival.styleOf(e.gun||0);   // in missions everyone shoots a rifle
+  const style = window.IronholdSurvival.styleOf(e.gun||0);   // with others against the ten, everyone shoots a rifle
 
   /* ---------- state machine ---------- */
   if (e.state===ST.ALERT){
@@ -9409,7 +9415,7 @@ const ground = (() => {
     for (const [x,z,t] of [[.17,.03,.35],[.19,-.07,-.2]]){ put(.032,.028,.16,steel,x,.014,z,t); put(.014,.012,.03,brass,x-Math.sin(t)*.09,.016,z-Math.cos(t)*.09,t); }
     return g;
   })();
-  let offered = null, heldFor = 0, took = false, was = null, gotT = 0;
+  let offered = null, heldFor = 0, took = false, was = null, gotT = 0, fullFor = 0;
   const shown = {};
   const set = (id, text) => { if (shown[id]!==text){ shown[id] = text; $(id).textContent = text; } };
   const gone = (id, o) => { scene.remove(o.group); lying.delete(id); };
@@ -9453,13 +9459,16 @@ const ground = (() => {
     if (now && was && now.life===was.life && now.guns===was.guns && now.spare>was.spare){ gotT = 1.6; SFX.ammo(); }
     was = now;
   }
-  const free = () => G.running && !G.paused && !player.dead && player.switching<=0 && !items.throwing() && localMP.isPlaying();
+  /* who keeps the list: the host of a match, or this page in the mission */
+  const keeper = () => localMP || missionGuns;
+  const free = () => G.running && !G.paused && !player.dead && player.switching<=0 && !items.throwing() && keeper().isPlaying();
   function take(){
-    if (!localMP || !offered || !free()) return false;
-    items.stopHealing(); localMP.requestTake(offered.id); return true;
+    if (!offered || !free()) return false;
+    items.stopHealing(); keeper().requestTake(offered.id); return true;
   }
-  function prompt(){
-    const el = $('takeBar'), can = offered && free(); el.classList.toggle('on', !!can);
+  function prompt(twin){
+    const el = $('takeBar'), can = offered && free(), have = !can && twin && free(); el.classList.toggle('on', !!(can || have));
+    if (have){ set('takeText', GUNS[twin.gun].name); set('takeMore', 'YOU HAVE THIS GUN ALREADY'); }
     if (!can) return;
     const w = GUNS[offered.gun], key = keyNameOf('pickup'), hold = !key && device==='pad' && keyNameOf('reload');
     const extras = window.IronholdArsenal.fittedTo(offered.gun, offered.kit).map(a => a.name);
@@ -9476,18 +9485,67 @@ const ground = (() => {
     },
     /** The button that took a gun is still down, which shouldn't also reload it. */
     justTook: () => took,
-    clear(){ for (const [id, o] of lying) gone(id, o); offered = was = null; gotT = 0; keepReady(null); },
+    clear(){ for (const [id, o] of lying) gone(id, o); offered = was = null; gotT = fullFor = 0; keepReady(null); },
     frame(dt){
-      if (!localMP || localMP.gunGame) return;
-      const list = G.started ? localMP.drops() : [], me = G.started ? localMP.myState() : null;
+      if (localMP?.gunGame) return;
+      const k = keeper(), list = G.started ? k.drops() : [], me = G.started ? k.myState() : null;
       draw(list, dt); notice(me);
       offered = me?.alive && me.only===undefined ? Drops.offer(me, list) : null;
       const near = offered || me?.alive && Drops.offer(me, list, 9);
       if (near) keepReady(near.gun, near.skin);
-      prompt(); gotT = Math.max(0, gotT-dt); $('ammoGot').classList.toggle('on', gotT>0);
+      prompt(me?.alive && me.only===undefined && list.find(d => Drops.away(me, d)<=Drops.DROP.take && Drops.same(me, d)));
+      /* whoever has room for ammunition gets it at once, so if it is still there, they are full */
+      fullFor = me?.alive && list.some(d => d.ammo && Drops.away(me, d)<=Drops.DROP.walk) ? fullFor+dt : 0;
+      gotT = Math.max(0, gotT-dt); if (gotT>0) set('ammoGot', '+ AMMO'); else if (fullFor>.5) set('ammoGot', 'AMMO FULL');
+      $('ammoGot').classList.toggle('on', gotT>0 || fullFor>.5);
     }
   };
 })();
+
+/* The same in the mission, where this page is alone and no match keeps the list. The ten soldiers
+   carry other guns than the player's, so that there is something to take from every one of them. */
+const missionGuns = (() => {
+  const Drops = window.IronholdDrops, Arsenal = window.IronholdArsenal, NONE = [0,0,0,0];
+  const KEYS = [0,1,0,2,0,3,0,1,0,2], WAVE = 4;                // which key each one's gun is on; about a rifle's damage in Survival's wave 4
+  let list = [], next = 1, taken = false, env = null;
+  const style = e => window.IronholdSurvival.styleOf(e.gun);
+  const mine = () => ({alive:!player.dead, lifeId:0, x:player.pos.x, y:player.pos.y, z:player.pos.z, weapon:player.weapon,
+    guns:pickedGuns(), kit:pickedKit(), skins:pickedSkins(), inventory:WEAPONS.map(w => ({mag:w.mag, reserve:w.res}))});
+  const keep = p => { p.inventory.forEach((a, i) => { WEAPONS[i].mag = a.mag; WEAPONS[i].res = a.reserve; }); updateAmmoUI(); };
+  const leave = (at, gun, ammo) => list.push({id:next++, ...gun, ...at, ammo});
+  return {
+    get on(){ return !localMP; },
+    arm(e){ e.gun = Arsenal.others(savedPick())[KEYS[e.idx]]; e.rounds = style(e).rounds; needSoldierGun(e.gun); },
+    damage:(e, dist) => window.IronholdSurvival.hitDamage(e.gun, dist, WAVE),
+    fell(e){
+      env = env || window.IronholdMapCollision.motorEnv(window.IronholdMapCollision.create({THREE, colliders, worldSolid, groundMesh, ceilMesh}), {radius:P_RADIUS, standHeight:STAND_H});
+      const gun = GUNS[e.gun].base, {x, y, z} = e.obj.position;
+      leave(Drops.beside(env, {x, y, z, yaw:e.yaw}, STAND_H), {gun:e.gun, kit:0, skin:0, mag:clamp(Math.round(e.rounds/style(e).rounds*gun.magSize),1,gun.magSize), reserve:gun.magSize}, true);
+      e.p.gun.visible = false;                                 // the simple shape that is thrown from the hands until the real gun has loaded
+    },
+    drops: () => list, myState: mine, isPlaying: () => G.started && !G.over,
+    requestTake(id){
+      const p = mine(), d = list.find(d => d.id===id);
+      if (!d || Drops.away(p, d)>Drops.DROP.take || Drops.same(p, d)) return;
+      const old = Drops.swap(p, d); list = list.filter(o => o!==d); leave({x:d.x, y:d.y, z:d.z}, old, d.ammo);
+      chooseGuns(p.guns || Arsenal.DEFAULT, p.kit || NONE, p.skins || NONE); taken = true; keep(p); drawGun(p.weapon);
+    },
+    /** Ammunition is picked up by walking over it. */
+    step(){
+      if (player.dead || !list.some(d => d.ammo)) return;
+      const p = mine();
+      for (const d of list) if (d.ammo && Drops.away(p, d)<=Drops.DROP.walk && Drops.addAmmo(p, (_, i) => WEAPONS[i])){ d.ammo = false; keep(p); }
+    },
+    /** Back to the guns that were chosen, for the next try. */
+    clear(){ list = []; if (taken){ taken = false; chooseGuns(savedPick()); } }
+  };
+})();
+/** A gun just taken from the ground comes up into view. */
+function drawGun(slot){
+  setADS(false); for (const w of WEAPONS) w.vm.group.visible = false;
+  player.weapon = slot; player.switchTo = -1; player.reloadT = player.pumpT = player.boltT = player.fireCooldown = 0; player.triggerHeld = false; player.clickBuf = 0;
+  const w = WEAPONS[slot]; w.vm.group.visible = true; player.switching = w.drawTime; SFX.draw(w.sound); updateAmmoUI();
+}
 
 /* =========================================================================
    SURVIVAL
@@ -9657,7 +9715,7 @@ const survival = (() => {
    19. GAME FLOW
    ========================================================================= */
 function resetWorldState(){
-  if (localMP) localMP.returnGuns();
+  if (localMP) localMP.returnGuns(); else missionGuns.clear();
   ground.clear();
   for (const w of WEAPONS){ w.mag=w.magSize; w.res=w.reserve; w.spread=w.spreadBase; w.semi=false;
                             w.vm.group.visible=false; }
@@ -9910,7 +9968,7 @@ function drawSkinScreen(){
 }
 function openArmoury(){
   $('fitting').classList.add('hide'); $('skins').classList.add('hide'); UI.startScreen.classList.add('hide'); UI.endScreen.classList.add('hide');
-  if (localMP) localMP.returnGuns();
+  if (localMP) localMP.returnGuns(); else missionGuns.clear();
   $('armoury').classList.remove('hide'); showPick(); $('deployBtn').focus();
 }
 for (const id of ['deployBtn','fitDeploy','skinDeploy']) $(id).addEventListener('click', () => { SFX.init(); startGame(); });
@@ -10467,9 +10525,7 @@ const localMP = (() => {
     }
     previousLifeId=p.lifeId;
     if(drawTaken){
-      drawTaken=false;setADS(false);for(const w of WEAPONS)w.vm.group.visible=false;
-      player.weapon=p.weapon;player.switchTo=-1;player.reloadT=player.pumpT=player.boltT=player.fireCooldown=0;player.triggerHeld=false;player.clickBuf=0;
-      const w=WEAPONS[p.weapon];w.vm.group.visible=true;player.switching=w.drawTime;SFX.draw(w.sound);updateAmmoUI();
+      drawTaken=false;drawGun(p.weapon);
     }
     if((lifeChanged||(!player.switching&&player.switchTo<0))&&player.weapon!==p.weapon&&WEAPONS[p.weapon]){
       if((gunGameOn||p.only!==undefined)&&!lifeChanged&&p.alive)switchWeapon(p.weapon,true); // put the old gun away and draw the new one
@@ -10537,7 +10593,7 @@ const localMP = (() => {
   }
   function startPageHost(){
     const duel=mode==='pvp'?window.IronholdSpawns.duelOptions(mapCollision,body,rules):{};
-    match=new window.IronholdHostMatch.HostMatch({mode,rules,ids,bots,standIn:standIns?(id,yes)=>channel.standIn(id,yes):null,host:me,teams,env:{...motorEnv,...duel},weapons:GUNS.map(w=>w.base),send,
+    match=new window.IronholdHostMatch.HostMatch({mode,rules,ids,bots,rivals:solo?ids.filter(id=>id!==me):[],standIn:standIns?(id,yes)=>channel.standIn(id,yes):null,host:me,teams,env:{...motorEnv,...duel},weapons:GUNS.map(w=>w.base),send,
       worldRayDistance:mapCollision.worldRayDistance,surfaceAt:mapCollision.surfaceAt,hooks:{...enemyHooks,hit:hostHit,hurt,news,shot:s=>other(s.by||'p2').incoming.add([s]),
         ticked(core){items.push(core.tick,match.items.list());noteAway(core.ids.filter(id=>core.away.has(id)),[...match.stood]);for(const o of others)o.showAvatar(isAway(o.id)?null:{...core.players[o.id],pose:stability.poseOf(core.players[o.id],core.tick)});localView.tick(core.players[me]);showHost(core.players[me]);},
         finished:core=>hostFinished(mode==='coop'?!survivalOn&&G.kills>=10:core.leaders().includes(me))}});
@@ -11020,6 +11076,23 @@ const localMP = (() => {
       drawCalls:renderer.info.render.calls,remoteBufferFrames:remoteTimeline.length,remoteDelayMs:isClient?remoteTimeline.delay:null,
       acknowledgedInputSeq:lastInputAck,pendingInputs:unackedInputs.length})};
 })();
+/* On your own, the map can be changed here too. It is built as the page opens, so another one is another page. */
+if (!localMP || localMP.solo){
+  const Maps = window.IronholdMaps, row = $('mapRow'), title = document.createElement('h3');
+  title.textContent = 'MAP'; row.append(title); row.hidden = false; $('regunBtn').textContent = 'CHANGE GUNS OR MAP';
+  for (const m of Maps.LIST){
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = m.name; b.dataset.map = m.id;
+    b.setAttribute('aria-pressed', String(m.id===MAP.id));
+    b.addEventListener('click', () => {
+      if (m.id===MAP.id) return;
+      try { localStorage.setItem('ironhold-map', m.id); } catch(_){}        // the start page's choice, see launcher/page.html
+      const q = new URLSearchParams(location.search);
+      if (localMP) q.set('room', Maps.roomFor(m.id, 'practice-'+Math.random().toString(36).slice(2,10))); else q.set('map', m.id);
+      location.search = q;
+    });
+    row.append(b);
+  }
+}
 if(localMP)window.ironholdLocalMPStats=()=>localMP.stats();
 
 /* =========================================================================
@@ -11503,7 +11576,7 @@ function frame(now){
   dustField.camPos.value.copy(camera.position);
   skyUniforms.uTime.value = now*0.001;
   updateSunShafts();
-  if (!localMP && G.running && !G.over) items.stepMission(dt);
+  if (!localMP && G.running && !G.over) { items.stepMission(dt); missionGuns.step(); }
   items.frame(dt, now); ground.frame(dt); survival.frame();
   if (!G.paused || localMP) updateSoldiers(dt);
   updateEnemyTags();

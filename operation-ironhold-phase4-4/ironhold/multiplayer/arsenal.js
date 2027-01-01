@@ -70,6 +70,8 @@
   /** One gun of the right kind on each of the four keys. */
   const validPick=p=>Array.isArray(p)&&p.length===SLOTS&&p.every((n,slot)=>Number.isInteger(n)&&n>=0&&slotOf(n)===slot);
   const isDefault=p=>p.every((n,slot)=>n===slot);
+  /** One gun for each key, none of them in `pick`: what a bot brings, so that its gun is worth taking. */
+  const others=(pick,random=Math.random)=>pick.map((own,slot)=>{const list=IDS.map((_,n)=>n).filter(n=>n!==own&&slotOf(n)===slot);return list[Math.min(list.length-1,Math.floor(random()*list.length))];});
 
   /* Attachments. A gun has four spots and room for LIMIT attachments, one to a spot. `to`
    * sets a number or multiplies it, and `up` and `down` are what the choosing screen says.
@@ -132,6 +134,6 @@
   const fitInHand=(p,weapon=p.weapon)=>p.kit?p.kit[weapon]:0;
   /** The number of the gun this player has in hand. Only players who changed a gun carry a list. */
   const inHand=p=>p.guns?p.guns[p.weapon]:p.weapon;
-  return Object.freeze({NEW_GUNS,IDS,SLOTS,DEFAULT,slotOf,validPick,isDefault,inHand,
+  return Object.freeze({NEW_GUNS,IDS,SLOTS,DEFAULT,slotOf,validPick,isDefault,others,inHand,
     LIMIT,SPOTS,ATTACHMENTS,attachmentsFor,fittedTo,validFit,validKit,changes,fitter,fitInHand});
 });

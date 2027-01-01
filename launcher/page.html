@@ -45,7 +45,7 @@ fieldset{border:0;margin:0;padding:0;min-width:0}legend{padding:0;margin-bottom:
 <button id="hostGo">Host match</button></section>
 <section><h2>Join with the host's code</h2>
 <form id="join"><input id="code" aria-label="Join code" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false"><button>Join</button></form></section>
-<section><h2>Practice on your own</h2><p>A 1v1 against a bot, or you against 10 soldiers.</p>
+<section><h2>Practice on your own</h2><p>A 1v1 against a bot, or you against 10 soldiers. Map: <b id="soloMap"></b></p>
 <div class="row"><button id="bot">Fight a bot</button><select id="skill" aria-label="How good the bot is"><option value="easy">Easy bot</option><option value="regular">Regular bot</option><option value="hard">Hard bot</option></select>
 <button id="squad" class="plain">Fight the squad</button></div></section>
 </div>
@@ -102,7 +102,7 @@ function look(m,n){
   for(const b of $('views').children)b.setAttribute('aria-pressed',b.value===String(n));
 }
 function show(m){
-  on=m;  $('mapName').textContent=m.name;$('mapAbout').textContent=m.about||m.note;
+  on=m;  $('mapName').textContent=$('soloMap').textContent=m.name;$('mapAbout').textContent=m.about||m.note;
   $('views').replaceChildren(...(m.views?[...m.views.map((v,i)=>[v,i+1]),['From above','plan']]:[]).map(([name,n])=>Object.assign(document.createElement('button'),{textContent:name,value:n,type:'button',onclick:()=>look(m,n)})));
   look(m,1);
 }
