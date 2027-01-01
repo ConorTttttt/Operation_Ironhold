@@ -38,8 +38,9 @@ function biggestCorrection(options){
 test('host corrections stay invisible while running along walls',()=>{
   const worst=biggestCorrection({exactPlayer:'p2'});assert.ok(worst<.01,worst+' units');
 });
-test('this yard does reproduce the jump when the position is rounded',()=>{
-  assert.ok(biggestCorrection()>.1);
+test('a rounded position no longer lands inside a wall and makes the view jump',()=>{
+  // Bodies slide along walls with a hair of clearance, more than rounding can use up.
+  const worst=biggestCorrection();assert.ok(worst<.05,worst+' units');
 });
 test('only the joining player\'s motion is exact, and the host sends it that way',()=>{
   const h=new DuoHost({mode:'pvp',...env}),s=h.snapshot();
