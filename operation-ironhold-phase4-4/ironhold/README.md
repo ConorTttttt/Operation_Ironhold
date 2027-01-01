@@ -65,6 +65,7 @@ is saved in the browser on this PC. Other players never receive it.
 | `Ctrl` or `C` | Crouch |
 | `Space` | Jump; tap again in the air to double jump; hold near a ledge to mantle |
 | `1` `2` `3` `4` | M4 carbine / KS-12 pump / P-9 sidearm / SR-7 Longbow |
+| `F` | Stab with your knife; the gun stays in your hand |
 | `G` | Throw your grenade |
 | `Q` | Use your medical kit; press again to stop |
 | `V` | Toggle the rifle between full auto and semi |
@@ -79,15 +80,26 @@ the prompts name whichever was used last. Its buttons are changed in the rounded
 | Input | Action |
 | --- | --- |
 | Left stick | Move; press it in to sprint until you let go, or hold it in to hold your breath while scoped |
-| Right stick | Look; press it in for fire mode |
+| Right stick | Look; press it in to stab with your knife |
 | `RT` / `LT` | Fire / aim while held |
 | `A` `B` `X` `Y` | Jump / crouch on and off / reload / next weapon |
 | `LB` `RB` | Medical kit / grenade |
 | D-pad | Rifle up, shotgun right, pistol down, sniper left |
 | Start | Pause |
 
+Fire mode has no controller button of its own; give it one under **CHANGE KEYS** if you want it.
+
 The right stick turns slower across an enemy in plain sight. It never moves the view by itself, does
 nothing for an enemy behind cover, and does not affect the mouse.
+
+## Knife
+
+One key stabs someone within about two metres. Two stabs kill from the front and one kills from behind. It works
+with an empty gun and breaks off a reload, and the gun can't fire until your hand is back on it. Practice opponents
+use theirs up close; the hostiles in the mission, co-op and Survival have none. In gun game the knife is the last
+step: after two kills with each of the four guns, one kill with it wins.
+
+The rules are in `multiplayer/melee.js`.
 
 ## Grenades and medical kits
 

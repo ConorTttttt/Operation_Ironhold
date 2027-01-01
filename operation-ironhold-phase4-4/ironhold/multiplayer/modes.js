@@ -29,7 +29,7 @@
   const play=o=>Object.freeze({limit:null,matchTicks:18000,overtimeTicks:0,respawnTicks:180,supply:'pvp',drops:true,goal:'',hint:'',...o});
   const LIST=Object.freeze([
     {id:'pvp',name:'1v1',group:'Two players',sides:'pair',rules:'duel',least:2,bots:false,note:'First to 10 kills.'},
-    {id:'gungame',name:'Gun game',group:'Two players',sides:'pair',rules:'gungame',least:2,bots:false,note:'Two kills with each gun. First to finish all four wins.'},
+    {id:'gungame',name:'Gun game',group:'Two players',sides:'pair',rules:'gungame',least:2,bots:false,note:'Two kills with each gun, then one with the knife. First to finish wins.'},
     {id:'teams',name:'2v2',group:'Team against team',sides:'teams',rules:'duel',least:4,note:'First team to 20 kills.'},
     {id:'hold',name:'Hold the point',group:'Team against team',sides:'teams',rules:'hold',least:4,
       note:'Stand in the marked circle to score, one point a second. It moves every minute. First team to 100.',

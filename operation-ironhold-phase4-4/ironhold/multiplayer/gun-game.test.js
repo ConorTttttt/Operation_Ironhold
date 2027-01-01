@@ -12,11 +12,11 @@ const run=(c,n)=>{while(n-->0)c.step();};
 /** One kill, then wait for the other player to come back. */
 const kill=(c,by)=>{const to=by==='p1'?'p2':'p1';while(c.players[to].alive)c.damage(to,125,by);c.step();if(c.state==='playing')run(c,R.respawnTicks);};
 
-test('two kills bring the next gun, and eight kills win',()=>{
+test('two kills bring the next gun, and the ninth, with the knife, wins',()=>{
   const c=game(),guns=[];
-  for(let i=0;i<8;i++){assert.equal(c.state,'playing');guns.push(c.players.p1.weapon);kill(c,'p1');}
-  assert.deepEqual(guns,[0,0,1,1,2,2,3,3]);assert.equal(c.state,'finished');assert.equal(c.reason,'score-limit');
-  assert.deepEqual(c.score,{p1:8,p2:0});assert.equal(ladderGun(99),3);
+  for(let i=0;i<9;i++){assert.equal(!!c.players.p1.blade,i===8);assert.equal(c.state,'playing');guns.push(c.players.p1.weapon);kill(c,'p1');}
+  assert.deepEqual(guns,[0,0,1,1,2,2,3,3,3]);assert.equal(c.state,'finished');assert.equal(c.reason,'score-limit');
+  assert.deepEqual(c.score,{p1:9,p2:0});assert.equal(ladderGun(99),3);
 });
 test('a new gun is full, cancels a reload and takes time to draw',()=>{
   const c=game(),p=c.players.p1;kill(c,'p1');

@@ -13,7 +13,7 @@ function start({three,config,weapons,map,body}){
   self.window=self; // the shared modules publish themselves on window
   importScripts('modes.js');
   if(IronholdModes.withRules(config.rules))importScripts('mode-'+config.rules+'.js');
-  importScripts('arsenal.js','gun-skins.js','items.js','drops.js','survival.js','duo-core.js','hit-authority.js','weapon-accuracy.js','net-snapshot.js','shot-repeat.js','link-health.js','remote-shots.js',
+  importScripts('arsenal.js','gun-skins.js','items.js','drops.js','survival.js','melee.js','duo-core.js','hit-authority.js','weapon-accuracy.js','net-snapshot.js','shot-repeat.js','link-health.js','remote-shots.js',
     'map-collision.js','spawn-points.js','host-match.js','host-handover.js','ws-bridge.js','moq-bridge.js','group-tabs.js',
     ...(config.transport==='bot'||config.bots.length||config.standIns?['bot-player.js']:[]));
   const {role,mode,rules,ids,me,bots,standIns,teams,room,transport}=config,many=ids.length>2,people=ids.filter(id=>!bots.includes(id));

@@ -12,7 +12,7 @@
  * bot is keeping, and who fired each shot.
  */
 const {isDeepStrictEqual}=require('node:util');
-const FORMAT=17,GROUP_FORMAT=18,IDS=['p1','p2','p3','p4'],STATES=['lobby','countdown','playing','finished'],{IDS:WEAPONS}=require('../multiplayer/arsenal.js');
+const FORMAT=19,GROUP_FORMAT=20,IDS=['p1','p2','p3','p4'],STATES=['lobby','countdown','playing','finished'],{IDS:WEAPONS}=require('../multiplayer/arsenal.js');
 class Writer{
  constructor(){this.b=[];}
  byte(v){this.b.push(v&255);}
@@ -43,7 +43,7 @@ const readPoint=r=>({x:r.milli(),y:r.milli(),z:r.milli()});
 function putPlayer(w,p){
  // The joining player's own motion is sent at full precision; see net-snapshot.js.
  const exact=MOTION.some(k=>Math.round(p[k]*1000)/1000!==p[k]);
- w.flags(p.grounded,p.crouch,p.sprint,p.prevJump,p.alive,exact,p.mantleFrom,p.mantleTo,p.mantleT||p.mantleDur,p.shield,p.guns,p.kit,p.throwAt,p.healT,p.skins,p.own,p.pace!==undefined,p.most!==undefined,p.only!==undefined);
+ w.flags(p.grounded,p.crouch,p.sprint,p.prevJump,p.alive,exact,p.mantleFrom,p.mantleTo,p.mantleT||p.mantleDur,p.shield,p.guns,p.kit,p.throwAt,p.healT,p.skins,p.own,p.pace!==undefined,p.most!==undefined,p.only!==undefined,p.knifeAt,p.blade);
  for(const k of MOTION)exact?w.double(p[k]):w.milli(p[k]);
  for(const k of ['yaw','pitch','height','hp','armor'])w.milli(p[k]);
  for(const k of COUNTS)w.uint(p[k]);
@@ -54,13 +54,13 @@ function putPlayer(w,p){
  if(p.shield){w.uint(p.shield.until);w.milli(p.shield.yaw);}
  if(p.guns)for(const n of p.guns)w.uint(n); // always four, and only when changed from the standard ones
  if(p.kit)for(const n of p.kit)w.uint(n);
- w.uint(p.gear+p.grenades*2+p.medkits*8);if(p.throwAt)w.uint(p.throwAt);if(p.healT)w.uint(p.healT);
+ w.uint(p.gear+p.grenades*2+p.medkits*8);if(p.throwAt)w.uint(p.throwAt);if(p.healT)w.uint(p.healT);if(p.knifeAt)w.uint(p.knifeAt);
  if(p.skins)for(const n of p.skins)w.uint(n);
  if(p.pace!==undefined)w.milli(p.pace);if(p.most!==undefined)w.uint(p.most);if(p.only!==undefined)w.uint(p.only); // what a mode changed about them
  if(p.own)for(const k of OWN)for(const n of p.own[k])w.uint(n); // what they chose, while they carry a gun from the ground
 }
 function getPlayer(r){
- const [grounded,crouch,sprint,prevJump,alive,exact,from,to,climb,shield,guns,kit,throwing,healing,skins,own,pace,most,only]=r.flags(19),p={grounded,crouch,sprint,prevJump,alive};
+ const [grounded,crouch,sprint,prevJump,alive,exact,from,to,climb,shield,guns,kit,throwing,healing,skins,own,pace,most,only,stabbing,blade]=r.flags(21),p={grounded,crouch,sprint,prevJump,alive};
  for(const k of MOTION)p[k]=exact?r.double():r.milli();
  for(const k of ['yaw','pitch','height','hp','armor'])p[k]=r.milli();
  for(const k of COUNTS)p[k]=r.uint();
@@ -72,7 +72,7 @@ function getPlayer(r){
  if(shield)p.shield={until:r.uint(),yaw:r.milli()};
  if(guns)p.guns=Array.from({length:4},()=>r.uint());
  if(kit)p.kit=Array.from({length:4},()=>r.uint());
- const has=r.uint();p.gear=has%2;p.grenades=has>>1&3;p.medkits=has>>3;p.throwAt=throwing?r.uint():0;p.healT=healing?r.uint():0;
+ const has=r.uint();p.gear=has%2;p.grenades=has>>1&3;p.medkits=has>>3;p.throwAt=throwing?r.uint():0;p.healT=healing?r.uint():0;p.knifeAt=stabbing?r.uint():0;if(blade)p.blade=true;
  if(skins)p.skins=Array.from({length:4},()=>r.uint());
  if(pace)p.pace=r.milli();if(most)p.most=r.uint();if(only)p.only=r.uint();
  if(own)p.own=Object.fromEntries(OWN.map(k=>[k,Array.from({length:4},()=>r.uint())]));
@@ -130,12 +130,12 @@ function getSnapshot(r,group){
 // Look angles stay exact: both computers must play an input identically.
 function putInput(w,c){
  w.uint(c.seq);w.flags(c.sprint,c.crouch,c.jump,c.reload,c.ads,c.heal,c.use);w.milli(c.forward);w.milli(c.strafe);
- w.double(c.yaw);w.double(c.pitch);w.uint(c.jumpPress);w.uint(c.reloadPress);w.uint(c.throwPress);w.uint(c.weapon);w.uint(c.take);
+ w.double(c.yaw);w.double(c.pitch);w.uint(c.jumpPress);w.uint(c.reloadPress);w.uint(c.throwPress);w.uint(c.knifePress);w.uint(c.weapon);w.uint(c.take);
 }
 function getInput(r){
  const seq=r.uint(),[sprint,crouch,jump,reload,ads,heal,use]=r.flags(7);
  return {seq,sprint,crouch,jump,reload,ads,heal,use,forward:r.milli(),strafe:r.milli(),yaw:r.double(),pitch:r.double(),
-  jumpPress:r.uint(),reloadPress:r.uint(),throwPress:r.uint(),weapon:r.uint(),take:r.uint()};
+  jumpPress:r.uint(),reloadPress:r.uint(),throwPress:r.uint(),knifePress:r.uint(),weapon:r.uint(),take:r.uint()};
 }
 function putInputs(w,m){
  w.text(m.matchId);putInput(w,m.input);

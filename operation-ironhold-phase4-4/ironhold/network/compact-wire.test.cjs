@@ -3,7 +3,7 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),zlib=requ
 const {pack,unpack}=require('./compact-wire.cjs'),{seal,unseal}=require('./moq/contract.cjs'),{encode,parse}=require('./game-wire.cjs');
 const {DuoHost}=require('../multiplayer/duo-core.js'),{compact}=require('../multiplayer/net-snapshot.js');
 const json=x=>JSON.parse(JSON.stringify(x)),head=(type,role,mode='coop')=>({type,role,room:'r1',mode});
-const command=(seq,x={})=>({seq,forward:1,strafe:-1,yaw:-12.345678901234,pitch:.123456789,sprint:true,crouch:false,jump:false,reload:false,jumpPress:2,reloadPress:1,throwPress:3,take:seq%3?0:seq,weapon:1,ads:true,heal:true,use:false,...x});
+const command=(seq,x={})=>({seq,forward:1,strafe:-1,yaw:-12.345678901234,pitch:.123456789,sprint:true,crouch:false,jump:false,reload:false,jumpPress:2,reloadPress:1,throwPress:3,knifePress:seq%5,take:seq%3?0:seq,weapon:1,ads:true,heal:true,use:false,...x});
 function snapshot({mode='coop',enemies=10,change=()=>{},items}={}){
  const h=new DuoHost({mode,move:(p,x,z)=>({x:p.x+x,z:p.z+z}),ground:()=>0});h.startImmediately();
  for(let i=1;i<200;i++){h.accept(command(i,{jump:i%40===0,yaw:i*.013}),'p2');h.accept(command(i,{yaw:-i*.021,crouch:i%50>40}),'p1');h.step();}
@@ -20,6 +20,7 @@ const cases={
  'protected':{mode:'pvp',enemies:0,change:h=>{h.players.p1.shield={until:320,yaw:-2.35619};h.players.p2.shield={until:4000,yaw:0};}},
  'throwing and healing':{mode:'pvp',enemies:0,change:h=>{Object.assign(h.players.p1,{gear:1,grenades:0,throwAt:215,healT:0});Object.assign(h.players.p2,{grenades:3,medkits:1,healT:122});},
   items:[{id:7,kind:0,off:false,at:300,x:-29.41,y:3.07,z:.01},{id:8,kind:1,off:true,at:160,x:12.5,y:.06,z:-7.33}]},
+ 'stabbing':{mode:'pvp',enemies:0,change:h=>{h.players.p1.knifeAt=207;h.players.p2.blade=true;}},
  'every choice at once':{mode:'pvp',enemies:0,change:h=>{for(const p of Object.values(h.players))Object.assign(p,{guns:[4,5,6,8],kit:[66,33,96,64],skins:[1,10,0,7],gear:1,grenades:1,throwAt:215,healT:122});}},
  'guns on the ground and a borrowed one':{mode:'pvp',enemies:0,change:h=>{
   for(let i=0;i<8;i++)h.leaveGun({gun:i,kit:0,skin:i%3,mag:i,reserve:40+i},{x:i*3.17,y:3.07,z:-i*2.29},i%2===0);

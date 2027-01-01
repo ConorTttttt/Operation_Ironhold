@@ -12,7 +12,7 @@ test('remote AI and player representation interpolate, never alter host hit simu
  assert.match(html,/o\.timeline\.push\(s\.players\[o\.id\]/);
  assert.match(html,/aiTimelines\[i\]\?\.push/);
  assert.match(html,/o\.timeline\.sample\(now\)/);
- assert.match(hostMatch,/history\.record\(core\.tick,\[\.\.\.this\.ids\.map\(id=>playerActor/);
+ assert.match(hostMatch,/bodies=\[\.\.\.this\.ids\.map\(id=>playerActor[\s\S]{0,200}history\.record\(core\.tick,bodies\)/);
 });
 test('paused multiplayer death and disconnection notices remain separate from result screen',()=>{
  assert.match(html,/refreshLifeNotice\(arrival\)/);

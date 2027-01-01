@@ -4,10 +4,10 @@
  */
 (function (root, factory) {
   const dep=(name,file)=>typeof module==='object'&&module.exports?require(file):root[name];
-  const api=factory(dep('IronholdArsenal','./arsenal.js'),dep('IronholdItems','./items.js'),dep('IronholdSkins','./gun-skins.js'),dep('IronholdDrops','./drops.js'),dep('IronholdModes','./modes.js'),dep('IronholdSurvival','./survival.js'));
+  const api=factory(dep('IronholdArsenal','./arsenal.js'),dep('IronholdItems','./items.js'),dep('IronholdSkins','./gun-skins.js'),dep('IronholdDrops','./drops.js'),dep('IronholdModes','./modes.js'),dep('IronholdSurvival','./survival.js'),dep('IronholdMelee','./melee.js'));
   if(typeof module==='object' && module.exports)module.exports=api;
   if(typeof window!=='undefined')window.IronholdDuo=api;
-})(typeof globalThis!=='undefined'?globalThis:this,function(Arsenal,Items,Skins,Drops,Modes,Survival){
+})(typeof globalThis!=='undefined'?globalThis:this,function(Arsenal,Items,Skins,Drops,Modes,Survival,Melee){
   'use strict';
   const DT=1/60, RATE=60, MAX_PLAYERS=4;
   /* How long anyone can sprint, in steps: 6 s from fresh, back in 5 s of not sprinting. Run
@@ -34,12 +34,12 @@
   /** The gun a player has in hand, or has on another key. `weapon` is always the key, 0 to 3. */
   const fit=Arsenal.fitter(GUNS);
   const gunOf=(p,weapon=p.weapon)=>fit(p.guns?p.guns[weapon]:weapon,Arsenal.fitInHand(p,weapon));
-  /* Gun game: every player climbs the same ladder of guns, a few kills on each.
+  /* Gun game: every player climbs the same ladder of guns, a few kills on each, and wins with the knife.
    * A player's gun follows from their kills alone, so nothing extra is sent. */
   const LADDER=Object.freeze([0,1,2,3]),KILLS_PER_GUN=2; // easiest gun to hardest, as WEAPON_LOADOUT indexes
   const RULES=Object.freeze({
     duel:Object.freeze({winKills:10,matchTicks:cfg.matchTicks,respawnTicks:cfg.respawnTicks,overtimeTicks:0,ladder:null}),
-    gungame:Object.freeze({winKills:LADDER.length*KILLS_PER_GUN,matchTicks:18000,respawnTicks:120,overtimeTicks:3600,
+    gungame:Object.freeze({winKills:LADDER.length*KILLS_PER_GUN+1,matchTicks:18000,respawnTicks:120,overtimeTicks:3600,
       ladder:LADDER,killsPerGun:KILLS_PER_GUN}),
     // The modes with rules of their own: see modes.js.
     ...Object.fromEntries(Modes.LIST.filter(m=>m.play).map(m=>[m.id,Object.freeze({...m.play,ladder:null,squad:m.sides==='squad'})]))
@@ -49,14 +49,16 @@
   /** The gun a player with this many kills carries, as a WEAPON_LOADOUT index. */
   function ladderGun(kills,rules=RULES.gungame){
     return rules.ladder[Math.min(rules.ladder.length-1,Math.floor(kills/rules.killsPerGun))];}
-  const allowed=['seq','forward','strafe','yaw','pitch','sprint','crouch','jump','reload','weapon','jumpPress','reloadPress','ads','heal','throwPress','take','use'];
+  /** Whether a player with this many kills has finished the guns: p.blade, when only the knife works. */
+  const onKnife=(kills,rules)=>!!rules.ladder&&kills>=rules.ladder.length*rules.killsPerGun;
+  const allowed=['seq','forward','strafe','yaw','pitch','sprint','crouch','jump','reload','weapon','jumpPress','reloadPress','ads','heal','throwPress','knifePress','take','use'];
   function validateInput(c){
     if(!c||typeof c!=='object'||Array.isArray(c)||Object.keys(c).some(k=>!allowed.includes(k)))return false;
     if(!Number.isSafeInteger(c.seq)||c.seq<0 || !finite(c.forward)||Math.abs(c.forward)>1 ||
        !finite(c.strafe)||Math.abs(c.strafe)>1 || !finite(c.yaw)||Math.abs(c.yaw)>1e6 ||
        !finite(c.pitch)||Math.abs(c.pitch)>PI/2)return false;
     return ['sprint','crouch','jump','reload'].every(k=>typeof c[k]==='boolean') &&
-      ['jumpPress','reloadPress','throwPress'].every(k=>c[k]===undefined||(Number.isSafeInteger(c[k])&&c[k]>=0&&c[k]<=c.seq+1)) && ['ads','heal','use'].every(k=>c[k]===undefined||typeof c[k]==='boolean') && (c.take===undefined||(Number.isSafeInteger(c.take)&&c.take>=0)) && (c.weapon===undefined || (Number.isInteger(c.weapon)&&c.weapon>=0&&c.weapon<WEAPON_LOADOUT.length));
+      ['jumpPress','reloadPress','throwPress','knifePress'].every(k=>c[k]===undefined||(Number.isSafeInteger(c[k])&&c[k]>=0&&c[k]<=c.seq+1)) && ['ads','heal','use'].every(k=>c[k]===undefined||typeof c[k]==='boolean') && (c.take===undefined||(Number.isSafeInteger(c.take)&&c.take>=0)) && (c.weapon===undefined || (Number.isInteger(c.weapon)&&c.weapon>=0&&c.weapon<WEAPON_LOADOUT.length));
   }
   const zero=Object.freeze({seq:0,forward:0,strafe:0,yaw:0,pitch:0,sprint:false,crouch:false,jump:false,reload:false});
   /** guns: the four this player chose, by number. Left out for the standard four.
@@ -67,7 +69,7 @@
     hp:100,armor:50,alive:true,lifeId:0,kills:0,deaths:0,weapon:0,
     inventory:four.map(w=>({mag:w.magSize,reserve:w.reserve})),
     mag:four[0].magSize,reserve:four[0].reserve,reloadUntil:0,reloadWeapon:-1,switchUntil:0,respawnAt:0,
-    gear:0,grenades:0,medkits:0,throwAt:0,healT:0,...(guns&&{guns:[...guns]}),...(kit&&{kit:[...kit]})};}
+    gear:0,grenades:0,medkits:0,throwAt:0,knifeAt:0,healT:0,...(guns&&{guns:[...guns]}),...(kit&&{kit:[...kit]})};}
   function saveAmmo(p){const slot=p.inventory[p.weapon];slot.mag=p.mag;slot.reserve=p.reserve;}
   function equip(p,weapon,tick){if(weapon===p.weapon)return false;
     // Mid-reload weapon switching cancels the unfinished reload without refilling.
@@ -226,7 +228,7 @@
   class DuoHost{
     constructor({mode='coop',rules='duel',bufferInputs=false,bufferHost=false,move,ground,ceiling=null,mantle=null,half=30,
       spawnPoints=[],canSee=()=>false,protectTicks=0,random=Math.random,
-      ids=['p1','p2'],host='p1',teams=null,scoreLimit=null,spawns=null,onThrow=null,zones=null}={}){
+      ids=['p1','p2'],host='p1',teams=null,scoreLimit=null,spawns=null,onThrow=null,onStab=null,zones=null}={}){
       if(!['coop','pvp'].includes(mode)||!Object.hasOwn(RULES,rules)||(mode==='coop'&&rules!=='duel'&&!RULES[rules].squad)||(mode==='pvp'&&RULES[rules].squad)||typeof move!=='function'||typeof ground!=='function'||
           (ceiling!==null&&typeof ceiling!=='function')||
           (mantle!==null&&typeof mantle!=='function'))throw Error('invalid host options');
@@ -242,7 +244,7 @@
       this.ruleName=rules;this.logic=onThrow?Modes.logic(rules):null;this.play=null;this.zones=zones;
       // Gun game stays guns only. onThrow(id,player) puts a grenade in the world. A page that only
       // predicts has none, and leaves the throw and the healing to the host.
-      this.supply=Items.SUPPLY[this.rules.ladder?'none':this.rules.supply||mode];this.onThrow=onThrow;
+      this.supply=Items.SUPPLY[this.rules.ladder?'none':this.rules.supply||mode];this.onThrow=onThrow;this.onStab=onStab; // onStab(id,player): a knife lands
       this.mode=mode;this.env={move,ground,ceiling,mantle,half};
       // PvP picks a place for every life. Co-op, or a yard with too few, keeps the fixed row.
       this.spawnPoints=mode==='pvp'&&spawnPoints.length>1?spawnPoints:null;
@@ -257,13 +259,13 @@
       for(const id of ids){this.restock(id);this.players[id].y=spawns[id].y||0;this.players[id].yaw=spawns[id].yaw||0;}
       this.remote=this.players.p2; // compatibility with Phase 3 adapter
       this.lastSeq=each(()=>-1);this.lastConsumedSeq=each(()=>-1);
-      this.actionCounters=each(()=>({jumpPress:0,reloadPress:0,throwPress:0}));
-      this.pendingActions=each(()=>({jump:false,reload:false,toss:false}));
+      this.actionCounters=each(()=>({jumpPress:0,reloadPress:0,throwPress:0,knifePress:0}));
+      this.pendingActions=each(()=>({jump:false,reload:false,toss:false,stab:false}));
       this.lastCommand=each(()=>null);this.commandAge=each(()=>Infinity);
       this.inputBuffer=bufferInputs?Object.fromEntries(ids.filter(id=>id!==host).map(id=>[id,new InputBuffer()])):{};
       // The host player is only buffered when their page predicts movement too.
       if(bufferHost)this.inputBuffer[host]=new InputBuffer();
-      this.drops=[];this.nextDrop=1;this.keyBefore={};this.swapped=new Set();
+      this.drops=[];this.nextDrop=1;this.keyBefore={};this.swapped=new Set();this.stabBy={}; // stabBy: until when a press of the knife key waits for free hands
       this.tick=0;this.score=each(()=>0);this.state='lobby';this.away=new Set();this.fallen=new Set(); // fallen: away, and already out of this wave
       this.ready=each(()=>false);this.countdownTicks=0;this.matchTicks=this.rules.matchTicks;
     }
@@ -320,7 +322,7 @@
     /** Someone else plays this place from now on, and counts their inputs from the start. */
     newHands(id){
       this.lastSeq[id]=this.lastConsumedSeq[id]=-1;this.lastCommand[id]=this.actionCounters[id]=null;this.commandAge[id]=Infinity;
-      this.pendingActions[id]={jump:false,reload:false,toss:false};delete this.keyBefore[id];if(this.inputBuffer[id])this.inputBuffer[id]=new InputBuffer();
+      this.pendingActions[id]={jump:false,reload:false,toss:false,stab:false};delete this.keyBefore[id];delete this.stabBy[id];if(this.inputBuffer[id])this.inputBuffer[id]=new InputBuffer();
     }
     /** Carry on a match that another player was hosting, from the last snapshot of it. */
     restore(s){
@@ -346,8 +348,8 @@
     useCommand(id,c){
       // Input may be superseded on the Latest lane before the next host tick.
       // Sticky action revisions preserve brief presses until one simulation step.
-      this.actionCounters[id]??={jumpPress:c.jumpPress??0,reloadPress:c.reloadPress??0,throwPress:c.throwPress??0};
-      for(const [field,action] of [['jumpPress','jump'],['reloadPress','reload'],['throwPress','toss']]){
+      this.actionCounters[id]??={jumpPress:c.jumpPress??0,reloadPress:c.reloadPress??0,throwPress:c.throwPress??0,knifePress:c.knifePress??0};
+      for(const [field,action] of [['jumpPress','jump'],['reloadPress','reload'],['throwPress','toss'],['knifePress','stab']]){
         if(c[field]!==undefined&&c[field]>this.actionCounters[id][field]){
           this.actionCounters[id][field]=c[field];this.pendingActions[id][action]=true;
         }
@@ -386,7 +388,7 @@
       if(p.alive){ // called back while alive: nothing pressed before may carry over
         const stale=this.inputBuffer[id]?.clear();
         if(stale){this.useCommand(id,stale);this.lastConsumedSeq[id]=stale.seq;}
-        this.pendingActions[id]={jump:false,reload:false,toss:false};
+        this.pendingActions[id]={jump:false,reload:false,toss:false,stab:false};
       }
       if(places?.length||this.spawnPoints){
         const alive=this.ids.filter(o=>o!==id&&this.players[o].alive),foes=this.ids.filter(o=>this.areEnemies(id,o));
@@ -394,10 +396,10 @@
         this.spawns[id]=this.chooseSpawn(at(near.length?near:foes),at(alive),places?.length?places:this.spawnPoints);
       }
       Drops.restore(p);delete this.keyBefore[id]; // a gun picked up is lost with the life
-      for(const k of ['pace','most','only','shield'])delete p[k];
+      for(const k of ['pace','most','only','shield','blade'])delete p[k];delete this.stabBy[id];
       const next=createPlayer(this.spawns[id].x,this.spawns[id].z,p.guns,p.kit);
       Object.assign(p,next,{y:this.spawns[id].y||0,yaw:this.spawns[id].yaw||0,lifeId:p.lifeId+1,kills:p.kills,deaths:p.deaths,gear:p.gear});this.restock(id);
-      if(this.rules.ladder)giveGun(p,ladderGun(p.kills,this.rules),this.tick,true);
+      if(this.rules.ladder){giveGun(p,ladderGun(p.kills,this.rules),this.tick,true);if(onKnife(p.kills,this.rules))p.blade=true;}
       this.protect(id);this.logic?.spawned?.(this,id);
     }
     /** Whether this player is holding the key for a mode's own action, such as planting. */
@@ -423,11 +425,12 @@
         if(!p.alive){
           // Nothing pressed before or during death may carry into the next life.
           const stale=buffer?.clear();
-          if(stale){this.useCommand(id,stale);this.pendingActions[id]={jump:false,reload:false,toss:false};this.lastConsumedSeq[id]=stale.seq;}
+          if(stale){this.useCommand(id,stale);this.pendingActions[id]={jump:false,reload:false,toss:false,stab:false};this.lastConsumedSeq[id]=stale.seq;}
           if((this.mode==='pvp'||this.rules.waves)&&p.respawnAt&&this.tick>=p.respawnAt)this.respawn(id);
           continue;}
         if(p.shield&&this.tick>=p.shield.until)this.endProtection(id);
         if(p.throwAt&&this.tick>=p.throwAt){p.throwAt=0;this.onThrow?.(id,p);}
+        if(p.knifeAt&&this.tick>=p.knifeAt){p.knifeAt=0;this.onStab?.(id,p);}
         if(p.reloadUntil&&this.tick>=p.reloadUntil){
           if(p.reloadWeapon===p.weapon){
             const n=Math.min(gunOf(p).magSize-p.mag,p.reserve);
@@ -473,19 +476,27 @@
           // An edge received and then released before this tick must still count.
           // A fresh press overrides the previous held-state edge detector once.
           if(pending.jump)p.prevJump=false;
-          this.pendingActions[id]={jump:false,reload:false,toss:false};
+          this.pendingActions[id]={jump:false,reload:false,toss:false,stab:false};
           this.lastConsumedSeq[id]=c.seq;
           movePlayer(p,command,this.env);
           // Until a player has heard that the gun they took is in their hands, they still ask for the old key.
           if(this.keyBefore[id]!==c.weapon)delete this.keyBefore[id];
           if(!this.rules.ladder&&p.only===undefined&&command.weapon!==undefined&&c.weapon!==p.weapon&&this.keyBefore[id]===undefined)equip(p,c.weapon,this.tick);
           if(c.take)this.takeGun(id,c.take,c.weapon);
-          this.useItems(id,command,pending.toss);
+          this.useKnife(id,pending.stab);this.useItems(id,command,pending.toss);
           const w=gunOf(p);
-          if(command.reload&&!p.reloadUntil&&!p.healT&&this.tick>=p.switchUntil&&p.mag<w.magSize&&p.reserve>0){
+          if(command.reload&&!p.blade&&!p.reloadUntil&&!p.healT&&this.tick>=p.switchUntil&&p.mag<w.magSize&&p.reserve>0){
             p.reloadUntil=this.tick+w.reloadTicks;p.reloadWeapon=p.weapon;
           }
         }
+    }
+    /** A stab breaks off a reload or a medical kit, and the gun can't be used until the hand is back. */
+    useKnife(id,stab){
+      const p=this.players[id];
+      if(stab)this.stabBy[id]=this.tick+Melee.KNIFE.hold;
+      if(!(this.stabBy[id]>=this.tick)||p.throwAt||p.knifeAt||this.tick<p.switchUntil)return;
+      delete this.stabBy[id];p.reloadUntil=0;p.reloadWeapon=-1;p.healT=0;this.endProtection(id);
+      p.knifeAt=this.tick+Melee.KNIFE.wind;p.switchUntil=p.knifeAt+Melee.KNIFE.recover;
     }
     /** Throwing takes the gun out of use for a moment; healing lasts for as long as it is held. */
     useItems(id,command,toss){
@@ -537,7 +548,8 @@
       const absorbed=Math.min(p.armor,damage*.5);p.armor-=absorbed;p.hp=Math.max(0,p.hp-(damage-absorbed));
       if(p.hp===0){p.alive=false;p.deaths++;if(!this.rules.ladder&&this.rules.drops!==false)this.dropFrom(p);if(attacker!==id&&this.players[attacker]){
         this.score[attacker]++;const killer=this.players[attacker];killer.kills++;
-        if(this.rules.ladder&&ladderGun(killer.kills,this.rules)!==killer.weapon)giveGun(killer,ladderGun(killer.kills,this.rules),this.tick);}
+        if(this.rules.ladder&&ladderGun(killer.kills,this.rules)!==killer.weapon)giveGun(killer,ladderGun(killer.kills,this.rules),this.tick);
+        if(onKnife(killer.kills,this.rules)&&!killer.blade){killer.blade=true;killer.reloadUntil=0;killer.reloadWeapon=-1;killer.switchUntil=this.tick+Melee.KNIFE.draw;}}
         p.respawnAt=this.mode==='pvp'&&this.rules.respawnTicks?this.tick+this.rules.respawnTicks:0;
         this.logic?.killed?.(this,id,this.players[attacker]&&attacker!==id?attacker:null);}
       return true;
