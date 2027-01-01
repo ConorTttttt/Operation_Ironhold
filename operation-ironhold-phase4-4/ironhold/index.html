@@ -2085,13 +2085,16 @@ const compMat = postMat(`
     float vg = 1.0 - smoothstep(0.09, 0.52, r2*1.5);
     col *= mix(1.0, 0.40 + 0.60*vg, vig * (1.0 - scope));
 
+    /* Too faint to see: it only blurs the step between one shade and the next, which would show as
+       bands in a dark sky. Added after the brightness curve, which made it ten times stronger in the dark. */
+    col = pow(max(col,0.0), vec3(0.4545));
     col += (hash(uv*res + fract(time)*vec2(37.0,17.0)) - 0.5) * grainAmount;
-    gl_FragColor = vec4(pow(max(col,0.0), vec3(0.4545)), 1.0);
+    gl_FragColor = vec4(col, 1.0);
   }`, {
     tScene:{value:null}, tBloom:{value:null}, res:{value:new THREE.Vector2()},
     time:{value:0}, bloom:{value:0.49}, vig:{value:0.43}, dmg:{value:0}, low:{value:0},
     ab:{value:0.5}, flash:{value:0}, scope:{value:0}, dead:{value:0},
-    grade:{value:0.9}, exposure:{value:MAP.exposure}, contrast:{value:1.055}, grainAmount:{value:0.009}
+    grade:{value:0.9}, exposure:{value:MAP.exposure}, contrast:{value:1.055}, grainAmount:{value:1/255}      // one shade of the screen's 256
   });
 
 /* =========================================================================
