@@ -45,12 +45,21 @@
   }
   /** Back to the guns the player chose. */
   function restore(p){if(p.own){carry(p,p.own);delete p.own;}}
-  /** A number of magazines for each gun, up to what a life starts with. False if there was no room for any. */
+  /** A number of magazines for each gun, until they have as many rounds as a life starts with, those in
+   *  the gun included: whoever has fired at all can take some. False if there was no room for any. */
   function addAmmo(p,gunOf,mags=DROP.mags){
     let any=false;
-    p.inventory.forEach((slot,i)=>{const w=gunOf(p,i),n=Math.min(w.reserve-slot.reserve,mags*w.magSize);if(n>0){slot.reserve+=n;any=true;}});
+    p.inventory.forEach((slot,i)=>{const w=gunOf(p,i),n=Math.min(w.reserve+w.magSize-slot.reserve-slot.mag,mags*w.magSize);if(n>0){slot.reserve+=n;any=true;}});
     if(any)p.reserve=p.inventory[p.weapon].reserve;
     return any;
+  }
+  /** Where the gun of someone who falls at p comes to lie. Moved there as a player would be, so it can't
+   *  land inside a wall, and not over an edge. env: {move, ground}, see map-collision.js. */
+  function beside(env,p,height){
+    const aside=env.move({x:p.x,y:p.y,z:p.z},Math.cos(p.yaw)*DROP.aside,-Math.sin(p.yaw)*DROP.aside,height);
+    const floorAt=q=>{const y=env.ground(q.x,q.z,p.y+.3);return Number.isFinite(y)?y:0;},under=floorAt(p);
+    const at=aside&&Number.isFinite(aside.x)&&Number.isFinite(aside.z)&&Math.abs(floorAt(aside)-under)<.3?aside:p;
+    return {x:cm(at.x),y:cm(floorAt(at)),z:cm(at.z)};
   }
   const four=(list,ok)=>Array.isArray(list)&&list.length===Arsenal.SLOTS&&list.every(ok);
   const count=v=>Number.isSafeInteger(v)&&v>=0;
@@ -59,5 +68,5 @@
     Arsenal.validFit(d.gun,d.kit)&&validSkin(d.skin)&&count(d.mag)&&d.mag<1000&&count(d.reserve)&&d.reserve<10000&&typeof d.ammo==='boolean'&&count(d.until)&&
     ['x','y','z'].every(k=>Number.isFinite(d[k])&&Math.abs(d[k])<=1000);
   const validOwn=(o,validSkins)=>!!o&&typeof o==='object'&&four(o.guns,count)&&Arsenal.validPick(o.guns)&&Arsenal.validKit(o.kit,o.guns)&&validSkins(o.skins);
-  return Object.freeze({DROP,cm,away,gunAt,same,offer,swap,restore,addAmmo,validDrop,validOwn});
+  return Object.freeze({DROP,cm,away,gunAt,same,offer,swap,restore,addAmmo,beside,validDrop,validOwn});
 });

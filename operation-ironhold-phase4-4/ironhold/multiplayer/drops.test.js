@@ -83,3 +83,18 @@ test('a full field of guns fits in one packed message and arrives unchanged',t=>
   const packet={...seal(m,'host','r1','pvp'),session_id:'a'.repeat(32)};t.diagnostic(compressedSize(packet)+' bytes');assert.ok(snapshotFits(packet));
   for(const bad of [{gun:99},{kit:3},{x:1e9},{id:0},{ammo:1},{skin:99}]){const b=JSON.parse(JSON.stringify(m));Object.assign(b.snapshot.drops[0],bad);assert.equal(parse(JSON.stringify(b),'host','r1','pvp'),null,JSON.stringify(bad));}
 });
+
+test('whoever has fired can take ammunition, even with everything spare still full',()=>{
+  const g=playing();g.c.damage('p2',500,'p1');g.put('p1',8,0);g.run(2);assert.equal(g.c.drops[0].ammo,true);
+  // fired from the gun in hand, as the shot rules count it
+  g.m.fire({seq:1,aim:{x:0,y:0,z:-1},weapon:'rifle'});g.run(3);
+  assert.equal(g.me.mag+g.me.reserve,240,'no more than a life starts with');assert.equal(g.me.reserve,211);assert.equal(g.c.drops[0].ammo,false);
+});
+test('a practice bot brings other guns than the player, whatever they chose',()=>{
+  for(const guns of [[0,1,2,3],[4,5,6,8],[0,5,7,3]])for(const r of [0,.5,.999]){
+    const bot=Arsenal.others(guns,()=>r);assert.ok(Arsenal.validPick(bot));assert.ok(bot.every((n,i)=>n!==guns[i]));
+  }
+  const m=new HostMatch({mode:'pvp',env:flat,weapons,worldRayDistance:()=>Infinity,send(){},rivals:['p2']});
+  m.reset({matchId:'m1',matchRevision:1});m.setReady([4,1,2,3],[0,0,0,0]);
+  const {p1,p2}=m.core.players;assert.equal(p2.guns[0],0);assert.equal(p2.guns[1],5);assert.equal(Drops.same(p1,{...Drops.gunAt(p2,2)}),false);
+});

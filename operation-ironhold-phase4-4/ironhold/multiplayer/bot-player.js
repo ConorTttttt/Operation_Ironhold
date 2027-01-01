@@ -111,7 +111,7 @@
   class Brain{
     constructor({world,body,weapons,skill='regular',random=Math.random,paths=null,turnOf=0}){
       // turnOf: 0 to 3. Looking around is the slow part, so several bots take turns at it.
-      // It uses the standard guns, or the ones chosen by the player whose place it takes.
+      // It uses the standard guns, those of the player whose place it takes, or other guns than yours when you practise alone.
       Object.assign(this,{world,all:weapons,weapons:weapons.slice(0,4),random,turnOf,skill:SKILLS[skill]||SKILLS.regular});
       this.paths=paths||new Paths(world,body);
       this.foeId=null;this.pickAt=0;this.lifeId=null;this.seq=0;this.shots=0;this.reload=0;this.jump=0;this.toss=0;this.smoke=[];this.newLife(null);

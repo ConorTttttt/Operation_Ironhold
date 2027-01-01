@@ -481,13 +481,7 @@
     dropFrom(p){saveAmmo(p);this.leaveBeside(p,p.height,Drops.gunAt(p,p.weapon));}
     /** The same for a soldier. gun is its number, and ammo the {mag, reserve} left in it. */
     dropBody(at,gun,ammo){this.leaveBeside(at,cfg.standHeight,{gun,kit:0,skin:0,...ammo});}
-    leaveBeside(p,height,gun){
-      // Moved there as the player would be, so it can't land inside a wall, and not over an edge.
-      const aside=this.env.move({x:p.x,y:p.y,z:p.z},Math.cos(p.yaw)*Drops.DROP.aside,-Math.sin(p.yaw)*Drops.DROP.aside,height);
-      const floorAt=q=>{const y=this.env.ground(q.x,q.z,p.y+.3);return finite(y)?y:0;},under=floorAt(p);
-      const at=aside&&finite(aside.x)&&finite(aside.z)&&Math.abs(floorAt(aside)-under)<.3?aside:p;
-      this.leaveGun(gun,{x:Drops.cm(at.x),y:Drops.cm(floorAt(at)),z:Drops.cm(at.z)},true);
-    }
+    leaveBeside(p,height,gun){this.leaveGun(gun,Drops.beside(this.env,p,height),true);}
     /** The player asks for the gun with this number. Whoever is played first gets it. */
     takeGun(id,wanted,key){
       const p=this.players[id],d=this.drops.find(d=>d.id===wanted);
