@@ -23,7 +23,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms)),check=(ok,what)=>{if(!ok)throw 
     const until=(what,f,x,ms=90000)=>Promise.all([...left].map(p=>p.waitForFunction(f,x,{timeout:ms,polling:100}).catch(async()=>{
       throw Error(`${what} never happened: ${JSON.stringify(await all(()=>typeof localMP==='undefined'?document.querySelector('main')?.innerText:{host:localMP.hostId,...localMP.stats(),text:document.getElementById('mpLobbyText').textContent,life:document.getElementById('mpLife').textContent}))} ${errs}`);})));
     const [h,...js]=pages,shot=async(p,name,draw=true)=>{if(!pictures)return;if(draw){await p.evaluate(()=>{__draw=true;});await sleep(1500);}await p.screenshot({path:path.join(pictures,`${game}-${people}-${name}.png`)});if(draw)await p.evaluate(()=>{__draw=false;});};
-    await sleep(500);await h.click('#'+game);await h.waitForFunction(()=>groupShow.textContent.length>10);
+    await sleep(500);await h.check('#'+game);await h.click('#hostGo');await h.waitForFunction(()=>groupShow.textContent.length>10);
     const code=await h.textContent('#groupShow');
     for(const p of js){await p.fill('#code',code);await p.click('#join button');await p.waitForFunction(()=>!lobby.hidden);}
     await h.selectOption('#fill','hard');

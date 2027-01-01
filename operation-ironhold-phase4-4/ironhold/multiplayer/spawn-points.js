@@ -55,13 +55,51 @@
     }
     return out;
   }
+  /** How far it is to walk from one place to anywhere else on the ground, as a function of the other place. */
+  function walkFrom(from,has){
+    const cost=new Float32Array(SIDE*SIDE).fill(Infinity),rings=[[cell(from.z)*SIDE+cell(from.x)]];cost[rings[0][0]]=0;
+    for(let d=0;d<rings.length;d++)for(const n of rings[d]||[]){ // tenths of a square: 10 straight on, 14 across
+      if(cost[n]<d)continue;
+      const i=n%SIDE,j=(n-i)/SIDE;
+      for(let b=-1;b<=1;b++)for(let a=-1;a<=1;a++){
+        if(!a&&!b||i+a<0||j+b<0||i+a>=SIDE||j+b>=SIDE||!has.has(n+a+b*SIDE)||a&&b&&!(has.has(n+a)&&has.has(n+b*SIDE)))continue;
+        const m=n+a+b*SIDE,c=d+(a&&b?14:10);if(c<cost[m]){cost[m]=c;(rings[c]??=[]).push(m);}
+      }
+    }
+    return p=>cost[cell(p.z)*SIDE+cell(p.x)]/10*STEP;
+  }
+  /** Up to `count` open circles of floor for modes that need a place to fight over, the one
+   *  nearest the middle first and then as far from each other as the map allows. to(place) is how
+   *  far it is to walk there. */
+  const ZONE=Object.freeze({radius:3,count:8,apart:9,open:.72});
+  function findZones(world,body,from={x:0,z:24}){
+    const floor=reachable(world,body,from),has=new Set(floor.map(p=>cell(p.z)*SIDE+cell(p.x))),r=Math.round(ZONE.radius/STEP),round=[];
+    for(let j=-r;j<=r;j++)for(let i=-r;i<=r;i++)if(Math.hypot(i,j)<=r)round.push([i,j]);
+    const good=floor.filter(p=>{
+      if(Math.abs(p.x)>EDGE-ZONE.radius||Math.abs(p.z)>EDGE-ZONE.radius)return false;
+      const i=cell(p.x),j=cell(p.z);
+      if(round.filter(([a,b])=>has.has((j+b)*SIDE+i+a)).length<round.length*ZONE.open)return false;
+      const ground=world.groundAt(p.x,p.z,.5);
+      return (ground===null||Math.abs(ground)<.05)&&!world.blocked(p.x,p.z,.05,body.standHeight+.2,ROOM)&&world.ceilingAt(p.x,p.z,1)>body.standHeight+.3;
+    });
+    if(!good.length)return [];
+    let next=good.reduce((a,b)=>Math.hypot(b.x,b.z)<Math.hypot(a.x,a.z)?b:a);
+    const gap=good.map(()=>Infinity),out=[];
+    while(out.length<ZONE.count){
+      out.push({x:next.x,y:0,z:next.z});let far=0;
+      good.forEach((p,i)=>{gap[i]=Math.min(gap[i],Math.hypot(p.x-next.x,p.z-next.z));if(gap[i]>gap[far])far=i;});
+      if(gap[far]<ZONE.apart)break;
+      next=good[far];
+    }
+    return out.map(z=>({...z,to:walkFrom(z,has)}));
+  }
   /** Options for DuoHost: places to appear, whether two of them can see each other, and protection. */
-  function duelOptions(world,body){
+  function duelOptions(world,body,rules='duel'){
     const spawnPoints=findSpawnPoints(world,body);
-    return {spawnPoints,protectTicks:PROTECT_TICKS,canSee(a,b){
+    return {spawnPoints,zones:['duel','gungame'].includes(rules)?null:findZones(world,body),protectTicks:PROTECT_TICKS,canSee(a,b){
       const d={x:b.x-a.x,y:(b.y||0)-(a.y||0),z:b.z-a.z},n=Math.hypot(d.x,d.y,d.z);if(n<.5)return true;
       return world.worldRayDistance({x:a.x,y:(a.y||0)+EYE,z:a.z},{x:d.x/n,y:d.y/n,z:d.z/n},n)>=n-.01;
     }};
   }
-  return Object.freeze({findSpawnPoints,duelOptions});
+  return Object.freeze({findSpawnPoints,findZones,duelOptions,ZONE});
 });

@@ -26,7 +26,7 @@ let timeline=async()=>{},shown=[];
   // To the log only: second, longest gap in ms, frames, messages out, messages in, match tick and state.
   timeline=async both=>{for(const [i,p] of both.entries())console.error(`timeline ${mode} ${['host','client'][i]}: `+await Promise.race([sleep(15000).then(()=>'page not answering'),p.evaluate(()=>__line.join(' | '))]).catch(e=>e.message));};
   const h=await open('host',H),c=await open('client',C),both=shown=[h,c];
-  await sleep(500);await h.click('#'+mode);
+  await sleep(500);await h.check('#'+mode);await h.click('#hostGo');
   await h.waitForFunction(()=>!document.getElementById('waiting').hidden&&document.getElementById('show').textContent,null,{timeout:25000});
   await c.fill('#code',(await h.textContent('#show')).toLowerCase());await c.click('#join button');
   for(const p of both)await p.waitForURL(/index\.html\?/,{timeout:25000,waitUntil:'commit'}).catch(async()=>{throw Error('did not pair: '+(await p.innerText('main',{timeout:5000})).slice(0,400));});
