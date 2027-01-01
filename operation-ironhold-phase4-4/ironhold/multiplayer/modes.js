@@ -40,7 +40,9 @@
       note:'Carry the briefcase back to your base. Whoever has it can only use a pistol. First team to bring it home 3 times.',
       play:play({limit:3,matchTicks:28800,overtimeTicks:3600,goal:'FIRST TO 3',hint:'BRING THE CASE TO YOUR BASE — FIRST TEAM TO 3 WINS'})},
     {id:'ffa',name:'Free-for-all',group:'Everyone for themselves',sides:'ffa',rules:'duel',least:3,note:'First to 10 kills.'},
-    {id:'hunted',name:'Hunted',group:'Everyone for themselves',sides:'ffa',rules:'hunted',least:3,hidden:true,note:'',play:play({})},
+    {id:'hunted',name:'Hunted',group:'Everyone for themselves',sides:'ffa',rules:'hunted',least:3,
+      note:'One player has double health, but everyone sees where they are. Kill them to take their place. First to 15 points.',
+      play:play({limit:15,overtimeTicks:3600,goal:'FIRST TO 15',hint:'KILL THE HUNTED TO TAKE THEIR PLACE — FIRST TO 15 POINTS WINS'})},
     {id:'coop',name:'Co-op',group:'Together against the computer',sides:'pair',rules:'duel',least:2,bots:false,note:'Two of you against 10 soldiers.'},
     {id:'survival',name:'Survival',group:'Together against the computer',sides:'squad',rules:'survival',least:1,bots:false,hidden:true,note:'',play:play({respawnTicks:0})}
   ].map(Object.freeze));
