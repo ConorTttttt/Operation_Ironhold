@@ -13,7 +13,7 @@
 (function(){
   'use strict';
   const FADE = 1.5;
-  window.IronholdLight = {on:false, still:[], attach(){}, ready:() => Promise.resolve(), use:() => Promise.resolve(), fill:() => 1};
+  window.IronholdLight = {on:false, still:[], attach(){}, ready:() => Promise.resolve(), use:() => Promise.resolve(), fill:() => 1, colour:() => null};
   const baked = window.IronholdMaps?.get(window.IronholdMaps.mapId(location.search)).light;
   if (!baked || typeof THREE==='undefined' || !THREE.DataTexture3D) return;
   const {from:FROM, cells:CELLS, step:STEP, ground:GROUND, top:TOP, open:OPEN} = baked;           // see multiplayer/maps.js
@@ -106,15 +106,20 @@
     },
     /** How bright it is here against open shade, for the gun in your hands. */
     fill(p){
-      if (!light.on) return 1;
+      const c = light.colour(p);
+      return c ? Math.min(1, (.21*c[0] + .72*c[1] + .07*c[2])/OPEN) : 1;
+    },
+    /** The light that passes here, as [r, g, b], or null while it is off. */
+    colour(p){
+      if (!light.on) return null;
       const at = [p.x, p.y, p.z].map((v, i) => Math.max(0, Math.min(CELLS[i]-1.001, (v-FROM[i])/STEP))), b = at.map(Math.floor);
-      let sum = 0;
+      const sum = [0, 0, 0];
       for (let c=0; c<8; c++){
         const d = [c&1, c>>1&1, c>>2], i = ((b[2]+d[2])*Y+b[1]+d[1])*X+b[0]+d[0];
         const w = d.reduce((w, on, j) => w*(on ? at[j]-b[j] : 1-at[j]+b[j]), 1);
-        sum += w*(.21*grid[i*4]**2 + .72*grid[i*4+1]**2 + .07*grid[i*4+2]**2)/65025*TOP;
+        for (let k=0; k<3; k++) sum[k] += w*grid[i*4+k]**2/65025*TOP;
       }
-      return Math.min(1, sum/OPEN);
+      return sum;
     }
   };
 })();

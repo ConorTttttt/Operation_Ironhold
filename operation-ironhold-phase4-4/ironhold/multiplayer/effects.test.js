@@ -51,5 +51,5 @@ test('the smoke that is drawn is still the sum the match uses',()=>{
 });
 test('every place that hands over the smoke gives the time too, or it would stop drifting',()=>{
   const calls=[...html.matchAll(/SMOKE\.update\(([^;]*)\);/g)].map(m=>m[1]);
-  assert.ok(calls.length>=2);for(const c of calls)assert.match(c,/smokeTime$/,c);
+  assert.ok(calls.length>=2);for(const c of calls)assert.match(c,/smokeTime(, lightAt)?$/,c);
 });

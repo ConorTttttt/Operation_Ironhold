@@ -19,6 +19,8 @@
       light:{file:'yard.bin',from:[-33,0,-33],cells:[177,27,177],step:.375,ground:[792,792],top:1.6,open:.62}},
     {id:'depot',name:'Freight depot',note:'Indoors',
       light:{file:'depot.bin',from:[-24,0,-30],cells:[161,24,201],step:.3,ground:[576,720],top:1.6,open:.62,always:true,floor:.42}},
+    {id:'night',name:'Railhead',note:'Freight station at night',
+      light:{file:'night.bin',always:true,from:[-33,0,-33],cells:[177,27,177],step:.375,ground:[792,792],top:3.2,open:.14,floor:.5,bounce:1.5,sky:[.100,.122,.168]}},
   ]);
   const has=id=>LIST.some(m=>m.id===id);
 
@@ -31,7 +33,8 @@
     hemi:{sky:0xa6bacd,ground:0x6f6450,strength:.74},
     bounce:{color:0xb0916a,strength:.36},         // light from the ground, so that shadowed faces aren't black
     fill:{color:0x8fa8c4,strength:.28},           // from the open sky opposite the sun
-    sky:{zenith:'#2f4055',high:'#5c6d7c',mid:'#8b9196',low:'#a8a79f',haze:'#b0a99c',ground:'#8a8378',cloudDark:'#71757c',cloudLight:'#c6c1b6'},
+    sky:{zenith:'#2f4055',high:'#5c6d7c',mid:'#8b9196',low:'#a8a79f',haze:'#b0a99c',ground:'#8a8378',cloudDark:'#71757c',cloudLight:'#c6c1b6',
+      night:0},                                   // 1 puts out the sun's glow for a moon and stars, and lights windows far off
     /* lamps that never change, for tools/art/light to work out: {at:[x,y,z], color:[r,g,b], strength, radius,
        dir:[x,y,z], cone}. strength: the light on a white surface facing it from 1 m. radius: how soft its shadows
        are. dir is down and cone, in degrees from there, 90 unless given; cone 180 shines all round. */
@@ -49,6 +52,8 @@
     props:[['truck',.5,-1.5,.42],['forklift',17.6,1.2,-.5],['skip',-11.8,17.6,.16]],
     /* shafts of sun: [x, z, width, length] of where they meet the ground */
     shafts:[[8.6,-14.2,5.2,11],[8.6,4.8,5.2,11],[16,-4.6,4.2,10],[-13.6,10.6,6,12],[.6,-6,6.6,12],[22.4,12,5,10],[-19,-8,5.6,11],[4,20,5.4,11]],
+    /* where water stands on the ground, [x0, z0, x1, z1]; null is the yard's (assets/light/mirror.js) */
+    puddles:null,
     dust:1,                                       // how brightly dust in the air shows against the sun
     /* the ten soldiers' rounds in single player and co-op; `upper` lists those on the upper floor */
     routes:[

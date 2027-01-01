@@ -32,3 +32,12 @@ The host's match runs in a worker, which gets these same colliders and meshes fr
 
 `lamps` are worked out beforehand, with their shadows, by `tools/art/light` (see its README). They cost nothing to
 draw, however many there are. The sun is the one light that is live and casts moving shadows; at night it can be the moon.
+
+## Night
+
+`sky:{night:1}` puts a moon and stars in the sky, lights windows far off, and lets smoke, dust and the gun in your hands
+take on the light of the lamps around them instead of the sun's. `puddles` says where water stands, `[x0, z0, x1, z1]`:
+give `IronholdMirror.water()` the picture of it, and High and Ultra mirror the map there (see the ground in `night.js`).
+
+Merged meshes all sit at the middle of the map, so nothing hides anything until it is drawn. Put the large faces of one
+in `mesh.userData.hides` and they are drawn first, which took about a sixth off the time for the night map.
