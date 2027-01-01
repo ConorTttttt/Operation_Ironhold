@@ -10,7 +10,7 @@ const {validGear,MAX_ITEMS}=require('../multiplayer/items.js'),Drops=require('..
 const goodPlay=p=>isObj(p)&&JSON.stringify(p).length<=600;
 const goodTraits=p=>(p.pace===undefined||goodNum(p.pace,3)&&p.pace>0)&&(p.most===undefined||goodInt(p.most)&&p.most<=1000)&&(p.only===undefined||goodInt(p.only)&&p.only<=3);
 const PROTOCOL=1, MAX_MESSAGE=16384;
-const INPUT_FIELDS=new Set(['seq','forward','strafe','yaw','pitch','sprint','crouch','jump','reload','weapon','jumpPress','reloadPress','ads','heal','throwPress','take','use']);
+const INPUT_FIELDS=new Set(['seq','forward','strafe','yaw','pitch','sprint','crouch','jump','reload','weapon','jumpPress','reloadPress','ads','heal','throwPress','knifePress','take','use']);
 const FROM_CLIENT=new Set(['peer','hello','ready','input','shot','ping','pong']);
 const FROM_HOST=new Set(['peer','ack','snapshot','hit-confirmed','match-end','ping','pong']);
 const ID=/^[a-zA-Z0-9_-]{1,48}$/;
@@ -19,7 +19,7 @@ const goodInt=v=>Number.isSafeInteger(v)&&v>=0;
 const isObj=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 // A shot carries the direction the shooter fired in; the host still decides spread and hits.
 const goodAim=a=>isObj(a)&&Object.keys(a).length===3&&['x','y','z'].every(k=>goodNum(a[k],1.01))&&Math.abs(Math.hypot(a.x,a.y,a.z)-1)<.01;
-function validateInput(c){return isObj(c)&&Object.keys(c).length>=9&&Object.keys(c).length<=INPUT_FIELDS.size&&Object.keys(c).every(k=>INPUT_FIELDS.has(k))&&goodInt(c.seq)&&goodNum(c.forward,1)&&goodNum(c.strafe,1)&&goodNum(c.yaw,1e6)&&goodNum(c.pitch,Math.PI/2)&&['sprint','crouch','jump','reload'].every(k=>typeof c[k]==='boolean') && ['jumpPress','reloadPress','throwPress'].every(k=>c[k]===undefined||(goodInt(c[k])&&c[k]<=c.seq+1)) && ['ads','heal','use'].every(k=>c[k]===undefined||typeof c[k]==='boolean') && (c.take===undefined||goodInt(c.take)) && (c.weapon===undefined||(Number.isInteger(c.weapon)&&c.weapon>=0&&c.weapon<=3));}
+function validateInput(c){return isObj(c)&&Object.keys(c).length>=9&&Object.keys(c).length<=INPUT_FIELDS.size&&Object.keys(c).every(k=>INPUT_FIELDS.has(k))&&goodInt(c.seq)&&goodNum(c.forward,1)&&goodNum(c.strafe,1)&&goodNum(c.yaw,1e6)&&goodNum(c.pitch,Math.PI/2)&&['sprint','crouch','jump','reload'].every(k=>typeof c[k]==='boolean') && ['jumpPress','reloadPress','throwPress','knifePress'].every(k=>c[k]===undefined||(goodInt(c[k])&&c[k]<=c.seq+1)) && ['ads','heal','use'].every(k=>c[k]===undefined||typeof c[k]==='boolean') && (c.take===undefined||goodInt(c.take)) && (c.weapon===undefined||(Number.isInteger(c.weapon)&&c.weapon>=0&&c.weapon<=3));}
 // The host tick the shooter's screen was showing. The host bounds how far it is believed.
 const goodView=v=>goodNum(v,Number.MAX_SAFE_INTEGER)&&v>=0;
 // Recent inputs and shots are repeated in later input packets in case one is lost.

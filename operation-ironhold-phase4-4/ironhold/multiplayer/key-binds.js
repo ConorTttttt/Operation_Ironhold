@@ -26,7 +26,8 @@
     {id:'fire',name:'FIRE',base:['Mouse0'],pad:'Pad7'},
     {id:'aim',name:'AIM',base:['Mouse2'],pad:'Pad6'},
     {id:'reload',name:'RELOAD',base:['KeyR'],pad:'Pad2'},
-    {id:'mode',name:'FIRE MODE',base:['KeyV'],pad:'Pad11'},
+    {id:'mode',name:'FIRE MODE',base:['KeyV'],pad:''},
+    {id:'knife',name:'KNIFE',base:['KeyF'],pad:'Pad11'},
     {id:'grenade',name:'THROW GRENADE',base:['KeyG'],pad:'Pad5'},
     {id:'medkit',name:'MEDICAL KIT',base:['KeyQ'],pad:'Pad4'},
     {id:'pickup',name:'TAKE A GUN / PLANT',base:['KeyE'],pad:''},
@@ -96,10 +97,10 @@
       let saved=null;try{saved=JSON.parse(this.storage.getItem(this.kind.store));}catch(_){}
       if(!saved||typeof saved.binds!=='object'||!saved.binds)return;
       const used=new Set(),usable=(id,code)=>code&&!this.kind.refuse(id,code)&&!used.has(code)&&!!used.add(code);
-      // Grenades and medical kits took over two controller buttons. Where those still did
-      // their old job when the choice was saved, that job moves too.
-      const old=this.kind===PAD&&!saved.binds.grenade?{mode:'Pad5',previous:'Pad4'}:{};
-      const onStick=Object.values(saved.binds).some(b=>Array.isArray(b)&&b.includes('Pad11'));
+      // Grenades, medical kits and then the knife took over controller buttons. Where those still
+      // did their old job when the choice was saved, that job gives way.
+      const pad=this.kind===PAD,old=pad&&!saved.binds.grenade?{mode:'Pad5',previous:'Pad4'}:pad&&!saved.binds.knife?{mode:'Pad11'}:{};
+      const onStick=!saved.binds.grenade&&Object.values(saved.binds).some(b=>Array.isArray(b)&&b.includes('Pad11'));
       const moved=id=>!!old[id]&&!onStick&&Array.isArray(saved.binds[id])&&saved.binds[id][0]===old[id];
       const chosen=ACTIONS.filter(a=>Array.isArray(saved.binds[a.id])&&!moved(a.id));
       for(const {id} of chosen)
