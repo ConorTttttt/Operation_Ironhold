@@ -709,8 +709,8 @@
       <div class="key"><kbd data-key-name="fire">LMB</kbd> <span>FIRE</span></div>
       <div class="key"><kbd data-key-name="aim">RMB</kbd> <span>AIM DOWN SIGHTS</span></div>
       <div class="key"><kbd data-key-name="sprint">SHIFT</kbd> <span>SPRINT · HOLD BREATH</span></div>
-      <div class="key"><kbd data-key-name="jump">SPACE</kbd> <span>JUMP · DOUBLE · MANTLE</span></div>
-      <div class="key"><kbd data-key-name="crouch">CTRL</kbd> <span>CROUCH</span></div>
+      <div class="key"><kbd data-key-name="jump">SPACE</kbd> <span>JUMP · HOLD AT A WALL: CLIMB</span></div>
+      <div class="key"><kbd data-key-name="crouch">CTRL</kbd> <span>CROUCH · WHILE SPRINTING: SLIDE</span></div>
       <div class="key"><kbd data-key-name="reload">R</kbd> <span>RELOAD</span></div>
       <div class="key"><kbd data-key-name="guns">1–4 / WHEEL</kbd> <span>WEAPONS</span></div>
       <div class="key"><kbd data-key-name="mode">V</kbd> <span>FIRE MODE</span></div>
@@ -1444,6 +1444,16 @@ const SFX = (function(){
   }
   function jumpSound(at, surface){ footstep(at?1:.8, surface, at, 18);
                                    noise({type:'bandpass',freq:900,q:.6,gain:.05*fade(at,18),dur:.12,atk:.02,at}); }
+  /** Boots and cloth scraping along the floor: quick to start, and running down with the slide. */
+  function slide(at, surface='concrete'){
+    const v = fade(at, 24)*(at?1.5:1)*(at && behindWall(at) ? .6 : 1);
+    if (v < .01) return;
+    const metal = surface==='metal', wood = surface==='wood';
+    footstep(at?.9:1, surface, at, 24);
+    noise({type:'bandpass',freq:metal?2300:wood?900:1500,q:.7,gain:.15*v,dur:.66,atk:.05,sweep:metal?900:420,at,precise:true});
+    noise({type:'lowpass',freq:420,gain:.12*v,dur:.5,atk:.03,sweep:160,at,precise:true});
+    noise({type:'highpass',freq:4200,gain:.035*v,dur:.38,atk:.04,at,precise:true});
+  }
   function landSound(f, at, surface){
     footstep(.7+.5*f, surface, at, 24);
     if (play('land', {at, precise:true, gain:(.22+.45*f)*fade(at,24)*(at?1.2:1)})) return;
@@ -1554,7 +1564,7 @@ const SFX = (function(){
   function resume(){ if (ctx && ctx.state==='suspended') ctx.resume(); }
 
   return { init, setVolume, notice, siren, listen, useGun, gunshot, whizz, radio, dryFire, magOut, magIn, boltClick, draw, select,
-           pumpSound, boltCycle, caseLand, caseSettle, caseEject, gunDrop, footstep, jumpSound, landSound, impactWall, impactFlesh, slash, stabbed, hitBeep, pin, blast, bounce, hiss, kit, ammo,
+           pumpSound, boltCycle, caseLand, caseSettle, caseEject, gunDrop, footstep, jumpSound, slide, landSound, impactWall, impactFlesh, slash, stabbed, hitBeep, pin, blast, bounce, hiss, kit, ammo,
            killChime, enemyDeath, death, muffle, daze, grit, heartbeat, damageTaken, alarm, suspend, resume,
            get state(){ return {context:ctx&&ctx.state, voices, missing:Object.entries(SOUNDS)
              .filter(([n,c])=>(buffers[n]||[]).length!==(c||1)).map(([n])=>n)}; },
@@ -1654,25 +1664,27 @@ const GAIT = { crouch:{vol:.35, reach:7}, walk:{vol:.85, reach:19}, run:{vol:1.1
 const walkers = new Map();
 function hearFootfalls(dt){
   if (!G.running || G.over) return;
-  const hear = (who, p, grounded, own) => {
+  const hear = (who, p, grounded, own, sliding) => {
     let f = walkers.get(who);
     if (!f) walkers.set(who, f = new window.IronholdFootfalls.Footfalls());
     const e = f.update({x:p.x, y:p.y, z:p.z, grounded}, dt);
-    if (!e || (own && e.type==='step')) return;
+    const began = sliding && !f.sliding; f.sliding = sliding;
+    if (!began && (!e || (e.type==='step' && (own || sliding)))) return;
     const at = own ? undefined : {x:p.x, y:p.y+0.1, z:p.z};
     if (at && camera.position.distanceTo(p) > 28) return;
     const surface = surfaceUnder(p);
+    if (began) return SFX.slide(at, surface);
     if (e.type==='step') SFX.footstep(GAIT[e.gait].vol, surface, at, GAIT[e.gait].reach);
     else if (e.type==='jump') SFX.jumpSound(at, surface);
     else SFX.landSound(e.force, at, surface);
   };
-  if (!player.dead) hear('me', player.pos, player.onGround, true);
+  if (!player.dead) hear('me', player.pos, player.onGround, true, player.sliding);
   else walkers.delete('me');
   if (localMP){
     for (const o of localMP.others){
       if (o.avatar.visible){
         const p = o.avatar.position, g = groundAt(p.x, p.z, p.y+0.3);
-        hear(o.id, p, g!==null && p.y-g < 0.12);
+        hear(o.id, p, g!==null && p.y-g < 0.12, false, !!o.seen?.pose?.sliding);
       } else walkers.delete(o.id);
     }
   }
@@ -7051,7 +7063,7 @@ const player = {
   breath:0, breathHeld:false, breathLock:false, swayT:0,
   jumpsLeft:0, spaceEdge:false,
   gear:0, grenades:0, medkits:0,
-  mantleT:0, mantleTilt:0, climbK:0, climbRise:0, fell:0, wind:1, winded:false,
+  sliding:false, slideK:0, mantleT:0, mantleTilt:0, climbK:0, climbRise:0, fell:0, wind:1, winded:false,
   dead:false
 };
 const G = {
@@ -8079,7 +8091,7 @@ const controller = (() => {
       if (b===P.START) return leavePlay();
       const code = 'Pad'+b, action = padBinds.actionOf(code);
       if (action==='aim'){ items.stopHealing(); padState.aim = true; padState.sprint = false; }
-      else if (action==='crouch'){ padState.crouch = !padState.crouch; padState.sprint = false; }
+      else if (action==='crouch'){ padState.crouch = !padState.crouch; padState.sprint = padState.sprint && player.sprint; }   // both: a slide
       else if (action==='jump' && padState.crouch) padState.crouch = false;       // stand up first
       else {
         if (action==='sprint'){ padState.sprint = !player.ads; padState.crouch = false; }
@@ -9393,6 +9405,9 @@ const soloMove = (() => {
 function noteBody(p){
   player.mantleT = p.mantleT; player.climbK = p.mantleT ? clamp(p.mantleT/p.mantleDur, 0, 1) : 0;
   player.climbRise = p.mantleT ? p.mantleTo.y-p.mantleFrom.y : 0;
+  /* On a gamepad crouching is a switch: once it has started a slide, he stands up at the end of it. */
+  if (p.slide>0 && !player.sliding) padState.crouch = false;
+  player.sliding = p.slide>0;
   player.wind = window.IronholdDuo.windLeft(p); player.winded = p.wind < 0;
 }
 
@@ -9481,7 +9496,8 @@ function updatePlayer(dt){
   player.mantleTilt = damp(player.mantleTilt, Math.sin(player.climbK*PI)*0.085*Math.min(1, player.climbRise), 22, dt);
   /* ---- head bob + footsteps ---- */
   const hSpeed = Math.hypot(player.vel.x, player.vel.z);
-  const moving = hSpeed>0.6 && player.onGround;
+  const moving = hSpeed>0.6 && player.onGround && !player.sliding;
+  player.slideK = damp(player.slideK, player.sliding?1:0, player.sliding?14:8, dt);
   player.bobAmp = damp(player.bobAmp, moving?clamp(hSpeed/WALK_SPEED,0,1.5):0, 9, dt);
   if (moving){
     const prev = player.stepPhase;
@@ -9508,6 +9524,7 @@ function updatePlayer(dt){
   const sX = (Math.sin(t*57.3+player.shakeSeed)+Math.sin(t*31.1))*0.5*shk*0.030;
   const sY = (Math.sin(t*43.7+player.shakeSeed*2)+Math.sin(t*67.3))*0.5*shk*0.030;
   const sR = Math.sin(t*39.9+player.shakeSeed*3)*shk*0.016;
+  const slideK = player.slideK, scrape = slideK*settings.shake*Math.sin(t*71)*Math.sin(t*43)*.006;
 
   /* ADS pins the camera down: bob, lean and shake all shrink toward zero */
   const steady = 1 - 0.82*player.adsEase;
@@ -9516,19 +9533,19 @@ function updatePlayer(dt){
   const viewPos = (localMP || soloMove).viewPos() || player.pos;
   camera.position.set(
     viewPos.x + (bobX*0.4 + sX)*steady,
-    viewPos.y + player.eye + (bobY + sY + danger.lift(t))*steady - player.landShake*0.16,
+    viewPos.y + player.eye + (bobY + sY + scrape + danger.lift(t))*steady - player.landShake*0.16,
     viewPos.z + sX*0.5*steady
   );
   camera.rotation.set(
     player.pitch + player.recoilPitch - player.landShake*0.10 - (player.mantleTilt||0)
       + sY*0.6*steady + scopeSwayY,
     player.yaw + player.recoilYaw + scopeSwayX,
-    (bobR + sR + danger.tilt(t))*steady + push.strafe*-0.014*steady
+    (bobR + sR + danger.tilt(t))*steady + push.strafe*-0.014*steady + slideK*0.050*steady
   );
   ownDeath.lay(viewPos);
 
   /* ---- fov ---- */
-  const hipFov = BASE_FOV + (player.sprint&&hSpeed>4.5 ? 7.5 : 0) + clamp(hSpeed-5,0,3)*0.6;
+  const hipFov = BASE_FOV + (player.sliding ? 10 : player.sprint&&hSpeed>4.5 ? 7.5 : 0) + clamp(hSpeed-5,0,3)*0.6;
   fovCur = damp(fovCur, hipFov, 7, dt);
   /* the ADS blend rides on top of the damped hipfire value so the 0.2s ramp
      is exact rather than doubly smoothed */
@@ -9712,6 +9729,11 @@ function updateViewmodel(dt, mdx, mdy){
   const crouchK = damp(vm._crouchK||0, player.crouch?1:0, 10, dt);
   vm._crouchK = crouchK;
   px -= crouchK*0.018; py += crouchK*0.012; pz += crouchK*0.020;
+
+  /* sliding: canted over and pulled in, still ready to fire */
+  const slideK = player.slideK*(1-player.adsEase);
+  px -= slideK*0.020; py -= slideK*0.018; pz += slideK*0.035;
+  rz += slideK*0.26; ry += slideK*0.05;
 
   /* a grenade or a medical kit in the left hand: the gun hangs low */
   const busyK = items.lift;
@@ -10684,7 +10706,7 @@ function resetWorldState(){
   player.shake=0; player.landShake=0; player.crouch=false; player.height=STAND_H; player.eye=STAND_H;
   player.ads=false; player.adsK=0; player.adsEase=0; player.swayAmp=1;
   player.breath=0; player.breathHeld=false; player.breathLock=false;
-  player.mantleT=0; player.mantleTilt=0; player.climbK=0; player.fell=0; player.wind=1; player.winded=false; player.jumpsLeft=1; player.spaceEdge=false; player.onGround=true;
+  player.sliding=false; player.slideK=0; player.mantleT=0; player.mantleTilt=0; player.climbK=0; player.fell=0; player.wind=1; player.winded=false; player.jumpsLeft=1; player.spaceEdge=false; player.onGround=true;
   soloMove.reset();
   sensScale=1; fovCur=BASE_FOV; vmRoot.visible=true;
   vmCamera.position.z=0; vmCamera.fov=VM_FOV; vmCamera.updateProjectionMatrix();
