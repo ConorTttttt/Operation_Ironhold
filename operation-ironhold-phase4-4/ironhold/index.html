@@ -5749,24 +5749,20 @@ loadModel('assets/weapons/hands_fp.glb', gltf => {
   const R = side('R', 1), L = side('L', -1);
   const ELBOWS = [new THREE.Vector3(0.22,-0.48,0.06), new THREE.Vector3(-0.16,-0.52,-0.08)];
   const pull = new THREE.Quaternion().fromArray(trigger), OPEN = new THREE.Quaternion();
-  /* A fist round the knife, worked out from where the finger joints are. Its grip lies through the
-     middle of the curled fingers, and the blade leaves by the thumb, tipped forward over the knuckles. */
+  /* A fist closed round the knife: how far each joint bends, in degrees, about its finger's own axis, and where
+     the knife goes through it as the hand sees it. Fitted to the glove's joints, so that the fingertips come back
+     to the palm and the thumb lies over them. */
   {
-    const lean = .8, curl = 1.2, {hand, fingers} = L, turns = bones.map((n, i) => {                   // the right hand's hold on a grip, mirrored
-      const q = poses.rifle_R.bones[/^index/.test(n) ? i+3 : i]; return new THREE.Quaternion().slerp(new THREE.Quaternion(q.x, -q.y, -q.z, q.w), curl); });
-    const old = fingers.map(f => f.quaternion.clone()), at = {};
-    fingers.forEach((f, i) => f.quaternion.copy(turns[i]));
-    hand.updateWorldMatrix(true, true);
-    fingers.forEach((f, i) => { at[bones[i]] = hand.worldToLocal(f.getWorldPosition(new THREE.Vector3())); });
-    fingers.forEach((f, i) => f.quaternion.copy(old[i]));
-    const mid = new THREE.Vector3(), use = ['middle_01','middle_02','middle_03','ring_01','ring_02','ring_03'];
-    for (const n of use) mid.addScaledVector(at[n], 1/use.length);
-    const thumbwards = at.index_02.clone().sub(at.pinky_02).normalize(), ahead = at.middle_01.clone();
-    ahead.addScaledVector(thumbwards, -ahead.dot(thumbwards)).normalize();
-    const z = thumbwards.clone().multiplyScalar(-Math.cos(lean)).addScaledVector(ahead, -Math.sin(lean));
-    const y = thumbwards.clone().multiplyScalar(Math.sin(lean)).addScaledVector(ahead, -Math.cos(lean)), x = new THREE.Vector3().crossVectors(y, z);
-    const turn = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z)).invert();
-    poses.knife = {at:new THREE.Vector3(), turn:new THREE.Quaternion(), bones:turns, fromKnife:{at:mid.negate().applyQuaternion(turn), turn}};
+    const FIST = {index:[[.50,-.64,-.58],60,80,50], middle:[[.50,-.52,-.69],62,86,52], ring:[[.47,-.40,-.785],64,86,52], pinky:[[.49,-.29,-.82],66,82,50]};
+    const THUMB = [[[.88,-.34,.34],18],[[.43,.78,.46],30],[[.34,.69,.64],45]], MIDDLE = new THREE.Vector3(0.0387,-0.0536,0.0540), BLADE = new THREE.Vector3(-0.513,0.361,0.779).normalize();
+    const turns = bones.map(name => {
+      const [finger, n] = name.split('_0'), [axis, angle] = finger==='thumb' ? THUMB[n-1] : [FIST[finger][0], FIST[finger][n]];
+      return new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(...axis).normalize(), angle*PI/180);
+    });
+    const y = new THREE.Vector3().copy(L.fingers[bones.indexOf('middle_01')].position).negate();      // the back of the blade is to the wrist
+    y.addScaledVector(BLADE, -y.dot(BLADE)).normalize();
+    const z = BLADE.clone().negate(), turn = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(y, z), y, z)).invert();
+    poses.knife = {at:new THREE.Vector3(), turn:new THREE.Quaternion(), bones:turns, little:.95, fromKnife:{at:MIDDLE.negate().applyQuaternion(turn), turn}};
   }
   const elbow = new THREE.Vector3(), bend = new THREE.Quaternion();
   /* how far a wrist goes, in radians: a lot up and down, little to the thumb's side or the little finger's */
@@ -5785,7 +5781,7 @@ loadModel('assets/weapons/hands_fp.glb', gltf => {
     root.worldToLocal(vmSway.localToWorld(elbow.copy(from))).sub(h.arm.position).normalize();
     elbow.applyQuaternion(bend.copy(h.hand.quaternion).invert());        // as the hand sees it
     const x = elbow.dot(h.across), y = elbow.dot(h.up), off = Math.hypot(x, y) || 1;
-    const most = 1/Math.hypot(x/off/(x > 0 ? WRIST_THUMB : WRIST_LITTLE), y/off/WRIST_UP);
+    const most = 1/Math.hypot(x/off/(x > 0 ? WRIST_THUMB : b.little || WRIST_LITTLE), y/off/WRIST_UP);
     const angle = Math.min(Math.atan2(off, elbow.dot(h.back)), most), out = Math.sin(angle)/off;
     elbow.copy(h.back).multiplyScalar(Math.cos(angle)).addScaledVector(h.across, x*out).addScaledVector(h.up, y*out).normalize();
     bend.setFromUnitVectors(h.back, elbow);
@@ -9612,13 +9608,14 @@ const items = (() => {
   /* ---- hands ---- */
   const KEYS = [[0,-.17,-.40,-.42],[.09,-.17,-.12,-.45],[.17,-.20,-.02,-.36],[RELEASE,-.09,.02,-.60],[.42,-.06,-.42,-.52]];
   /* A stab: back to the left shoulder, out in front of the chest, and away. Seconds, the hand, and how the knife points:
-     up, to the left. Between stabs in gun game it waits at the first. */
-  const STAB = [[0,-.14,-.125,-.50,.70,-.45],[.055,-.25,-.15,-.38,.45,-.60],[Melee.KNIFE.wind/60,-.03,-.085,-.64,.30,-.10],[.21,.00,-.11,-.62,.22,.04],[.40,-.17,-.30,-.46,.50,-.35],[.53,-.14,-.125,-.50,.70,-.45]];
-  const stabPose = [0,0,0,0,0];
+     up, to the left, and how far the palm is turned up. Between stabs in gun game it waits at IDLE. */
+  const IDLE = [-.16,-.15,-.54,.55,-.35,1.5];
+  const STAB = [[0,...IDLE],[.055,-.24,-.17,-.42,.40,-.50,1.5],[Melee.KNIFE.wind/60,-.035,-.105,-.66,.30,-.10,1.8],[.21,-.01,-.13,-.64,.24,.02,1.8],[.40,-.19,-.30,-.48,.50,-.30,1.5],[.53,...IDLE]];
+  const stabPose = [0,0,0,0,0,0];
   function stabAt(t){
     let n = 1; while (n<STAB.length-1 && t>STAB[n][0]) n++;
     const a = STAB[n-1], b = STAB[n], s = clamp((t-a[0])/(b[0]-a[0]),0,1), k = n===2 ? s*s : s*s*(3-2*s);   // the thrust only speeds up
-    for (let i=0;i<5;i++) stabPose[i] = lerp(a[i+1], b[i+1], k);
+    for (let i=0;i<6;i++) stabPose[i] = lerp(a[i+1], b[i+1], k);
     return stabPose;
   }
   /** Where the left hand is, seen from the eye, in metres. */
@@ -9652,7 +9649,7 @@ const items = (() => {
     if (lift<.002) lift = 0;
     const show = throwing() && throwFor<RELEASE ? (player.gear===Items.SMOKE ? 'smoke' : 'frag') : healing() ? 'kit' : player.blade || stabbing() && lift>.25 ? 'knife' : null;
     for (const k in held) held[k].visible = k===show && !player.dead && vmRoot.visible;
-    if (show){ handAt(heldAt); held[show].position.copy(heldAt); held[show].rotation.copy(show==='knife' ? heldTurn.set(stabPose[3], stabPose[4], 2) : show==='kit' ? heldTurn.set(.55,.42+Math.sin(healFor*2.3)*.06,.06) : heldTurn.set(.2-throwFor*3,.5,.35)); }
+    if (show){ handAt(heldAt); held[show].position.copy(heldAt); held[show].rotation.copy(show==='knife' ? heldTurn.set(stabPose[3], stabPose[4], stabPose[5]) : show==='kit' ? heldTurn.set(.55,.42+Math.sin(healFor*2.3)*.06,.06) : heldTurn.set(.2-throwFor*3,.5,.35)); }
   }
   /* The hand that holds the magazine in a reload holds these too. */
   const reach = new THREE.Vector3(), from = new THREE.Vector3(), PALM = KNIFE_IN_HAND, knifeTurn = new THREE.Quaternion(), heldQ = new THREE.Quaternion();
