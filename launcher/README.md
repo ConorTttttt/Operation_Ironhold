@@ -22,6 +22,8 @@ Bots run in the background match on the host's PC and use no connection, so they
 
 Someone who leaves a match, or is out of contact for six seconds, is replaced by a bot of the same level. It takes over their place, score and guns. They get the place back with a new life as soon as they return. In a rematch the bot readies up for them. With empty places left empty, nobody is replaced. If only two people are playing and the one who hosts leaves, the match still ends.
 
+**Leave match**, on the pause screen (Esc), the guns screen and the lobby, goes back to the first page, where you can host or join again. The others are told at once. With two players that ends the match. With more, the others play on, under a new host if the host left.
+
 ## How it works
 
 - `main.cjs` unpacks the game, launcher and network driver to the player's app data folder and starts `app.cjs`.
@@ -54,4 +56,4 @@ The files land in `dist/`. Neither is signed. From the repository, with a driver
 
 ## Test
 
-`node --test launcher/tests/*.test.cjs` checks pairing. `launcher/tests/group-link.cjs` runs four copies through a lobby and a match with real network drivers and no browser, and `launcher/tests/group-match.cjs` plays a whole match in four browser pages. `launcher/tests/host-handover.cjs` cuts off and then closes the host in such a match. `launcher/tests/two-player.cjs` plays a short match between two running copies. The `Playtest app` workflow builds both files and does this on a real Windows machine.
+`node --test launcher/tests/*.test.cjs` checks pairing. `launcher/tests/group-link.cjs` runs four copies through a lobby and a match with real network drivers and no browser, and `launcher/tests/group-match.cjs` plays a whole match in four browser pages. `launcher/tests/leave.cjs` leaves matches from each screen, then hosts and joins again. `launcher/tests/host-handover.cjs` cuts off and then closes the host in such a match. `launcher/tests/two-player.cjs` plays a short match between two running copies. The `Playtest app` workflow builds both files and does this on a real Windows machine.
