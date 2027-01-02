@@ -1525,48 +1525,75 @@ cry:6, fall:4, stab:3, swing:3,                // someone killed, the body landi
     tone({type:'sine',f0:head?1900:1350,dur:.045,gain:.13});
     if (head) tone({type:'sine',f0:2550,dur:.05,gain:.11,delay:.045});
   }
-  /** This player's kill: a sharp snap, a blow you feel and two bright notes, with a third for a headshot.
-      The same however many there are in a row: the user turned down sounds for kill streaks.
-      soft: for when everyone else is being quiet. Past the compressor, so the shot itself doesn't push it down. */
-  function killChime({head, soft, delay=0}={}){
-    const v = soft ? .4 : 1, o = {dry:true};
-    play('kill', {gain:.42*v, vary:.01, lp:600, delay:delay+.03});   // its bell would hide the notes
-    noise({...o,type:'highpass',freq:4300,gain:.26*v,dur:.028,atk:.0005,delay:delay+.03});
-    noise({...o,type:'bandpass',freq:2300,q:1.2,gain:.22*v,dur:.045,atk:.0008,delay:delay+.032});
-    tone({...o,type:'triangle',f0:1047,dur:.10,atk:.001,gain:.20*v,delay:delay+.035});
-    tone({...o,type:'triangle',f0:1568,dur:soft?.12:.20,atk:.001,gain:.23*v,delay:delay+.10});
-    if (soft) return;
-    if (head) tone({...o,type:'triangle',f0:2093,dur:.28,atk:.001,gain:.19,delay:delay+.165});
-  }
   /** Struck metal: partials that don't belong to one note, the high ones dying first. */
   function clang(freqs, {gain, dur, delay=0, atk=.0008, verb}){
     freqs.forEach((f, i) => tone({type:'sine',f0:f,f1:f*.997,dur:dur/(1+i*.28),atk,gain:gain/(1+i*.35),delay,verb,dry:true}));
   }
-  /** A kill that gets a pop-up of its own, in place of the kill's notes. kind: a name in SPECIAL. Struck things, not
-      notes that climb: those were for kill streaks, and the user turned them down. */
+  /** Everything else steps back for a moment, so that a kill lands over the gun that made it. */
+  function makeRoom(at, much, hold){
+    const g = master.gain, t = T()+at;
+    g.cancelScheduledValues(t); g.setTargetAtTime(much, t, .010); g.setTargetAtTime(1, t+hold, .10);
+  }
+  /** The blow under every kill: a crack and a punch. All of it goes past the compressor, so the shot doesn't push it down. */
+  function blow(at, g, f=165, lp=1400){
+    noise({type:'highpass',freq:3200,gain:.40*g,dur:.030,atk:.0004,delay:at,dry:true});
+    noise({type:'bandpass',freq:1900,sweep:650,q:.8,gain:.50*g,dur:.08,atk:.0006,delay:at,dry:true});
+    play('kill', {gain:.60*g, rate:.92, vary:.01, lp, delay:at, dry:true});
+    tone({type:'sine',f0:f*1.9,f1:f*.42,dur:.20,atk:.0008,gain:.48*g,delay:at,dry:true});
+    tone({type:'triangle',f0:f*2.6,f1:f,dur:.09,atk:.0006,gain:.34*g,delay:at,dry:true});
+  }
+  /** Notes struck together, which is what a kill pays. */
+  function chord(freqs, {gain, dur, delay, atk=.002, verb}){
+    for (const f of freqs) tone({type:'triangle',f0:f,dur,atk,gain:gain*Math.sqrt(784/f),verb,delay,dry:true});
+  }
+  /** This player's kill, a moment after the shot, which would hide it. The same however many there are in a row: the
+      user turned down sounds for kill streaks. soft: for when everyone else is being quiet. */
+  function killChime({head, soft, delay=0, style=KILL}={}){
+    if (silent()) return;
+    const v = soft ? .38 : 1, d = delay+.07, verb = soft ? 0 : .28;
+    if (!soft) makeRoom(d-.01, .42, .13);
+    if (style===1){                            // a heavy punch and nothing else
+      blow(d, 1.1*v, 150); noise({type:'bandpass',freq:620,q:.9,gain:.46*v,dur:.13,atk:.001,delay:d+.004,dry:true});
+      if (head) clang([1760,2790,4180], {gain:.16*v,dur:.28,delay:d+.03});
+    } else if (style===2){                     // a punch on steel
+      blow(d, .95*v); clang([740,1190,1980,3130], {gain:.20*v,dur:.45,delay:d+.006,verb});
+      if (head) clang([2640,4010,5480], {gain:.14*v,dur:.5,delay:d+.05,verb});
+    } else if (style===3){                     // a punch, and a bright chord as the prize
+      blow(d, v); chord(head?[784,1175,1568,2349]:[784,1175,1568], {gain:.17*v,dur:head?.60:.45,delay:d+.045,verb});
+    } else {                                   // a breath in, then the blow
+      noise({type:'bandpass',freq:700,sweep:3600,q:1.1,gain:.26*v,dur:.075,atk:.065,delay:d-.06,dry:true});
+      blow(d+.02, 1.15*v, 150); clang(head?[1320,2110,3520]:[988,1580], {gain:.16*v,dur:head?.5:.32,delay:d+.03,verb});
+    }
+  }
+  const KILL = 3;
+  /** A kill that gets a pop-up of its own. kind: a name in SPECIAL. Each opens in its own way, and then all of them land
+      a bigger blow than any other kill and pay out a wide chord that hangs in the air. Nothing climbs. */
   function specialKill(kind, {soft, delay=0}={}){
-    const v = soft ? .4 : 1, d = delay+.03, o = {dry:true}, verb = soft ? 0 : .35;
-    const slam = (at, g=1) => {
-      play('kill', {gain:.46*v*g, rate:.84, vary:.01, lp:900, delay:at, dry:true});
-      noise({...o,type:'highpass',freq:3600,gain:.24*v*g,dur:.032,atk:.0005,delay:at});
-      noise({...o,type:'bandpass',freq:1500,sweep:420,q:.8,gain:.30*v*g,dur:.10,atk:.001,delay:at});
-      tone({...o,type:'triangle',f0:190,f1:82,dur:.16,atk:.001,gain:.24*v*g,delay:at});
+    if (silent()) return;
+    const v = soft ? .38 : 1, d = delay+.07, verb = soft ? 0 : .5, o = {dry:true};
+    const land = (at, notes) => {
+      if (!soft) makeRoom(at-.01, .26, .34);
+      blow(at, 1.2*v, 140, 2200);
+      tone({...o,type:'sine',f0:118,f1:41,dur:soft?.2:.55,atk:.002,gain:.42*v,delay:at});                         // the floor shakes
+      if (!soft) noise({...o,type:'lowpass',freq:1500,sweep:180,gain:.26,dur:.60,atk:.004,verb:.5,delay:at+.01}); // and the yard answers
+      chord(notes, {gain:.25*v, dur:soft?.5:2.1, atk:.006, verb, delay:at+.06});
+      if (!soft) chord(notes.map(f => f*2.006), {gain:.07, dur:1.6, atk:.05, verb, delay:at+.09});
     };
-    if (kind==='knife'){                       // the blade: drawn across, then ringing
-      noise({...o,type:'bandpass',freq:2600,sweep:8200,q:2.2,gain:.34*v,dur:.13,atk:.03,delay:d});
-      clang([2960,4430,5870,7610], {gain:.13*v, dur:.75, delay:d+.085, verb});
-      if (!soft) slam(d+.085, .6);
-    } else if (kind==='one'){                  // one, two, and the second rings
-      slam(d, .75); slam(d+.13, 1);
-      clang([587,1340,2210,3390], {gain:.17*v, dur:.85, delay:d+.13, verb});
-    } else if (kind==='wall'){                 // through the wall first
-      play('hit_concrete', {gain:.60*v, rate:.78, vary:.03, delay:d, dry:true});
-      for (let i=0;i<5;i++) noise({...o,type:'bandpass',freq:rand(1300,3400),q:3,gain:.13*v,dur:.045,atk:.001,delay:d+.03+i*.03+rand(0,.015)});
-      slam(d+.11, 1);
-      clang([415,1010,1730,2890], {gain:.15*v, dur:.55, delay:d+.11, verb});
-    } else {                                   // from the grave: a bell, far off
-      slam(d, .6);
-      clang([262,524,628,786,1052,1410,2080], {gain:.19*v, dur:1.5, atk:.002, delay:d+.02, verb:.6});
+    if (kind==='knife'){                       // the blade drawn across, and it rings through the blow
+      noise({...o,type:'bandpass',freq:2400,sweep:8600,q:2,gain:.40*v,dur:.12,atk:.04,delay:d-.04});
+      land(d+.07, [587,880,1175]);
+      clang([2960,4430,5870,7610], {gain:.14*v, dur:.9, delay:d+.07, verb});
+    } else if (kind==='one'){                  // one, two
+      if (!soft) makeRoom(d-.01, .3, .2);
+      blow(d, 1.05*v); clang([1340,2210,3390], {gain:.12*v, dur:.3, delay:d});
+      land(d+.15, [523,784,1047,1318]); clang([1120,1850,2840], {gain:.13*v, dur:.7, delay:d+.15, verb});
+    } else if (kind==='wall'){                 // the wall gives way first
+      play('hit_concrete', {gain:.80*v, rate:.70, vary:.03, delay:d, dry:true});
+      for (let i=0;i<6;i++) noise({...o,type:'bandpass',freq:rand(900,3000),q:2,gain:.20*v,dur:.05,atk:.001,delay:d+i*.02+rand(0,.012)});
+      land(d+.13, [440,659,880]); clang([1010,1730,2890], {gain:.13*v, dur:.6, delay:d+.13, verb});
+    } else {                                   // from the grave: the bell tolls
+      land(d, [392,587,784]);
+      clang([196,392,471,588,789,1058,1560], {gain:.20*v, dur:2.0, atk:.002, delay:d+.01, verb:.7});
     }
   }
   /** The plate of someone this player shot giving way: a dry crack, then splinters. */
