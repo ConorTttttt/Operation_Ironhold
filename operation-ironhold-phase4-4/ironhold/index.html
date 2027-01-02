@@ -493,7 +493,7 @@
     color:#fff;padding:15px 42px;background:rgba(255,179,64,.1);border:1px solid rgba(255,179,64,.55);transition:all .18s;}
   .btn:hover{background:rgba(255,179,64,.24);box-shadow:0 0 30px rgba(255,179,64,.25);}
   .btn:active{transform:translateY(1px);}
-  .ways-out{display:flex;gap:16px;justify-content:center;pointer-events:none;} .ways-out a.btn{pointer-events:auto;}
+  .ways-out{display:flex;gap:16px;justify-content:center;pointer-events:none;} .ways-out .btn{pointer-events:auto;} .choosing :is(#mpLobby,.mpStatus){visibility:hidden;}
   a.btn{display:inline-block;text-decoration:none;} .btn[hidden]{display:none;}
 
   /* Hybrid V1 — graphics settings are available before launch and while paused.
@@ -554,8 +554,8 @@
   #mpRoster li b{width:1.1em;font-size:17px;line-height:1.4} #mpRoster li i{margin-left:auto;font-style:normal;font-weight:700}
   #mpRoster li.ready{border-color:#5fe08a;background:rgba(60,190,105,.2);color:#eafff1} #mpRoster li.ready :is(b,i){color:#7df0a3}
   #mpRoster li.waiting{border-color:#ffcb62;background:rgba(255,190,70,.14);color:#fff3da} #mpRoster li.waiting :is(b,i){color:#ffcb62}
-  @media(max-height:560px){#mpRoster li{padding:1px 11px;margin-bottom:3px} #mpLobby strong{font-size:22px} #mpLobbyText{margin:6px} #mpReady{margin-top:10px;padding:9px 30px} #mpLobby a.btn{margin:10px 0 6px}}
-  #mpLobby a.btn{margin:22px 0 18px;padding:10px 28px} #mpLobby.solo a.btn{display:none}
+  @media(max-height:560px){#mpRoster li{padding:1px 11px;margin-bottom:3px} #mpLobby strong{font-size:22px} #mpLobbyText{margin:6px} #mpReady{margin-top:10px;padding:9px 30px} #mpLobby .btn{margin:10px 0 6px}}
+  #mpLobby .btn{margin:22px 0 18px;padding:10px 28px} #mpLobby.solo a.btn{display:none}
   #mpReady:disabled{opacity:.5;cursor:default} #mpReady.done{opacity:1;background:none;border-color:#5fe08a;color:#7df0a3} #mpLobbyText{max-width:760px;margin:14px;font-size:18px;font-weight:700}
   #mpLife{display:none;position:absolute;top:21%;left:50%;transform:translateX(-50%);z-index:24;
     background:rgba(4,8,15,.88);border:1px solid #fc7456;color:#fff;padding:22px 35px;
@@ -657,7 +657,7 @@
 
 <div id="pause"><div class="t">PAUSED</div><div class="s" id="resumeHint" tabindex="-1">CLICK OUTSIDE SETTINGS TO RESUME</div>
   <button type="button" class="btn" id="rearmBtn" hidden>CHANGE LOADOUT</button>
-  <div class="ways-out"><a class="btn" href="/?lobby" data-lobby hidden>CHANGE GAME</a><a class="btn" href="/" data-menu hidden>MAIN MENU</a></div>
+  <div class="ways-out"><a class="btn" href="/?lobby" data-lobby hidden>CHANGE GAME OR MAP</a><a class="btn" href="/" data-menu hidden>MAIN MENU</a></div>
   <div class="visual-panel set-panel gfx-panel" data-visual-panel>
     <div class="visual-heading">GRAPHICS <span data-graphics-current>MEDIUM</span></div>
     <div class="visual-buttons" role="group" aria-label="Graphics quality">
@@ -838,12 +838,12 @@
   <div id="skinNews" role="status"></div>
   <div class="end-buttons"><button class="btn" id="restartBtn">REDEPLOY</button>
   <a class="btn" href="/" id="nextMission" hidden>NEXT MISSION</a>
-  <button type="button" class="btn" id="regunBtn">CHANGE GUNS</button>
-  <a class="btn" href="/?lobby" data-lobby hidden>CHANGE GAME</a><a class="btn" href="/" data-menu hidden>MAIN MENU</a></div>
+  <button type="button" class="btn" id="regunBtn">CHANGE LOADOUT</button>
+  <a class="btn" href="/?lobby" data-lobby hidden>CHANGE GAME OR MAP</a><a class="btn" href="/" data-menu hidden>MAIN MENU</a></div>
 </div>
 
 <div id="mpLobby"><strong>MULTIPLAYER STAGING</strong><div id="mpLobbyText" role="status">Waiting for both players to connect.</div><div id="mpRoster"></div>
-    <button type="button" id="mpReady">READY UP</button><div class="ways-out"><a class="btn" href="/?lobby" data-lobby hidden>CHANGE GAME</a><a class="btn" href="/" data-menu hidden>MAIN MENU</a></div><div>Both players must ready up to start the countdown.</div></div>
+    <button type="button" id="mpReady">READY UP</button><div class="ways-out"><button type="button" class="btn" id="lobbyGuns" hidden>CHANGE LOADOUT</button><a class="btn" href="/?lobby" data-lobby hidden>CHANGE GAME OR MAP</a><a class="btn" href="/" data-menu hidden>MAIN MENU</a></div><div>Both players must ready up to start the countdown.</div></div>
 <div id="mpShield"></div><div id="mpLife" role="status" aria-live="polite"></div><pre id="mpPerf" aria-label="Multiplayer diagnostics" aria-live="off"></pre>
 <div id="boot">LOADING ORDNANCE…</div>
 <div id="err"></div>
@@ -8302,7 +8302,7 @@ const controller = (() => {
     if (UI.pause.classList.contains('on') && !rearming.on) return {el:UI.pause, first:$('resumeHint'), back:()=>$('resumeHint').click(), start:$('resumeHint')};
     if (shown($('fitting'))) return {el:$('fitting'), first:$('fitTabs').firstElementChild, back:()=>$('fitBack').click(), start:$('fitDeploy')};
     if (shown($('skins'))) return {el:$('skins'), first:$('skinTabs').firstElementChild, back:()=>$('skinBack').click(), start:$('skinDeploy')};
-    if (shown($('armoury'))) return {el:$('armoury'), first:$('deployBtn'), start:$('deployBtn'), back:rearming.on ? rearming.close : undefined};
+    if (shown($('armoury'))) return {el:$('armoury'), first:$('deployBtn'), start:$('deployBtn'), back:rearming.on ? rearming.close : document.body.classList.contains('choosing') ? ()=>fromReadyUp(false) : undefined};
     if (shown(UI.endScreen)) return {el:UI.endScreen, first:$('restartBtn')};
     if ($('mpLobby').matches('.on:not(.solo)')) return {el:$('mpLobby'), first:$('mpReady'), start:$('mpReady')};
     const cta = UI.startScreen.querySelector('.cta');
@@ -11166,7 +11166,17 @@ function openArmoury(){
   if (!rearming.on){ if (localMP) localMP.returnGuns(); else missionGuns.clear(); }
   $('armoury').classList.remove('hide'); showPick(); $('deployBtn').focus();
 }
-for (const id of ['deployBtn','fitDeploy','skinDeploy']) $(id).addEventListener('click', () => { SFX.init(); if (rearming.on){ rearming.close(); requestLock(); } else startGame(); });
+for (const id of ['deployBtn','fitDeploy','skinDeploy']) $(id).addEventListener('click', () => { SFX.init(); if (rearming.on){ rearming.close(); requestLock(); } else if (!fromReadyUp(false)) startGame(); });
+/* And from the ready-up screen, until this player is ready. The match waits there, so it isn't started again. */
+function fromReadyUp(open){
+  const was = document.body.classList.contains('choosing');
+  document.body.classList.toggle('choosing', open);
+  for (const id of ['deployBtn','fitDeploy','skinDeploy']) $(id).textContent = open ? 'BACK TO READY-UP' : 'DEPLOY';
+  if (open) openArmoury();
+  else if (was){ for (const id of ['armoury','fitting','skins']) $(id).classList.add('hide'); $('mpReady').focus(); }
+  return was;
+}
+$('lobbyGuns').addEventListener('click', e => { e.stopPropagation(); fromReadyUp(true); });
 $('fitBtn').addEventListener('click', () => { $('armoury').classList.add('hide'); $('fitting').classList.remove('hide'); openFit(fitSlot); $('fitTabs').children[fitSlot].focus(); });
 $('fitBack').addEventListener('click', openArmoury);
 $('skinBtn').addEventListener('click', () => { $('armoury').classList.add('hide'); $('skins').classList.remove('hide'); skinTried = 0; drawSkinScreen(); skinProgress.refresh(); $('skinTabs').children[skinSlot].focus(); });
@@ -11796,7 +11806,7 @@ const localMP = (() => {
   function playerLeft(from=others[0].id,toLobby=false){
     if(quit.has(from)||following)return;
     if(toLobby&&from==='p1'&&fromLobby){
-      following=true;G.running=false;lobby.classList.add('on');roster.replaceChildren();readyButton.disabled=true;
+      following=true;G.running=false;lobby.classList.add('on');roster.replaceChildren();readyButton.disabled=true;$('lobbyGuns').hidden=true;document.body.classList.remove('choosing');for(const id of ['armoury','fitting','skins'])$(id).classList.add('hide');
       lobbyText.textContent=(many?'PLAYER 1':'THE OTHER PLAYER')+' IS CHANGING THE GAME. GOING BACK TO THE LOBBY…';
       setTimeout(()=>{location.href='/?lobby';},1200);return;
     }
@@ -12333,7 +12343,7 @@ const localMP = (() => {
       if(!enteredMatch){
         G.paused=true;
         lobby.classList.add('on');roster.replaceChildren();roster.dataset.key='';
-        readyButton.classList.remove('done');readyButton.disabled=false;readyButton.textContent='ENTER MATCH';
+        readyButton.classList.remove('done');readyButton.disabled=false;readyButton.textContent='ENTER MATCH';$('lobbyGuns').hidden=true;
         lobbyText.textContent='MATCH STARTED — CLICK TO DEPLOY';
       }else{lobby.classList.remove('on');}
       return;
@@ -12343,6 +12353,7 @@ const localMP = (() => {
     lobby.classList.add('on');
     if(solo){lobbyText.textContent=countdown?'STARTING IN '+Math.ceil(countdown/60)+'…':'GETTING THE YARD READY…';return;}
     readyButton.disabled=localReady||deserted();
+    $('lobbyGuns').hidden=readyButton.disabled||gunGameOn;
     readyButton.textContent=localReady?'YOU ARE READY ✓':'READY UP';readyButton.classList.toggle('done',localReady&&!deserted());
     const states=lobbyStates();drawRoster(states);
     const text=deserted()?(many?'EVERYONE ELSE':'THE OTHER PLAYER')+' LEFT. GO BACK TO THE '+(fromLobby?'LOBBY':'MENU')+' TO PLAY AGAIN.':state==='countdown'?'MATCH BEGINS IN '+Math.ceil(countdown/60)+'…':
@@ -12493,14 +12504,14 @@ if (localMP?.fromLobby)
     let sure = !ends;
     a.addEventListener('click', e=>{
       e.stopPropagation(); e.preventDefault();
-      if (!sure){ sure = true; a.textContent = 'END MATCH FOR ALL?'; setTimeout(()=>{ sure = false; a.textContent = 'CHANGE GAME'; }, 4000); return; }
+      if (!sure){ sure = true; a.textContent = 'END MATCH FOR ALL?'; setTimeout(()=>{ sure = false; a.textContent = 'CHANGE GAME OR MAP'; }, 4000); return; }
       localMP.leave(localMP.leads); setTimeout(()=>{ location.href = a.href; }, localMP.solo ? 0 : 300);
     });
   }
 /* On your own, the map can be changed here too. It is built as the page opens, so another one is another page. */
 if (!localMP || localMP.solo && !localMP.own?.map){
   const Maps = window.IronholdMaps, row = $('mapRow'), title = document.createElement('h3');
-  title.textContent = 'MAP'; row.append(title); row.hidden = false; $('regunBtn').textContent = 'CHANGE GUNS OR MAP';
+  title.textContent = 'MAP'; row.append(title); row.hidden = false; $('regunBtn').textContent = 'CHANGE LOADOUT OR MAP';
   for (const m of Maps.LIST){
     const b = document.createElement('button'); b.type = 'button'; b.textContent = m.name; b.dataset.map = m.id;
     b.setAttribute('aria-pressed', String(m.id===MAP.id));
