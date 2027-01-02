@@ -131,6 +131,8 @@
       this.gun=(guns.find(g=>(n-=g[1])<0)||[0])[0];
       this.heardShot=-1;this.faceUntil=0;this.high=this.random()<this.skill.head;
     }
+    /** In gun game the guns change within a life. */
+    noteGuns(p){const own=p.guns||[0,1,2,3];if(own.some((n,i)=>this.weapons[i]!==this.all[n]))this.weapons=own.map(n=>this.all[n]);}
     eye(p){return {x:p.x,y:p.y+(p.crouch?1.08:1.72)*.92,z:p.z};}
     clear(from,to){
       const d={x:to.x-from.x,y:to.y-from.y,z:to.z-from.z},n=Math.hypot(d.x,d.y,d.z);
@@ -187,7 +189,7 @@
       if(me.only!==undefined)this.gun=idle.weapon=me.only;
       // The match may choose the gun, as in a mode where it is earned.
       this.wishFor=me.weapon===this.gun?0:this.wishFor+1;if(this.wishFor>45){this.gun=idle.weapon=me.weapon;this.wishFor=0;}
-      const gun=this.weapons[me.weapon],kind=KINDS[me.weapon],like=GUNS[kind];
+      this.noteGuns(me);const gun=this.weapons[me.weapon],kind=KINDS[me.weapon],like=GUNS[kind];
       const eye=this.eye(me),dist=Math.hypot(foe.x-me.x,foe.y-me.y,foe.z-me.z);
       this.trail.push({x:foe.x,y:foe.y,z:foe.z});if(this.trail.length>s.lag+1)this.trail.shift();
       this.notice({me,foe,eye,dist,tick,shots});

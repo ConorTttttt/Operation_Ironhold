@@ -135,3 +135,11 @@ test('with bots the host can start alone, and without them cannot',async()=>{
   const l=await lobby('ffa');assert.equal(l.h.start(),null);l.h.setBots('regular');
   const go=l.h.start();assert.deepEqual([go.bots,go.links,go.teams],[['p2','p3','p4'],[],null]);
 });
+test('gun game starts with two people and no bots, hosted by whoever made the lobby',async()=>{
+  const l=await lobby('gungame'),a=await l.join('1');await until(()=>l.last().set,'everyone known');
+  assert.deepEqual([l.last().least,l.last().order,l.last().measured],[2,['p1','p2'],false]);
+  const go=l.h.start(),got=await a.done;
+  assert.deepEqual([go.players,go.bots,got.players,got.order],[['p1','p2'],[],['p1','p2'],['p1','p2']]);
+  assert.deepEqual([go.links[0].role,got.links[0].role,got.links[0].session.rules],['host','client','gungame']);assert.deepEqual(go.links[0].session,got.links[0].session);
+  const three=await lobby('ffa');await three.join('1');await until(()=>three.last().players.length===2,'joining');assert.equal(three.h.start(),null,'the others still need three');three.h.close();
+});

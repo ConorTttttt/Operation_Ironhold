@@ -35,7 +35,6 @@
     play:play({waves:true,matchTicks:864000,respawnTicks:0,...o})});
   const LIST=Object.freeze([
     {id:'pvp',name:'1v1',group:'Two players',sides:'pair',rules:'duel',least:2,bots:false,note:'First to 10 kills.'},
-    {id:'gungame',name:'Gun game',group:'Two players',sides:'pair',rules:'gungame',least:2,bots:false,note:'Two kills with each gun, then one with the knife. First to finish wins.'},
     {id:'teams',name:'2v2',group:'Team against team',sides:'teams',rules:'duel',least:4,note:'First team to 20 kills.'},
     {id:'hold',name:'Hold the point',group:'Team against team',sides:'teams',rules:'hold',least:4,
       note:'Stand in the marked circle to score, one point a second. It moves every minute. First team to 100.',
@@ -47,6 +46,8 @@
       note:'Carry the briefcase back to your base. Whoever has it is slower and can only use a pistol. First team to bring it home 5 times.',
       play:play({limit:5,matchTicks:28800,overtimeTicks:3600,goal:'FIRST TO 5',hint:'BRING THE CASE TO YOUR BASE — FIRST TEAM TO 5 WINS'})},
     {id:'ffa',name:'Free-for-all',group:'Everyone for themselves',sides:'ffa',rules:'duel',least:3,note:'First to 10 kills.'},
+    {id:'gungame',name:'Gun game',group:'Everyone for themselves',sides:'ffa',rules:'gungame',least:2,
+      note:'Every kill brings the next of 12 guns, and the last one takes the knife. First to finish wins.'},
     {id:'hunted',name:'Hunted',group:'Everyone for themselves',sides:'ffa',rules:'hunted',least:3,
       note:'One player has double health, but everyone sees where they are. Kill them to take their place. First to 15 points.',
       play:play({limit:15,overtimeTicks:3600,goal:'FIRST TO 15',hint:'KILL THE HUNTED TO TAKE THEIR PLACE — FIRST TO 15 POINTS WINS'})},

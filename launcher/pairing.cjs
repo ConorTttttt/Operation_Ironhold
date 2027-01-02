@@ -127,11 +127,13 @@ function hostLobby({secret,build,room,expires,game,mine,bots:skill=null,probe=nu
   const idOf=m=>'p'+(members.indexOf(m)+2);
   const people=()=>['p1',...members.map(idOf)],botIds=()=>skill?mine.map((_,i)=>'p'+(i+2)).slice(members.length):[];
   const least=()=>skill?1:playing.least;
+  /** Just two people in a match that isn't co-op: an ordinary pair, which whoever made the lobby hosts. */
+  const asPair=()=>!skill&&members.length===1&&playing.sides!=='squad';
   /** The host's teammate: a player, or the first bot. */
   const mate=()=>{const first=botIds()[0];return playing.sides!=='teams'?null:partner==='bot'&&first?first:members.includes(partner)?idOf(partner)
     :members.length?idOf(members[Math.min(1,members.length-1)]):first||null;};
   const teams=()=>{const m=mate();return m&&{p1:0,...Object.fromEntries([...people(),...botIds()].slice(1).map(id=>[id,id===m?0:1]))};};
-  const ranked=()=>rank([{id:'p1',key:mine[0].endpointId,results:results()},...members.map(m=>({id:idOf(m),key:m.peer.endpointId,results:m.results}))]);
+  const ranked=()=>asPair()?{order:people()}:rank([{id:'p1',key:mine[0].endpointId,results:results()},...members.map(m=>({id:idOf(m),key:m.peer.endpointId,results:m.results}))]);
   // Who to measure. Everyone knows the host's address already, from the code.
   const peers=()=>[{key:mine[0].endpointId,ip:null,port:probe},...members.map(m=>({key:m.peer.endpointId,ip:m.peer.ip,port:m.probe}))].filter(p=>p.port);
   const set=()=>members.length+1>=least()&&members.every(m=>m.places);
@@ -206,7 +208,7 @@ function joinPairing({code,build,mine,port=PORT,timeout=8000,signal,onLobby=()=>
           details().then(d=>{if(!d.places)return;places=d.places;here(d);},end);}
         onLobby({...l,peers:l.peers.filter(p=>p.key!==mine.endpointId).map(p=>({...p,ip:p.ip??ip}))},key);return;}
       const g=body.start;
-      if(!g||!lobbyMode(g.game)||!goodPlayers(g.players,lobbyMode(g.game).sides==='squad'?2:3)||!g.players.includes(g.you)||g.you==='p1'||!goodBots(g,g.players)||!goodTeams(g.teams,g.players)
+      if(!g||!lobbyMode(g.game)||!goodPlayers(g.players,lobbyMode(g.game).least<3?2:3)||!g.players.includes(g.you)||g.you==='p1'||!goodBots(g,g.players)||!goodTeams(g.teams,g.players)
         ||!goodOrder(g.order,g.players.filter(id=>!g.bots.includes(id)))||!goodLinks(g.links,g)||!places||places.length<g.links.length){bad();return;}
       clearInterval(beat);s.removeAllListeners('close');s.destroy();
       resolve({ip,...g,links:g.links.map(({place,...l})=>({...l,mine:places[place],local,peer:{...l.peer,ip:l.peer.ip??ip}}))});

@@ -170,8 +170,10 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
     run.prober?.close();run.prober=prober;if(run.cancelled)prober.close();
     return await prober.listening?port:undefined;
   }
-  const startGroup=(run,session,go,places)=>connect(run,go.order[0]===go.you?'host':'client',session,null,null,
+  const startGroup=(run,session,go,places)=>go.players.length===2&&session.mode==='pvp'?startPair(run,go.links[0],places):connect(run,go.order[0]===go.you?'host':'client',session,null,null,
     {...go,links:go.links.map(l=>({...l,key:places.find(p=>p.mine.endpointId===l.mine.endpointId).key}))});
+  /** Two who met in the lobby and have no bots play like any other two. */
+  const startPair=(run,l,places)=>connect(run,l.role,l.session,{key:places.find(p=>p.mine.endpointId===l.mine.endpointId).key,mine:l.mine},{...l.peer,local:l.local});
   /** Three or four players: everyone waits in the lobby until the host starts. */
   const hostGroup=(game,bots,map,level)=>begin(async run=>{
     state={phase:'starting'};
