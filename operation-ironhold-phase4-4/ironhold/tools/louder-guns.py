@@ -51,11 +51,6 @@ def punch(n, f0, f1, tail):
     t = np.arange(n)[:, None] / SR
     hz = f1 + (f0 - f1) * np.exp(-t / .02)
     return np.tanh(2.6 * np.sin(2 * np.pi * np.cumsum(hz, 0) / SR) * np.exp(-t / tail)) * np.minimum(1, t / .0012)
-def boom(x, rng, tail):
-    """The weight behind it: the same shot an octave down, and air rolling away after."""
-    deep = np.zeros_like(x); d = filt(filt(pitched(x, .5), 'low', 320), 'high', 60)[:len(x)]; deep[:len(d)] = d
-    roll = filt(filt(rng.standard_normal(x.shape).mean(1, keepdims=True), 'low', 180), 'high', 60); t = clock(x)
-    return unit(deep) * np.exp(-t / (tail * 1.6)) + .8 * unit(roll) * np.minimum(1, t / .010) * np.exp(-t / tail)
 def slap(x, rng, much):
     """Off the nearest walls and back."""
     y = x.copy(); dull = filt(x, 'low', 3600)
@@ -64,33 +59,32 @@ def slap(x, rng, much):
         if at < len(x): y[at:] += much * level * dull[:len(x) - at] * rng.uniform(.6, 1, 2)
     return y
 
-# Small speakers lose the lowest notes, so the punch sweeps down through 100 to 200 Hz on its way.
-#         hold  tail  snap  spit   bark  punch (from, to, tail)   low  boom (level, tail)  slap  drive
+#         hold  tail  snap  spit   bark  punch (from, to, tail)   low  slap  drive
 GUNS = {
-    'rifle'  : (.027, .032, .60, .007, .80, (200, 80, .060), .80, (.55, .070), .22, 1.5),
-    'wr62'   : (.035, .042, .55, .008, .90, (180, 70, .085), .95, (.70, .100), .25, 1.7),
-    'mp5'    : (.020, .022, .55, .005, .75, (215, 95, .042), .72, (.40, .045), .14, 1.4),
-    'uzi'    : (.020, .020, .50, .006, .85, (190, 88, .038), .78, (.40, .040), .12, 1.6),
-    'ar10'   : (.037, .050, .60, .008, .85, (180, 68, .090), .95, (.70, .110), .30, 1.6),
-    'shotgun': (.062, .075, .50, .013, .95, (170, 59, .130), 1.15, (.95, .190), .32, 1.8),
-    'ds12'   : (.050, .055, .55, .011, .95, (175, 62, .100), 1.05, (.80, .130), .22, 1.7),
-    'pistol' : (.022, .030, .65, .006, .75, (220, 92, .055), .80, (.50, .065), .22, 1.5),
-    'h50'    : (.043, .060, .60, .009, .95, (180, 62, .110), 1.10, (.85, .140), .32, 1.7),
-    'sniper' : (.062, .100, .70, .012, .95, (165, 55, .150), 1.15, (1.0, .240), .42, 1.8),
+    'rifle'  : (0.027, .032, .80, .007, .85, (190, 62, .045), 0.31, .22, 1.6),
+    'wr62'   : (0.035, .042, .75, .008, .95, (165, 54, .060), 0.38, .25, 1.8),
+    'mp5'    : (0.020, .022, .70, .005, .80, (210, 80, .030), 0.26, .14, 1.5),
+    'uzi'    : (0.020, .020, .62, .006, .90, (185, 70, .032), 0.30, .12, 1.8),
+    'ar10'   : (0.037, .050, .85, .008, .90, (165, 52, .060), 0.37, .30, 1.7),
+    'shotgun': (0.062, .075, .70, .013, 1.0, (150, 44, .090), 0.46, .32, 2.0),
+    'ds12'   : (0.050, .055, .75, .011, 1.0, (160, 48, .070), 0.42, .22, 1.9),
+    'pistol' : (0.022, .030, .85, .006, .80, (215, 78, .035), 0.28, .22, 1.6),
+    'h50'    : (0.043, .060, .85, .009, 1.0, (165, 48, .075), 0.45, .32, 1.9),
+    'sniper' : (0.062, .100, 1.0, .012, 1.0, (145, 40, .100), 0.48, .42, 2.0),
     # the quiet two get more bite but stay quiet guns
-    'q9'     : (.010, .014, .08, .004, .28, (200, 106, .030), .40, (.25, .035), .0, .9),
-    'sa8'    : (.018, .040, .20, .006, .42, (165, 65, .080), .70, (.55, .110), .15, 1.1),
+    'q9'     : (0.010, .014, .10, .004, .30, (200, 90, .022), 0.22, .0, 0.9),
+    'sa8'    : (0.018, .040, .25, .006, .45, (150, 52, .050), 0.28, .15, 1.2),
 }
-for g, (name, (hold, tail, edge, spit, mid, (f0, f1, ft), low, (deep, roll), walls, much)) in enumerate(GUNS.items()):
+for g, (name, (hold, tail, edge, spit, mid, (f0, f1, ft), low, walls, much)) in enumerate(GUNS.items()):
     for path in sorted(CLEAN.glob(f'{name}_[0-9].flac')):
         i = int(path.stem[-1]); rng = np.random.default_rng(100 * g + i)
         x = sf.read(path, always_2d=True)[0]
         if x.shape[1] == 1: x = np.repeat(x, 2, 1)
         y = filt(unit(x), 'high', 150) + .55 * mid * bark(x, hold, tail) + edge * snap(rng, len(x), spit)
         y = np.tanh(slap(y, rng, walls) * much)            # squashed without the low end, which would smother it
-        y = filt(y, 'low', 8000, 1); chest = filt(filt(y, 'low', 420), 'high', 130)
-        y = y + .9 * chest + .58 * low * punch(len(x), f0, f1, ft) + .75 * deep * boom(x, rng, roll)
-        y = filt(filt(np.tanh(y * 1.1), 'high', 52), 'low', 12500)
+        y = y + low * punch(len(x), f0, f1, ft) + .35 * filt(unit(x), 'low', 150)
+        y = np.tanh(y * 1.15)
+        y = filt(filt(y, 'high', 38), 'low', 12500)
         save(path.stem, y, .80 if name == 'q9' else .96)
     for path in sorted(CLEAN.glob(f'{name}_far_*.flac')):
         x = sf.read(path, always_2d=True)[0]
