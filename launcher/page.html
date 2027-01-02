@@ -129,6 +129,16 @@ try{$('skill').value=localStorage.getItem('ironhold-bot')||'easy';}catch{}
 $('skill').onchange=()=>{try{localStorage.setItem('ironhold-bot',$('skill').value);}catch{}};
 $('aloneGo').onclick=()=>{const {bots,query}=mode.alone,match=!!query.localmp;
   location.href='/index.html?'+new URLSearchParams({...query,...(bots&&{bot:$('skill').value}),...(match?{room:[map()==='yard'?'':map(),Missions.word(level()).slice(0,-1),'practice',Math.random().toString(36).slice(2,10)].filter(Boolean).join('-')}:{map:map()}),menu:1});};
+// Puts the dashes in as the code is typed or pasted, and keeps the cursor beside the same character.
+$('code').oninput=e=>{
+  if(e.isComposing)return;
+  const box=e.target,plain=t=>t.replace(/[^a-z0-9]/gi,''),dashed=t=>t.replace(/.{4}(?=.)/g,'$&-');
+  const before=plain(box.value.slice(0,box.selectionStart)).length,text=dashed(plain(box.value));
+  let at=before+Math.max(0,Math.ceil(before/4)-1);
+  if(e.inputType==='deleteContentForward'&&text[at]==='-')at++; // or Delete would stop at the dash
+  if(box.value!==text)box.value=text;
+  box.setSelectionRange(at,at);
+};
 $('join').onsubmit=e=>{e.preventDefault();call('join',{code:$('code').value});};
 document.querySelectorAll('.stop').forEach(b=>b.onclick=()=>call('stop'));
 // Coming back here from a match ends that match's connection.
