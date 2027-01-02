@@ -28,7 +28,7 @@ use std::time::Duration;
 use anyhow::{bail, Context};
 use async_trait::async_trait;
 use holochain_moq_mesh::{DeliveryMode, MeshTransport, RejectReason, Role, TrackPath, TrackSink};
-use iroh::endpoint::{presets, Connection, QuicTransportConfig, VarInt};
+use iroh::endpoint::{presets, Connection, PortmapperConfig, QuicTransportConfig, VarInt};
 use moq_net::{broadcast, origin, Version, Versions};
 
 pub use iroh::{Endpoint, EndpointAddr, EndpointId, RelayMap, RelayMode, RelayUrl, SecretKey};
@@ -64,7 +64,8 @@ pub fn moq_version() -> Version {
 /// Which paths an endpoint may use.
 #[derive(Debug, Clone)]
 pub enum Reach {
-    /// Direct UDP only, no relay.
+    /// Direct UDP only, no relay. Never asks the router to open a port, which
+    /// would also tell the peer this network's internet address.
     DirectOnly,
     /// Relays only: all IP transports removed. Forces every byte through a relay.
     RelayOnly(RelayMap),
@@ -84,7 +85,8 @@ pub struct IrohConfig {
     /// reconnecting subscribers (default `RELIABLE_MAX_AGE`, 30 min).
     pub reliable_max_age: Duration,
     /// A fixed local UDP socket to bind (default: any port). Lets a restarted
-    /// process come back on the same address (WP6 tests).
+    /// process come back on the same address (WP6 tests). A specific address is
+    /// the only one used: peers are told about every address that is bound.
     pub bind_addr: Option<std::net::SocketAddr>,
     /// **Tests only** (feature `test-utils`): trust any certificate presented
     /// by a *relay* server (the in-process test relay is self-signed). Peer
@@ -152,6 +154,9 @@ impl IrohMeshTransport {
             builder = builder.secret_key(key);
         }
         if let Some(addr) = config.bind_addr {
+            if !addr.ip().is_unspecified() {
+                builder = builder.clear_ip_transports();
+            }
             builder = builder
                 .bind_addr(addr)
                 .with_context(|| format!("bind address {addr}"))?;
@@ -161,7 +166,9 @@ impl IrohMeshTransport {
             builder = builder.ca_tls_config(iroh::tls::CaTlsConfig::insecure_skip_verify());
         }
         builder = match config.reach {
-            Reach::DirectOnly => builder.relay_mode(RelayMode::Disabled),
+            Reach::DirectOnly => builder
+                .relay_mode(RelayMode::Disabled)
+                .portmapper_config(PortmapperConfig::Disabled),
             Reach::RelayOnly(map) => builder
                 .relay_mode(RelayMode::Custom(map))
                 .clear_ip_transports(),

@@ -7,7 +7,7 @@
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),crypto=require('node:crypto');
 const http=require('node:http'),net=require('node:net'),dgram=require('node:dgram'),cp=require('node:child_process');
 const {THREE,sourceFiles,fingerprint,sha256}=require('./files.cjs');
-const pairing=require('./pairing.cjs'),{createProber}=require('./quality.cjs');
+const pairing=require('./pairing.cjs'),{createProber}=require('./quality.cjs'),{isLocal,whyNotHost,withoutAddresses}=require('./home-network.cjs');
 const HOURS=4;
 const TYPES={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.cjs':'text/javascript; charset=utf-8','.glb':'model/gltf-binary','.jpg':'image/jpeg','.png':'image/png','.flac':'audio/flac'};
 
@@ -29,16 +29,17 @@ function runSidecar(){
 }
 
 /* ---- this PC ------------------------------------------------------------- */
-/** The address other PCs on the network use for this one, best guess first. */
+/** The addresses other PCs on the home network use for this one, best guess first. Never an internet address: throws if there is no other. */
 async function addresses(){
   const route=await new Promise(r=>{ // asks the system which address it would use; sends nothing
     const s=dgram.createSocket('udp4');s.on('error',()=>{s.close();r(null);});
     s.connect(9,'192.0.2.1',()=>{const a=s.address().address;s.close();r(a);});});
   const all=Object.entries(os.networkInterfaces()).flatMap(([name,list])=>list
     .filter(a=>a.family==='IPv4'&&!a.internal&&!a.address.startsWith('169.254.')).map(a=>({name,ip:a.address})));
-  const rank=a=>(a.ip===route?0:4)+(/^(192\.168|10|172\.(1[6-9]|2\d|3[01]))\./.test(a.ip)?0:2)
+  const home=all.filter(a=>isLocal(a.ip));if(!home.length)throw Error(whyNotHost(all));
+  const rank=a=>(a.ip===route?0:4)
     +(/vethernet|wsl|virtualbox|vmware|docker|^br-|^veth|virbr|tailscale|zerotier|tun|tap/i.test(a.name)?8:0);
-  return all.sort((a,b)=>rank(a)-rank(b));
+  return home.sort((a,b)=>rank(a)-rank(b));
 }
 async function freePort(first,udp){
   for(let p=first;p<first+20;p++){
@@ -69,18 +70,18 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
   const temp=fs.mkdtempSync(path.join(os.tmpdir(),'ironhold-')); // private to this user
   const logFile=path.join(data,'ironhold.log');fs.mkdirSync(data,{recursive:true});
   fs.writeFileSync(logFile,`Ironhold ${build} on ${process.platform} ${os.release()}, ${new Date().toISOString()}\n`);
-  const note=m=>{log(m);try{fs.appendFileSync(logFile,m+'\n');}catch{}};
+  const note=text=>{const m=withoutAddresses(text);log(m);try{fs.appendFileSync(logFile,m+'\n');}catch{}};
   let state={phase:'idle'},current=null,port=0;
 
   // These follow the page's port, so two copies on one PC never pick the same one.
   // In a match of three or four everyone uses one port per other player, ten apart, and one to measure with.
   const udpPort=(place=0)=>freePort(47443+place*10+port-8123,true);
-  function configFor({role,session,mine,peer,key,either=false}){
+  function configFor({role,session,mine,peer,local='127.0.0.1',key,either=false}){
     const file=path.join(temp,`config-${crypto.randomBytes(4).toString('hex')}.json`);
     fs.writeFileSync(file,JSON.stringify({role,room:session.room,mode:session.mode,session_id:session.id,
       local_agent:'ironhold_'+role,peer_agent:'ironhold_'+(role==='host'?'client':'host'),
       peer_endpoint_id:peer?.endpointId||'PENDING',peer_ip:peer?`${peer.ip}:${peer.udpPort}`:'127.0.0.1:12345',
-      bind_ip:`0.0.0.0:${mine.udpPort}`,key_file:key,content_sha256:contentSha,expires_unix:session.expires,...(either&&{either})}),{mode:0o600});
+      bind_ip:`${local}:${mine.udpPort}`,key_file:key,content_sha256:contentSha,expires_unix:session.expires,...(either&&{either})}),{mode:0o600});
     return file;
   }
   /** A fresh identity for one match. Also proves the driver can run on this PC. */
@@ -108,7 +109,7 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
     const sidecarPort=await freePort(9564+port-8123),token=crypto.randomBytes(27).toString('base64url');
     if(run.cancelled)return;
     const env=links?{IRONHOLD_LINKS:JSON.stringify(links.map(l=>({id:l.id,role:l.role,env:{IRONHOLD_MOQ_CONFIG:configFor({...l,either:true})}})))}
-      :{IRONHOLD_MOQ_CONFIG:configFor({role,session,...me,peer})};
+      :{IRONHOLD_MOQ_CONFIG:configFor({role,session,...me,peer,local:peer.local})};
     // Packaged, process.execPath is this app, so the variable picks what it does.
     const args=require('node:sea').isSea()?[]:[__filename];
     const child=cp.spawn(process.execPath,args,{stdio:['pipe','pipe','pipe'],windowsHide:true,env:{...process.env,
@@ -129,9 +130,8 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
     if(session.rules!=='duel')q.set('rules',session.rules);
     if(sidecarPort!==9564)q.set('sidecar',`ws://127.0.0.1:${sidecarPort}/game`);
     if(group)describe(q,group);
-    const ips=links?links.map(l=>l.peer.ip).join(', '):peer.ip;
-    state={phase:'ready',role,mode:session.mode,peer:ips,url:`/index.html?${q}`};
-    note(`Paired with ${ips}. Opening the game.`);
+    state={phase:'ready',role,mode:session.mode,url:`/index.html?${q}`};
+    note('Paired. Opening the game.');
   }
   function stop(){
     if(current){current.cancelled=true;current.pair?.close();current.prober?.close();current.abort?.abort();current.child?.stdin.end();}
@@ -150,7 +150,6 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
     const ips=await addresses();
     // Gun game is a 1v1 match with its own rules; the network only knows 1v1 and co-op.
     const mode=choice==='coop'?'coop':'pvp',{rules}=Modes.get(choice);
-    if(!ips.length)throw Error('This PC is not connected to a network.');
     const me=await identity(await udpPort()),secret=pairing.newSecret();
     const session={id:crypto.randomBytes(12).toString('hex'),room:roomOn(map),
       mode,rules,expires:Math.floor(Date.now()/1000)+HOURS*3600};
@@ -158,7 +157,7 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
     run.pair=pairing.hostPairing({secret,build,session,mine:me.mine,port:pairPort});
     await run.pair.listening.catch(e=>{throw e.code==='EADDRINUSE'?Error('Another copy of Ironhold is already hosting on this PC.'):e;});
     if(run.cancelled){run.pair.close();return;}
-    state={phase:'waiting',mode,codes:ips.map(a=>({...a,code:pairing.makeCode(a.ip,secret)}))};
+    state={phase:'waiting',mode,codes:ips.map(a=>({name:a.name,code:pairing.makeCode(a.ip,secret)}))};
     const peer=await run.pair.done;
     if(!run.cancelled)await connect(run,'host',session,me,peer);
   });
@@ -177,10 +176,9 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
   const hostGroup=(game,bots,map)=>begin(async run=>{
     state={phase:'starting'};
     const ips=await addresses();
-    if(!ips.length)throw Error('This PC is not connected to a network.');
     const places=await identities(),secret=pairing.newSecret(),playing=pairing.lobbyMode(game),mode=playing.sides==='squad'?'coop':'pvp',session={room:roomOn(playing.map||map),mode,rules:playing.rules};
     if(run.cancelled)return;
-    const codes=ips.map(a=>({...a,code:pairing.makeCode(a.ip,secret)}));
+    const codes=ips.map(a=>({name:a.name,code:pairing.makeCode(a.ip,secret)}));
     const probe=await measure(run,places[0],pairing.stretch(secret));
     if(run.cancelled)return;
     const show=({peers,...view})=>{if(run.cancelled)return;state={phase:'lobby',role:'host',you:'p1',codes,...view};
