@@ -73,7 +73,7 @@ function draw(s){
   $('busy').hidden=!['starting','joining'].includes(s.phase);$('busyText').textContent=s.phase==='joining'?'Connecting to the host…':'Getting ready…';
   $('error').hidden=s.phase!=='error';$('error').textContent=s.message||'';
   if(s.phase==='waiting'&&codes!==JSON.stringify(s.codes)){codes=JSON.stringify(s.codes);
-    $('net').replaceChildren(...s.codes.map(c=>new Option(`${c.name} (${c.ip})`,c.code)));
+    $('net').replaceChildren(...s.codes.map(c=>new Option(c.name,c.code)));
     $('nets').hidden=s.codes.length<2;$('show').textContent=s.codes[0].code;}
 }
 $('net').onchange=()=>$('show').textContent=$('net').value;
@@ -144,13 +144,13 @@ function drawGroup(s){
   if(lobbyWas===JSON.stringify(s))return;lobbyWas=JSON.stringify(s);
   $('groupCode').hidden=!host;
   if(host&&groupCodes!==JSON.stringify(s.codes)){groupCodes=JSON.stringify(s.codes);
-    $('groupNet').replaceChildren(...s.codes.map(c=>new Option(`${c.name} (${c.ip})`,c.code)));
+    $('groupNet').replaceChildren(...s.codes.map(c=>new Option(c.name,c.code)));
     $('groupNets').hidden=s.codes.length<2;$('groupShow').textContent=s.codes[0].code;}
   const n=s.players.length,number=id=>'Player '+id.slice(1),all=[...s.players,...s.bots],full=!!s.teams&&all.length===s.most,rest=s.players.filter(id=>id!==s.you);
   $('lobbyTitle').textContent=(modeOf(s.game)?.name||'Match')+`: ${n} of ${s.most} players`;
   const named=id=>s.bots.includes(id)?'Bot'+(s.bots.length>1?' '+(s.bots.indexOf(id)+1):''):number(id);
   $('lobbyList').replaceChildren(...all.map((id,i)=>{const li=document.createElement('li');
-    li.textContent=named(id)+(id===s.you?' (you)':'')+(id==='p1'&&!host?' (started the lobby)':'')+(s.measured&&id===s.order[0]?', best connection':'')+(host&&i&&i<n?`, ${s.ips[i-1]}`:'')+(s.bots.includes(id)?`, until someone joins`:'')
+    li.textContent=named(id)+(id===s.you?' (you)':'')+(id==='p1'&&!host?' (started the lobby)':'')+(s.measured&&id===s.order[0]?', best connection':'')+(s.bots.includes(id)?`, until someone joins`:'')
       +(full&&id!==s.you?s.teams[id]===s.teams[s.you]?', your teammate':', opponent':'');return li;}));
   $('fills').hidden=!host||modeOf(s.game)?.bots===false;$('fillFor').textContent=n<s.most?'Empty places, and anyone who leaves':'If someone leaves';$('fill').value=s.skill||'';
   $('mates').hidden=!(host&&full&&rest.length);$('mate').replaceChildren(...rest.map(id=>new Option(number(id),id)),...(s.bots.length?[new Option('A bot','bot')]:[]));

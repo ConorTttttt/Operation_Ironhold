@@ -18,7 +18,7 @@ use holochain_moq_mesh::{
     DeliveryMode, MeshConfig, MeshEvent, MeshSession, MeshTransport, PeerBinding, RejectReason,
     Role, TrackName,
 };
-use holochain_moq_mesh_iroh::{iroh_addr_for, iroh_endpoint, IrohMeshTransport};
+use holochain_moq_mesh_iroh::{iroh_addr_for, iroh_endpoint, IrohConfig, IrohMeshTransport, Reach};
 use holochain_moq_node::{DirectoryError, InMemoryPeerDirectory, PeerDirectory};
 use holochain_moq_protocol::{AgentPubKeyB64, Peer, PeerEndpoint, Stream, StreamId};
 
@@ -380,5 +380,20 @@ async fn the_directory_refuses_to_rebind_an_endpoint_id() -> Result<()> {
         matches!(err, DirectoryError::EndpointAuthorMismatch { .. }),
         "{err:?}"
     );
+    Ok(())
+}
+
+/// A peer learns every address the endpoint has, so an endpoint bound to one
+/// address must not have others: no second socket, no port on the router.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_specific_bind_address_is_the_only_one() -> Result<()> {
+    let mut config = IrohConfig::new(Reach::DirectOnly);
+    config.bind_addr = Some("127.0.0.1:0".parse()?);
+    let transport = IrohMeshTransport::bind(config, "agent-00").await?;
+    let sockets = transport.endpoint().bound_sockets();
+    assert_eq!(sockets.len(), 1, "{sockets:?}");
+    let addr = transport.addr(Duration::ZERO).await;
+    assert_eq!(addr.ip_addrs().copied().collect::<Vec<_>>(), sockets);
+    assert_eq!(addr.relay_urls().count(), 0);
     Ok(())
 }
