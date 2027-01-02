@@ -11,7 +11,7 @@
   const FINALE=Object.freeze({
     seconds:3.3,      // real time, from the kill to the report
     slow:.2,          // how fast time passes at first
-    hold:1.5,quick:2.5, // slow until the one, and back to normal by the other
+    hold:1.2,quick:2.1, // slow until the one, and back to normal by the other
     recentMs:700,     // a kill counts as the last one when the match ends this soon after it
     waitMs:250,       // word of it may come just after word of the end
     close:3.6,        // m from the body that the camera comes to
