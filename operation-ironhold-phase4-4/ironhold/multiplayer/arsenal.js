@@ -96,6 +96,13 @@
   const STANDARD=['rifle','shotgun','pistol','sniper'],SLOTS=STANDARD.length;
   /** Every gun's id, in the order of their numbers. */
   const IDS=Object.freeze([...STANDARD,...NEW_GUNS.map(g=>g.id)]);
+  /** Every gun's name and blurb, in the same order. The standard ones are written in index.html too, and a test compares them. */
+  const LABELS=Object.freeze([
+    {name:'M4 CARBINE',blurb:'Fast and steady, good at any range'},
+    {name:'KS-12 PUMP',blurb:'One shot kills up close, then pump'},
+    {name:'P-9 SIDEARM',blurb:'Quick to draw, a bit of everything'},
+    {name:'SR-7 LONGBOW',blurb:'One shot kills to the chest, slow bolt'},
+    ...NEW_GUNS.map(({name,blurb})=>({name,blurb}))].map(Object.freeze));
   const slotOf=n=>n<SLOTS?n:NEW_GUNS[n-SLOTS]?.slot;
   const DEFAULT=Object.freeze([0,1,2,3]);
   /** One gun of the right kind on each of the four keys. */
@@ -179,6 +186,6 @@
   const fitInHand=(p,weapon=p.weapon)=>p.kit?p.kit[weapon]:0;
   /** The number of the gun this player has in hand. Only players who changed a gun carry a list. */
   const inHand=p=>p.guns?p.guns[p.weapon]:p.weapon;
-  return Object.freeze({NEW_GUNS,IDS,SLOTS,DEFAULT,slotOf,validPick,isDefault,others,inHand,
+  return Object.freeze({NEW_GUNS,IDS,LABELS,SLOTS,DEFAULT,slotOf,validPick,isDefault,others,inHand,
     LIMIT,SPOTS,ATTACHMENTS,attachmentsFor,fittedTo,validFit,validKit,changes,quiet,silenced,fitter,fitInHand});
 });
