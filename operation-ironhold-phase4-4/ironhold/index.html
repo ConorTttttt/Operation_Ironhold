@@ -3289,15 +3289,10 @@ if (YARD){
      player at the top of the ramp can't hold the whole deck ---- */
   {
     const SX0=-14.68, SX1=-12.9, A=Z0-7.2, B=Z0+0.7, END=Z0+2.6, w=SX1-SX0, mx=(SX0+SX1)/2, run=B-A, N=24;
-    const parts=[];
-    for (let i=0;i<N;i++){
-      const top=DECK*(i+1)/N, d=run/N+.02, g=new THREE.BoxGeometry(w,top,d);
-      metreUVs(g, w, top, d, TILE_METRES.get(MAT.concrete)); g.translate(mx, top/2, A+(i+.5)*run/N); parts.push(g);
-    }
-    const steps=new THREE.Mesh(mergeGeoms(parts), MAT.concrete); steps.castShadow=steps.receiveShadow=true; scene.add(steps);
+    for (let i=0;i<N;i++) box(w, DECK*(i+1)/N, run/N+.02, mx, 0, A+(i+.5)*run/N, MAT.concrete, {collide:false, solid:false, ground:false});
     /* what feet and bullets meet is a smooth slope, as on the ramp */
     const side=new THREE.Shape(); side.moveTo(0,0); side.lineTo(run,0); side.lineTo(run,DECK); side.lineTo(0,0);
-    const sg=new THREE.ExtrudeGeometry(side,{depth:w, bevelEnabled:false}); sg.rotateY(-PI/2);
+    const sg=mergeGeoms([new THREE.ExtrudeGeometry(side,{depth:w, bevelEnabled:false})]); sg.rotateY(-PI/2);   // joined: the fine concrete takes an extruded shape for the ramp
     const slope=new THREE.Mesh(sg, MAT.concrete); slope.position.set(SX1,0,A); slope.visible=false; slope.updateMatrixWorld();
     scene.add(slope); worldSolid.push(slope); groundMesh.push(slope);
     for (let i=0,n=14;i<n;i++){ const h=DECK*i/n-.5; if (h>.25) addCollider(mx,0,A+(i+.5)*run/n,w,h,run/n); }
