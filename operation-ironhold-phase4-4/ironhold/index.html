@@ -287,6 +287,9 @@
   #lowhp{position:absolute;inset:0;opacity:0;
     background:radial-gradient(ellipse at center,transparent 42%,rgba(140,0,0,.62) 100%);}
 
+  /* dirt a blast threw at the view: see danger */
+  #dirt{position:absolute;inset:0;width:100%;height:100%;display:none;}
+
   /* hitflash overlay used for enemy-kill confirm glow */
   #edgeGlow{position:absolute;inset:0;opacity:0;box-shadow:inset 0 0 140px rgba(255,179,64,.4);transition:opacity .35s;}
 
@@ -499,7 +502,7 @@
   /* the start column is already full height, so this sits in the free corner */
   .set-panel details{margin-top:9px;} .set-panel summary{font-size:9px;letter-spacing:.1em;color:#a1b4c3;cursor:pointer;}
   .set-panel summary:hover,.set-panel summary:focus-visible{color:#ffcb77;}
-  .set-panel .cross-set label{grid-template-columns:64px 1fr 92px;}
+  .set-panel .cross-set label{grid-template-columns:64px 1fr 92px;} .set-panel .fx-set label{grid-template-columns:92px 1fr 64px;}
   .cross-set canvas{position:static;display:block;width:100%;height:64px;margin-top:8px;}
   @media(max-height:900px){#startScreen .col:has(.gfx-panel details[open]) :is(.keys,.hint){display:none;}}   /* makes room for the list */
   #startScreen .set-panel:not(.gfx-panel){position:absolute;right:30px;bottom:52px;width:330px;z-index:2;}
@@ -559,6 +562,7 @@
 <canvas id="c"></canvas>
 
 <div id="hud">
+  <canvas id="dirt" width="480" height="270" aria-hidden="true"></canvas>
   <div id="lowhp"></div>
   <div id="edgeGlow"></div>
 
@@ -657,6 +661,13 @@
     <label>STICK UP LOOKS <input type="range" data-set="invert"><output></output></label>
     <label>FIELD OF VIEW <input type="range" data-set="fov"><output></output></label>
     <label>VOLUME <input type="range" data-set="volume"><output></output></label>
+    <details class="fx-set" name="pauseMore"><summary>BATTLE EFFECTS</summary>
+      <label>SHAKE <input type="range" data-set="shake"><output></output></label>
+      <label>NEAR SHOTS <input type="range" data-set="closeShots"><output></output></label>
+      <label>DIRT <input type="range" data-set="dirt"><output></output></label>
+      <label>RINGING <input type="range" data-set="ringing"><output></output></label>
+      <div class="visual-note">Near shots darken the edges. Ringing also dulls your hearing after a blast.</div>
+    </details>
     <details class="cross-set" name="pauseMore"><summary>CROSSHAIR</summary>
       <canvas data-cross-preview aria-hidden="true"></canvas>
       <label>STYLE <input type="range" data-set="crossStyle"><output></output></label>
@@ -721,6 +732,13 @@
     <label>STICK UP LOOKS <input type="range" data-set="invert"><output></output></label>
     <label>FIELD OF VIEW <input type="range" data-set="fov"><output></output></label>
     <label>VOLUME <input type="range" data-set="volume"><output></output></label>
+    <details class="fx-set"><summary>BATTLE EFFECTS</summary>
+      <label>SHAKE <input type="range" data-set="shake"><output></output></label>
+      <label>NEAR SHOTS <input type="range" data-set="closeShots"><output></output></label>
+      <label>DIRT <input type="range" data-set="dirt"><output></output></label>
+      <label>RINGING <input type="range" data-set="ringing"><output></output></label>
+      <div class="visual-note">Near shots darken the edges. Ringing also dulls your hearing after a blast.</div>
+    </details>
     <details class="cross-set"><summary>CROSSHAIR</summary>
       <canvas data-cross-preview aria-hidden="true"></canvas>
       <label>STYLE <input type="range" data-set="crossStyle"><output></output></label>
@@ -838,6 +856,7 @@
 <script src="multiplayer/link-health.js"></script>
 <script src="multiplayer/remote-shots.js"></script>
 <script src="multiplayer/footfalls.js"></script>
+<script src="multiplayer/danger.js"></script>
 <script src="multiplayer/map-seed.js"></script>
 <script src="multiplayer/map-collision.js"></script>
 <script src="multiplayer/spawn-points.js"></script>
@@ -1471,6 +1490,19 @@ const SFX = (function(){
     const f = ears.frequency, t = ctx.currentTime;
     f.cancelScheduledValues(t); f.setValueAtTime(f.value, t); f.exponentialRampToValueAtTime(on?480:ctx.sampleRate/2, t+(on?.5:.2));
   }
+  /** A blast close by: for a moment the world is dull and the ears ring. much: 0 to 1. */
+  function daze(much){
+    if (!ears || silent() || much<.05) return;
+    const f = ears.frequency, t = ctx.currentTime, open = ctx.sampleRate/2;
+    /* the bang itself is heard first */
+    f.cancelScheduledValues(t); f.setValueAtTime(f.value, t+.07);
+    f.exponentialRampToValueAtTime(open*Math.pow(520/open, Math.min(1, much*1.3)), t+.16);
+    f.setValueAtTime(open*Math.pow(520/open, Math.min(1, much*1.3)), t+.3+.4*much);
+    f.exponentialRampToValueAtTime(open, t+.8+1.3*much);
+    for (const [hz, g] of [[3850,.050],[4120,.028]]) tone({type:'sine',f0:hz,f1:hz*.985,dur:.8+1.6*much,atk:.10,gain:g*much,delay:.08,dry:true});
+  }
+  /** Bits of the cover beside this player coming down. */
+  function grit(at){ for (let i=0;i<4;i++) noise({at,type:'bandpass',freq:rand(2400,5200),q:3,gain:rand(.05,.11),dur:.035,atk:.001,delay:rand(.08,.45)}); }
   /** Two thumps. much: 0 to 1, how near to dying. Past the compressor, so gunfire doesn't push it down, and
       with a part that is high enough for small speakers. */
   function heartbeat(much=1){
@@ -1499,7 +1531,7 @@ const SFX = (function(){
 
   return { init, setVolume, notice, siren, listen, useGun, gunshot, whizz, radio, dryFire, magOut, magIn, boltClick, draw, select,
            pumpSound, boltCycle, caseLand, caseSettle, caseEject, gunDrop, footstep, jumpSound, landSound, impactWall, impactFlesh, slash, stabbed, hitBeep, pin, blast, bounce, hiss, kit, ammo,
-           killChime, enemyDeath, death, muffle, heartbeat, damageTaken, alarm, suspend, resume,
+           killChime, enemyDeath, death, muffle, daze, grit, heartbeat, damageTaken, alarm, suspend, resume,
            get state(){ return {context:ctx&&ctx.state, voices, missing:Object.entries(SOUNDS)
              .filter(([n,c])=>(buffers[n]||[]).length!==(c||1)).map(([n])=>n)}; },
            get tap(){ return {ctx, master:output}; } };
@@ -1509,7 +1541,7 @@ const SFX = (function(){
    sound. onCombat(type, fn) adds a listener; nothing here runs in single player.
      'remote-shot'  the other player fired, at the moment it is drawn:
                     {weapon:the gun's id, muzzle:Vector3,
-                     bullets:[{end:Vector3, kind:'wall'|'body'|'miss'}], hitMe}
+                     bullets:[{end:Vector3, kind:'wall'|'body'|'miss'}], hitMe, friend}
      'hurt'         you were hit, once a shot however many pellets: {from:{x,y,z}}
      'kill'         you killed someone: {victim, head}
      'death'        someone killed you: {killer, head}; OWN DEATH shows and sounds it
@@ -1519,17 +1551,63 @@ function onCombat(type, fn){ combatListeners[type].push(fn); }
 function emitCombat(type, event){ for (const fn of combatListeners[type]) fn(event); }
 onCombat('remote-shot', e => {
   SFX.gunshot(e.weapon, e.muzzle, e.fit);
-  if (!e.hitMe) bulletsPast(e.muzzle, e.bullets.map(b => b.end));
+  if (!e.hitMe) bulletsPast(e.muzzle, e.bullets.map(b => b.end), e.friend);
 });
 onCombat('hurt', () => SFX.damageTaken());
 onCombat('kill', e => SFX.killChime(e.head));
 
 /** The crack of the closest bullet, if any passed within 3 m of this player's head. */
-function bulletsPast(from, ends){
+function bulletsPast(from, ends, friend){
   const near = ends.map(end => window.IronholdFootfalls.closestOnPath(from, end, camera.position))
                    .filter(c => c.t > 0.02).sort((a,b) => a.distance-b.distance)[0];
   if (near && near.distance < 3) SFX.whizz(near.point, near.distance);
+  if (near && !friend) danger.shot(near.distance);
 }
+
+/* Shots and blasts close by, as this player sees and hears them. How much and how long is in
+   multiplayer/danger.js. The shake only tilts and lifts the view, so it never turns the aim. */
+const danger = (function(){
+  const now = new window.IronholdDanger.Danger();
+  let ray = null, shown = 0;
+  /** Specks and smears, thick at the edges and thin towards the middle. */
+  function splash(much){
+    const c = $('dirt'), x = c.getContext('2d'), W = c.width, H = c.height;
+    x.clearRect(0,0,W,H);
+    for (let n=Math.round(65+65*much); n>0; n--){
+      const a = rand(0,PI*2), out = .62+.5*Math.sqrt(Math.random()), r = rand(1,2.6)+(Math.random()<.3 ? rand(3,11) : 0);
+      const px = W/2+Math.cos(a)*out*W*.56, py = H/2+Math.sin(a)*out*H*.56, tone = rand(.7,1.2);
+      x.save(); x.translate(px,py); x.rotate(Math.atan2(py-H/2, px-W/2)); x.scale(rand(1,2.4),1);
+      const g = x.createRadialGradient(0,0,r*.35,0,0,r), ink = [44,36,27].map(v => Math.round(v*tone)).join();
+      g.addColorStop(0,`rgba(${ink},${rand(.6,.92)})`); g.addColorStop(1,`rgba(${ink},0)`);
+      x.fillStyle = g; x.beginPath(); x.arc(0,0,r,0,PI*2); x.fill(); x.restore();
+    }
+  }
+  function behindWall(at, d){
+    ray = ray || new THREE.Raycaster();
+    const from = new THREE.Vector3(at.x, at.y+.5, at.z), way = camera.position.clone().sub(from);
+    ray.set(from, way.normalize()); ray.far = Math.max(.1, d-.4);
+    return ray.intersectObjects(worldSolid, false).length>0;
+  }
+  return {
+    shot(miss){ if (!player.dead) now.shot(miss); },
+    blast(at, d){
+      if (player.dead || d>=window.IronholdDanger.REACH) return;
+      const was = now.dirt, much = now.blast(d, behindWall(at, d));
+      SFX.daze(much*settings.ringing);
+      if (now.dirt>was && settings.dirt) splash(now.dirt);
+    },
+    frame(dt){
+      if (player.dead || !G.started || G.over) now.clear(); else if (!G.paused || localMP) now.step(dt);
+      compMat.uniforms.vig.value = .43 + 1.1*now.edges*settings.closeShots;
+      const dirt = now.dirt*settings.dirt;
+      if (dirt!==shown){ const s = $('dirt').style; s.display = dirt ? 'block' : 'none'; s.opacity = dirt; shown = dirt; }
+    },
+    /** Metres up and a tilt, for the camera. */
+    lift:t => now.rumble*settings.shake*.05*Math.sin(t*69),
+    tilt:t => settings.shake*(now.rumble*.034*Math.sin(t*47+1) + now.flinch*.011*now.side),
+    get now(){ return now; }
+  };
+})();
 
 /* What a thing sounds like when shot or walked on, from the name of its material. */
 function surfaceOf(object){
@@ -4752,6 +4830,11 @@ const SETTINGS=Object.freeze({
   fov:{base:75, min:60, max:90, step:1, show:v=>Math.round(Math.atan(Math.tan(v*PI/360)*16/9)*360/PI)+'°',
     apply:v=>{BASE_FOV=v;if(G.paused){fovCur=v;camera.fov=v;camera.updateProjectionMatrix();}}},
   volume:{base:1, min:0, max:1, step:.05, show:v=>Math.round(v*100)+'%', apply:v=>SFX.setVolume(v)},
+  /* how strongly shots and blasts close by are felt: see danger */
+  shake:{base:matchMedia('(prefers-reduced-motion: reduce)').matches ? .25 : 1, min:0, max:1, step:.05, show:v=>v?Math.round(v*100)+'%':'OFF', apply:()=>{}},
+  closeShots:{base:1, min:0, max:1, step:.05, show:v=>v?Math.round(v*100)+'%':'OFF', apply:()=>{}},
+  dirt:{base:1, min:0, max:1, step:.05, show:v=>v?Math.round(v*100)+'%':'OFF', apply:()=>{}},
+  ringing:{base:1, min:0, max:1, step:.05, show:v=>v?Math.round(v*100)+'%':'OFF', apply:()=>{}},
   crossStyle:{base:1, min:0, max:3, step:1, show:v=>CROSS_STYLES[v].name, apply:()=>styleCrosshair()},
   crossColour:{base:0, min:0, max:5, step:1, show:v=>CROSS_COLOURS[v][0], apply:()=>styleCrosshair()},
   crossSize:{base:1, min:.5, max:2, step:.25, show:v=>Math.round(v*100)+'%', apply:()=>styleCrosshair()}
@@ -5132,7 +5215,8 @@ const HITS = {
 };
 const _sunRay = new THREE.Raycaster();
 let hitsNow = 0, hitsAt = -1;
-function fxImpactWall(point, normal, dist, object){
+/** incoming: an enemy fired it, so close by it also knocks bits off the cover beside this player. */
+function fxImpactWall(point, normal, dist, object, incoming){
   addDecal(point, normal);
   const s = surfaceOf(object), h = HITS[object?.material===MAT.wall ? 'brick' : s==='concrete' && normal.y>.7 ? 'ground' : s];
   SFX.impactWall(point, s);
@@ -5161,6 +5245,18 @@ function fxImpactWall(point, normal, dist, object){
   for (let i=some(h.chips); i>0; i--){
     const v = out(.8, .55, rand(1.6,4.8)), wood = s==='wood';
     FX.spawn(x,y,z, v.x,v.y,v.z, {color:chip, look:LOOK.chip[0], size:wood?rand(.012,.020):rand(.016,.034), life:rand(.5,1.0), drag:.5, grav:-13, spin:rand(-18,18), bounce:.35, ...(wood?{stretch:-.075}:{})});
+  }
+  if (!incoming || point.distanceTo(camera.position)>3.5) return;
+  /* mostly chips and sparks: dust would only hide what this player has to see */
+  if (share===1) SFX.grit(point.clone());
+  for (let i=some(s==='metal'?9:3); i>0; i--){ const v = out(1, .3, rand(3,8)); spark(x,y,z, v.x,v.y,v.z, rand(.010,.018), rand(.15,.45)); }
+  for (let i=some(s==='metal'?3:11); i>0; i--){
+    const v = out(1, .9, rand(1.8,5.2));
+    FX.spawn(x,y,z, v.x,v.y,v.z, {color:chip, look:LOOK.chip[0], size:rand(.014,.042), life:rand(.6,1.2), drag:.5, grav:-13, spin:rand(-18,18), bounce:.35});
+  }
+  for (let i=some(2); i>0; i--){
+    const v = out(.7, .2, rand(1,2.6));
+    FX.spawn(x,y,z, v.x,v.y,v.z, {color:dust, size:.10, grow:rand(.4,.7), life:rand(.35,.6), drag:4, grav:-.2, drift:1, spin:rand(-.6,.6), alpha:h.thick*.6});
   }
 }
 function fxImpactFlesh(point, dir, dist, head){
@@ -8493,7 +8589,7 @@ function enemyShoot(e, atPoint){
     bulletsPast(muzzle, [end]);
     const n = hits[0].face ? hits[0].face.normal.clone().transformDirection(hits[0].object.matrixWorld)
                            : new THREE.Vector3(0,1,0);
-    fxImpactWall(hits[0].point, n, hits[0].distance, hits[0].object);
+    fxImpactWall(hits[0].point, n, hits[0].distance, hits[0].object, true);
   }
 }
 
@@ -9259,7 +9355,7 @@ function updatePlayer(dt){
   player.eye = damp(player.eye, player.height*0.92, 16, dt);
 
   const t = perfNow*0.001;
-  const shk = player.shake;
+  const shk = player.shake*settings.shake;
   const sX = (Math.sin(t*57.3+player.shakeSeed)+Math.sin(t*31.1))*0.5*shk*0.030;
   const sY = (Math.sin(t*43.7+player.shakeSeed*2)+Math.sin(t*67.3))*0.5*shk*0.030;
   const sR = Math.sin(t*39.9+player.shakeSeed*3)*shk*0.016;
@@ -9271,14 +9367,14 @@ function updatePlayer(dt){
   const viewPos = (localMP || soloMove).viewPos() || player.pos;
   camera.position.set(
     viewPos.x + (bobX*0.4 + sX)*steady,
-    viewPos.y + player.eye + (bobY + sY)*steady - player.landShake*0.16,
+    viewPos.y + player.eye + (bobY + sY + danger.lift(t))*steady - player.landShake*0.16,
     viewPos.z + sX*0.5*steady
   );
   camera.rotation.set(
     player.pitch + player.recoilPitch - player.landShake*0.10 - (player.mantleTilt||0)
       + sY*0.6*steady + scopeSwayY,
     player.yaw + player.recoilYaw + scopeSwayX,
-    (bobR + sR)*steady + push.strafe*-0.014*steady
+    (bobR + sR + danger.tilt(t))*steady + push.strafe*-0.014*steady
   );
   ownDeath.lay(viewPos);
 
@@ -9759,6 +9855,7 @@ const items = (() => {
     const at = blastAt.set(i.x, i.y+.12, i.z), d = at.distanceTo(camera.position);
     SFX.blast(at.clone()); blastT = .16;
     if (d<18 && !player.dead) player.shake = Math.min(1.8, player.shake+1.7*(1-d/18));
+    danger.blast(at, d);
     /* the flash, a ball of fire that turns into smoke, sparks, dust thrown out along the ground, and bits of it */
     FX.spawn(at.x,at.y+.3,at.z, 0,0,0, {light:true, look:LOOK.star[Math.random()*4|0], color:[5,3.2,1.6], size:4.4, grow:1.2, life:.08, drag:0, grav:0});
     FX.spawn(at.x,at.y+.4,at.z, 0,0,0, {light:true, look:LOOK.glow[0], color:[1.5,.7,.25], size:7, life:.16, drag:0, grav:0});
@@ -10173,7 +10270,7 @@ const survival = (() => {
     dir.divideScalar(far||1); enemyMuzzleFlash(muzzle, dir); e.p.soldier?.fire();
     guardShotOnMap(e); SFX.gunshot(GUNS[e.gun].sound, muzzle); spawnTracer(muzzle, end, TEAM.enemy.tracer, 1.25); bulletsPast(muzzle, [end]);
     shootRay.set(muzzle, dir); shootRay.far = far+.5; const h = shootRay.intersectObjects(worldSolid, false)[0];
-    if (h){ _hitN.set(0,1,0); if (h.face) _hitN.copy(h.face.normal).transformDirection(h.object.matrixWorld); fxImpactWall(h.point, _hitN, h.point.distanceTo(camera.position), h.object); }
+    if (h){ _hitN.set(0,1,0); if (h.face) _hitN.copy(h.face.normal).transformDirection(h.object.matrixWorld); fxImpactWall(h.point, _hitN, h.point.distanceTo(camera.position), h.object, true); }
   }
   /** The newest snapshot, before the soldiers' health is read from it. moved(i): that one is somewhere else now. */
   function follow(s, me, moved){
@@ -11016,7 +11113,7 @@ const localMP = (() => {
           if(h){
             kind='wall';end.copy(h.point);_hitN.set(0,1,0);
             if(h.face)_hitN.copy(h.face.normal).transformDirection(h.object.matrixWorld);
-            fxImpactWall(h.point,_hitN,h.point.distanceTo(camera.position),h.object);
+            fxImpactWall(h.point,_hitN,h.point.distanceTo(camera.position),h.object,!friend);
           }else end.copy(shotEye).addScaledVector(shotDir,w.range);
         }
         bullets.push({end,kind});
@@ -11026,7 +11123,7 @@ const localMP = (() => {
       const world=isHost?hostCore:snap,p=world?.players?.[id],code=p?.kit?.[(p.guns||window.IronholdArsenal.DEFAULT).indexOf(w.number)]||0,fit=fitOf(w,code);
       if(!friend&&!window.IronholdArsenal.silenced(w.number,code))shotOnMap(id,shotEye.x,shotEye.z,()=>!avatar.visible);
       if(!fit.suppressed)enemyMuzzleFlash(shotMuzzle,aim);parts.soldier?.fire();
-      emitCombat('remote-shot',{weapon:s.weapon,fit,muzzle:shotMuzzle.clone(),bullets,hitMe});
+      emitCombat('remote-shot',{weapon:s.weapon,fit,muzzle:shotMuzzle.clone(),bullets,hitMe,friend});
     }
     /* Crouching drops the hitboxes 0.70 at once, so the drawn body has to follow:
        a deep squat that puts the model's head on the crouched head hitbox. */
@@ -12473,6 +12570,7 @@ function frame(now){
   updateCrosshair(dt);
   ownDeath.frame(dt);
   updateDmgArcs(dt);
+  danger.frame(dt);
   if (localMP && G.started && !G.over) localMP.drawMarks();
 
   /* HUD throttled */
