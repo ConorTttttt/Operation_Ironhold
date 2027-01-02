@@ -5900,7 +5900,7 @@ const WEAPONS = [
     spreadBase:0.0055, spreadMax:0.052, spreadShot:0.0058, spreadRecover:0.075,
     moveSpread:0.010, airSpread:0.020, crouchMult:0.62,
     recoilKick:0.035, recoilRot:0.055, camPitch:0.0125, camYaw:0.0048, fovKick:0.55,
-    reloadTime:2.15, drawTime:0.55, shakeAmt:0.16, range:140,
+    reloadTime:2.15, drawTime:0.52, shakeAmt:0.16, range:140,
     falloffStart:25, falloffRange:60, falloffMin:0.55,
     /* 2.2x. At the old 55 this was 1.47x, which over the ranges this map
        actually plays at barely changed the picture — a man at 25 m stayed
@@ -5913,7 +5913,7 @@ const WEAPONS = [
     spreadBase:0.070, spreadMax:0.101, spreadShot:0.006, spreadRecover:0.12,
     moveSpread:0.012, airSpread:0.022, crouchMult:0.80,
     recoilKick:0.115, recoilRot:0.165, camPitch:0.040, camYaw:0.009, fovKick:2.6,
-    reloadTime:2.75, drawTime:0.72, shakeAmt:0.68, range:60,
+    reloadTime:2.75, drawTime:0.74, shakeAmt:0.68, range:60,
     falloffStart:10, falloffRange:20, falloffMin:0.20,
     adsFov:60, adsSpread:0.72, adsTime:0.20, noise:40,
     casing:'shell', build:buildShotgun },
@@ -5923,7 +5923,7 @@ const WEAPONS = [
     spreadBase:0.0028, spreadMax:0.030, spreadShot:0.0060, spreadRecover:0.090,
     moveSpread:0.008, airSpread:0.016, crouchMult:0.55,
     recoilKick:0.048, recoilRot:0.090, camPitch:0.021, camYaw:0.006, fovKick:0.85,
-    reloadTime:1.55, drawTime:0.30, shakeAmt:0.24, range:110,
+    reloadTime:1.55, drawTime:0.16, shakeAmt:0.24, range:110,
     falloffStart:30, falloffRange:45, falloffMin:0.55,
     adsFov:50, adsSpread:0.34, adsTime:0.20, noise:26,
     casing:'pistol', build:buildPistol },
@@ -5934,7 +5934,7 @@ const WEAPONS = [
     spreadBase:0.120, spreadMax:0.160, spreadShot:0.040, spreadRecover:0.40,
     moveSpread:0.088, airSpread:0.180, crouchMult:0.55,
     recoilKick:0.175, recoilRot:0.20, camPitch:0.055, camYaw:0.010, fovKick:2.2,
-    reloadTime:3.10, drawTime:0.85, shakeAmt:0.80, range:220,
+    reloadTime:3.10, drawTime:1.16, shakeAmt:0.80, range:220,
     falloffStart:220, falloffRange:1, falloffMin:1.0,
     adsFov:15, adsSpread:0.003, adsTime:0.20, scope:true, noise:60,
     casing:'sniper', build:buildSniper }
@@ -5942,6 +5942,7 @@ const WEAPONS = [
 
 /* Every gun by its number, the standard four first; see multiplayer/arsenal.js. WEAPONS
    holds the four in use, one for each key, and chooseGuns() changes them. */
+const STOW = window.IronholdArsenal.STOW;   // seconds to put any gun away
 const GUNS = [...WEAPONS, ...window.IronholdArsenal.NEW_GUNS.map(g => ({...g, build:WEAPONS[g.slot].build}))];
 /* `base` is the gun as it comes. fitGun() changes the gun itself, and the match is given the base. */
 GUNS.forEach((w, n) => { w.number = n; w.base = {...w}; w.kit = 0; w.fitted = {}; w.skin = 0; });
@@ -7093,7 +7094,8 @@ const player = {
   landShake:0, shake:0, shakeSeed:rand(0,100),
   recoilPitch:0, recoilYaw:0, recoilVelP:0, recoilVelY:0,
   burstCount:0, burstIdle:0, fovKick:0,
-  weapon:0, switching:0, switchTo:-1,
+  weapon:0, switching:0, switchTo:-1, lowered:0, holsterFrom:0,   // lowered: 0 up, 1 out of sight; holsterFrom: where putting it away began
+ 
   reloadT:0, reloadCue:3, pumpT:0, boltT:0, boltPhase:0, fireCooldown:0,
   triggerHeld:false, triggerReleased:true, clickBuf:0,
   ads:false, adsK:0, adsEase:0,
@@ -7892,7 +7894,7 @@ function press(code){
   else if (action==='pickup') ground.take();
   else if (action==='next' || action==='previous'){
     const n = WEAPONS.length;
-    switchWeapon((player.weapon+(action==='next'?1:-1)+n)%n);
+    switchWeapon(((player.switchTo>=0?player.switchTo:player.weapon)+(action==='next'?1:-1)+n)%n);
   }
   // Multiplayer weapon selection is authoritative, so choosing one is permitted there too.
   else if (/^gun[1-4]$/.test(action)) switchWeapon(action.slice(3)-1);
@@ -8385,20 +8387,20 @@ function setADS(on){
 }
 function toggleADS(){ setADS(!player.ads); }
 
-/** given: the host handed this gun over. In gun game nobody can pick their own. */
+/** given: the host handed this gun over. In gun game nobody can pick their own.
+    A gun still on its way up can be swapped for another, so nobody is stuck with a slow one. */
 function switchWeapon(i, given=false){
   if ((localMP?.gunGame || localMP?.myState()?.only!==undefined) && !given) return;
   if (!Number.isInteger(i)||i<0||i>=WEAPONS.length)return;
-  if (i===player.weapon && player.switchTo<0) return;
-  if (player.switching>0) return;
+  if (i===player.weapon || i===player.switchTo) return;   // also while it is being put away: that would skip the bolt
   if ((items.throwing() || items.stabbing()) && !given) return;
   items.stopHealing();
   if (player.reloadT>0){ player.reloadT=0; } // unfinished reload is cancelled by a switch
   setADS(false);
   player.boltT = 0;
   player.switchTo = i;
-  player.switching = WEAPONS[i].drawTime + 0.22;
-  player.holsterAt = 0.22;
+  player.holsterFrom = player.switching>0 ? player.lowered : 0;
+  player.switching = WEAPONS[i].drawTime + STOW;
   SFX.draw(WEAPONS[i].sound);
 }
 /* magazine out, magazine in, bolt home: how far through the reload, 0 to 1 */
@@ -9887,12 +9889,15 @@ function updateViewmodel(dt, mdx, mdy){
     const w2 = WEAPONS[player.switchTo>=0?player.switchTo:player.weapon];
     let k;
     if (player.switchTo>=0){
-      k = 1 - clamp((player.switching-w2.drawTime)/0.22, 0, 1);   // holstering: 0 → 1
+      k = 1 - clamp((player.switching-w2.drawTime)/STOW, 0, 1);   // holstering: 0 → 1
+      if (vm.animate) k = k*k*(3-2*k);
+      k = player.holsterFrom + (1-player.holsterFrom)*k;
     } else {
       k = clamp(player.switching / w.drawTime, 0, 1);             // drawing
     }
+    player.lowered = k;
     const e2 = easeOutCubic(k);
-    if (vm.animate) drawn = player.switchTo>=0 ? 1-0.72*k*k*(3-2*k) : 0.3+0.7*(1-k);   // its first third is below the screen
+    if (vm.animate) drawn = 1-0.7*k;   // its first third is below the screen
     else {
       py -= e2*0.40; pz += e2*0.10;
       rx += e2*1.05; rz += e2*0.45;
@@ -10924,7 +10929,7 @@ const FIT_STATS = [
   ['Burst control', w => 1/w.spreadShot, null, 300],
   ['Kick control', w => 1/w.camPitch, null, 100],
   ['Time to aim', w => 1/w.adsTime, v => (1/v).toFixed(2)+' s', 6],
-  ['Time to draw', w => 1/w.drawTime, v => (1/v).toFixed(2)+' s', 3.6],
+  ['Time to draw', w => 1/w.drawTime, v => (1/v).toFixed(2)+' s', 6.3],
   ['Time to reload', w => 1/w.reloadTime, v => (1/v).toFixed(2)+' s', .8]
 ];
 let fitSlot = 0;
@@ -11778,7 +11783,7 @@ const localMP = (() => {
     previousLifeId=p.lifeId;
     if(drawTaken){
       const firing=player.triggerHeld;drawTaken=false;drawGun(p.weapon);
-      if(gunGameOn){player.switching+=.22;player.triggerHeld=firing;}   // as long as the host gives it, and the burst goes on
+      if(gunGameOn){player.switching+=STOW;player.triggerHeld=firing;}   // as long as the host gives it, and the burst goes on
     }
     if((lifeChanged||(!player.switching&&player.switchTo<0))&&player.weapon!==p.weapon&&WEAPONS[p.weapon]){
       if((gunGameOn||p.only!==undefined)&&!lifeChanged&&p.alive)switchWeapon(p.weapon,true); // put the old gun away and draw the new one

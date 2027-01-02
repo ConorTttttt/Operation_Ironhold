@@ -158,6 +158,9 @@ headshots, accuracy and time survived.
 | 3 | P-9 Sidearm | 15 | 90 | 430 rpm semi automatic, fastest draw |
 | 4 | SR-7 Longbow | 5 | 25 | Bolt action, a body hit kills |
 
+Switching takes longer the heavier the gun you pull out: 0.3 s for the P-9, about 0.7 s for the M4 and 1.3 s for
+the SR-7. You can change your mind while a gun is still coming up.
+
 Each carries a viewmodel built from primitives with gloved hands, sways against mouse
 movement, bobs in time with footsteps, dips off screen to reload and ejects brass that
 bounces off the concrete. Muzzle flash is a sprite backed by a real point light that the
