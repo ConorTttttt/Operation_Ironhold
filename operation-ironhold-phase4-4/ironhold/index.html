@@ -10921,7 +10921,7 @@ const OWN_PARTS = {     // what each gun has on it already: sight, muzzle
   mp5:['Iron sights','Standard barrel'], uzi:['Iron sights','Standard barrel'], ar10:['Iron sights','Standard barrel']};
 const zoomOf = w => Math.tan(75*PI/360)/Math.tan(w.adsFov*PI/360), better = (now, was) => (now>was?'+':'')+Math.round((now/was-1)*100)+'%';
 /* the toughest cover a gun still hurts someone behind; see multiplayer/materials.js */
-const COVER_WORDS = [[5,'Brick walls'], [3.4,'Steel beams'], [1.55,'Containers'], [.9,'Crates, thin metal'], [0,'Thin wood']];
+const COVER_WORDS = [[5,'Brick'], [3.4,'Steel beams'], [1.55,'Containers'], [.9,'Crates'], [0,'Thin wood']];
 /* name, the number (more is better), what to write, and the longest bar. No writing: the change in percent. */
 const FIT_STATS = [
   ['Damage', w => w.damage*w.pellets, v => v, 160],
