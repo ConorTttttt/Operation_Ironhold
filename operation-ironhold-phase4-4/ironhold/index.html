@@ -246,6 +246,10 @@
     font-size:22px;font-weight:800;letter-spacing:.18em;text-shadow:0 2px 9px #000,0 0 3px #000;}
   #gunMsg small{display:block;margin-top:4px;font-size:11px;letter-spacing:.2em;color:#fff;}
   #gunMsg.lost{color:#ff8a80;} #gunMsg.show{animation:killmsg 2.6s ease-out;}
+  /* what the radio says during a mission, long enough to read */
+  #radio{position:absolute;left:50%;bottom:21%;transform:translateX(-50%);width:max-content;max-width:min(620px,74vw);padding:9px 16px;text-align:center;
+    background:rgba(8,12,16,.72);border-left:3px solid var(--amber);font-size:15px;line-height:1.4;color:#eef3f6;opacity:0;transition:opacity .25s;pointer-events:none;}
+  #radio.on{opacity:1;} #radio b{display:block;font-size:11px;letter-spacing:.16em;color:var(--amber);}
   #gunTimes{display:none;margin-top:16px;max-width:820px;flex-wrap:wrap;justify-content:center;gap:8px 20px;font-size:10px;font-weight:600;
     letter-spacing:.08em;color:rgba(223,230,236,.75);text-align:center;}
   #gunTimes.on{display:flex;} #gunTimes b{display:block;font-size:13px;color:#fff;font-variant-numeric:tabular-nums;}
@@ -612,6 +616,7 @@
   <div id="feed"></div>
   <div id="killMsg"></div>
   <div id="gunMsg"></div>
+  <div id="radio" role="status" aria-live="polite"><b></b><span></span></div>
   <div id="deathCard" role="status" aria-live="polite"><div id="deathTitle">YOU DIED</div><div id="deathBy"></div><div id="deathNext"></div><div id="deathBar"><span></span></div><div id="deathGuns" hidden><b data-key-name="loadout"></b> CHANGE LOADOUT</div></div>
   <div id="comms"></div>
 
@@ -843,6 +848,7 @@
 <script src="assets/maps/depot.js"></script>
 <script src="assets/maps/night.js"></script>
 <script src="assets/maps/harbour.js"></script>
+<script src="assets/maps/valley.js"></script>
 <script src="multiplayer/war-schedule.js"></script>
 <script src="assets/war/war.js"></script>
 <script src="assets/war/rain.js"></script>
@@ -859,6 +865,7 @@
 <script src="multiplayer/drops.js"></script>
 <script src="multiplayer/survival.js"></script>
 <script src="multiplayer/stealth.js"></script>
+<script src="multiplayer/hostages.js"></script>
 <script src="multiplayer/missions.js"></script>
 <script src="multiplayer/melee.js"></script>
 <script src="multiplayer/smoke-shader.js"></script>
@@ -4370,8 +4377,20 @@ if (YARD){
   }
 }
 
+/* A long map is drawn in slices, [mesh, from z, to z], and only those within MAP.see metres. */
+let mapSlices = [];
+const drawNear = () => { for (const [m, a, b] of mapSlices) m.visible = camera.position.z>a-MAP.see && camera.position.z<b+MAP.see; };
+/* Gates a mission opens: {id, collider, solid, leaves}. leaves(k) puts what is seen of it in place, from 0, shut, to 1.
+   What is worked out once about the ways through a map has to be worked out with all of them open. */
+const gates = {
+  list:[], add(g){ g.open = false; g.k = 0; g.leaves(0); this.list.push(g); },
+  put(g, shut){ for (const [all, one] of [[colliders, g.collider], [worldSolid, g.solid]]){ const i = all.indexOf(one); if (shut && i<0) all.push(one); else if (!shut && i>=0) all.splice(i, 1); } },
+  set(id, open){ const g = this.list.find(g => g.id===id); if (g && g.open!==open){ g.open = open; this.put(g, !open); } },
+  without(work){ for (const g of this.list) this.put(g, false); try { return work(); } finally { for (const g of this.list) this.put(g, !g.open); } },
+  frame(dt){ for (const g of this.list){ const to = g.open ? 1 : 0; if (g.k!==to) g.leaves(g.k = Math.abs(to-g.k)<.01 ? to : damp(g.k, to, g.quick ? 30 : 2.6, dt)); } }
+};
 /* ---- any other map builds itself, from its own file ---- */
-if (!YARD) MAP.build({THREE, MAT, TEX, HALF, scene, colliders, worldSolid, groundMesh, ceilMesh, mapRects, extraShadows, farOff,
+if (!YARD) MAP.build({THREE, MAT, TEX, HALF, scene, gate:g => gates.add(g), slices:list => { mapSlices = list; }, colliders, worldSolid, groundMesh, ceilMesh, mapRects, extraShadows, farOff,
   box, addCollider, addTurned, wayThrough, noWay, instancedByColor, mergeGeoms, metreUVs, TILE_METRES, relief, addGrain, rustMats, scanTyres, tyreShape, clothTex, cardTex,
   sRGB, cvs, finishTex, plainTex, loadPicture, rand, randI, pick, rng:()=>rng()});
 
@@ -7150,6 +7169,12 @@ function killMessage(text, detail, lost, at='killMsg'){
   void el.offsetWidth;                 // restart the animation
   el.classList.add('show');
 }
+/** The radio, as text: {who} is on it, and stays up for as long as it takes to read. */
+let radioOff = 0;
+function radioLine(who, text){
+  const el = $('radio'); el.firstChild.textContent = who; el.lastChild.textContent = text; el.classList.add('on'); SFX.radio();
+  clearTimeout(radioOff); radioOff = setTimeout(() => el.classList.remove('on'), 2200+text.length*55);
+}
 const duelShown = {us:-1, them:-1};
 function showDuelScore(us, them){
   for (const [side, n] of [['us',us],['them',them]]){
@@ -7603,7 +7628,7 @@ function updateCrosshair(dt){
 /* minimap. Laid out on a 172-unit square and drawn at the size it has on screen, so it
    stays sharp. It reaches MAP_RANGE metres from the player: further on a larger map, where
    the marks are scaled up to match so that they stay as easy to see. */
-const MAP_UNITS = 172, MAP_RANGE = Math.max(35.7, HALF*1.05), MAP_MARK = MAP_RANGE/35.7;
+const MAP_UNITS = 172, MAP_RANGE = MAP.minimap || Math.max(35.7, HALF*1.05), MAP_MARK = MAP_RANGE/35.7;
 new ResizeObserver(() => {
   const size = Math.round(UI.minimap.clientWidth * clamp(devicePixelRatio || 1, 1, 2));
   if (size && size !== UI.minimap.width){ UI.minimap.width = UI.minimap.height = size; if (G.started) drawMinimap(); }
@@ -7647,7 +7672,7 @@ function drawMinimap(){
 
   /* perimeter */
   ctx.strokeStyle='rgba(255,179,64,.35)'; ctx.lineWidth=0.6;
-  ctx.strokeRect(-HALF,-HALF,HALF*2,HALF*2);
+  if (!MAP.across) ctx.strokeRect(-HALF,-HALF,HALF*2,HALF*2);
   /* grid */
   ctx.strokeStyle='rgba(120,140,160,.10)'; ctx.lineWidth=0.3;
   for (let i=-HALF;i<=HALF;i+=10){
@@ -8713,6 +8738,7 @@ function enemyShoot(e, atPoint){
     }
   }
   const end = muzzle.clone().addScaledVector(dir, Math.min(wallDist, tHit===Infinity?90:tHit));
+  stealth.stray(e, muzzle, dir, muzzle.distanceTo(end));
   spawnTracer(muzzle, end, TEAM.enemy.tracer, 1.25);
   if (survival.on) survival.shot(e, end);
 
@@ -8860,8 +8886,8 @@ const squad = (() => {
   const after = e => localMP?.targetForEnemy(e) || player.pos;
   const same = (a, b) => Math.abs(a.y-b.y) < LEVEL;
   /** Working these out takes a few tenths of a second, so once for each page and before the fight. */
-  const ways = () => paths = paths || new window.IronholdBot.Paths(
-    window.IronholdMapCollision.create({THREE,colliders,worldSolid,groundMesh,ceilMesh,half:HALF}), {radius:.38, standHeight:STAND_H});
+  const ways = () => paths = paths || gates.without(() => new window.IronholdBot.Paths(
+    window.IronholdMapCollision.create({THREE,colliders,worldSolid,groundMesh,ceilMesh,half:HALF}), {radius:.38, standHeight:STAND_H}));
   function markOf(e){
     const who = after(e), key = who===player.pos ? 'me' : who.id||'p2';
     let m = marks.get(key);
@@ -9264,6 +9290,8 @@ function updateEnemy(e, dt){
     }
   } else { e.avoidT=0; e.avoidSide=0; e.clearT=0; }
 
+  if (e.stays && !unaware) moveSpeed = 0;      // his post is a tower: he fights from there
+
   /* ---------- move ---------- */
   const flinchSlow = 1 - e.flinch*0.6;
   const sp = moveSpeed*flinchSlow*(survival.on && !unaware ? survival.pace() : 1);
@@ -9372,7 +9400,7 @@ loadSettings();                 // everything the settings change exists by now
    same 60 steps a second: jumps reach as high and feel the same at any frame rate. */
 const soloMove = (() => {
   const Duo = window.IronholdDuo, clock = new Duo.FixedClock({rate:60, maxSteps:5}), view = new window.IronholdStability.LocalView();
-  const env = window.IronholdMapCollision.motorEnv({blocked, moveSlide, groundAt, ceilingAt, half:HALF}, {radius:P_RADIUS, standHeight:STAND_H});
+  const env = window.IronholdMapCollision.motorEnv({blocked, moveSlide, groundAt, ceilingAt, half:HALF, crawls:MAP.crawls}, {radius:P_RADIUS, standHeight:STAND_H});
   let p = Duo.createPlayer(0, 0);
   function step(dt, input){
     const {pos, vel} = player;
@@ -10352,7 +10380,7 @@ const survival = (() => {
 
   /* ---- on the host ---- */
   function host({world, body, players}){
-    field = {...window.IronholdSpawns.duelOptions(world, body, 'survival'), players};
+    field = {...gates.without(() => window.IronholdSpawns.duelOptions(world, body, 'survival')), players};
     paths = squad.ways();
   }
   const standing = core => core.ids.filter(id => core.players[id].alive);
@@ -10484,24 +10512,43 @@ const stealth = (() => {
   /** Nothing solid between two points. */
   function clear(a, b){ const d = Math.hypot(b.x-a.x, b.y-a.y, b.z-a.z)||1e-6; return world().worldRayDistance(a, {x:(b.x-a.x)/d, y:(b.y-a.y)/d, z:(b.z-a.z)/d}, d)>=d-.05; }
   const sees = (a, b) => clear(b, a) && !items.hidden(a, b);                     // from the far end, like hasLOS()
-  const lit = (x, y, z) => M.light || T.lightAt(MAP.lamps||[], {x, y, z}, clear);
-  const bodyOf = e => ({x:e.obj.position.x, y:e.obj.position.y, z:e.obj.position.z, yaw:e.yaw});
-  const guardsHere = () => M.guards.filter(g => g.from<=localMP.count).length;
+  const within = (list, x, z) => list.find(([x0,z0,x1,z1]) => x>x0 && x<x1 && z>z0 && z<z1);
+  const lit = (x, y, z) => M.light || Math.max(within(MAP.moon, x, z)?.[4]||0, T.lightAt(MAP.lamps||[], {x, y, z}, clear));
+  const hiding = p => p.crouch && !!within(MAP.grass, p.x, p.z);                 // flat in tall grass
+  const bodyOf = e => ({far:e.far||1, x:e.obj.position.x, y:e.obj.position.y, z:e.obj.position.z, yaw:e.yaw});
+  /* A mission one travels through has other guards for each stretch: those whose step has come last. Each takes the place
+     of one who is dead, or whom nobody can see go. */
+  let owed = new Set(), groupNow = 0;
+  const stepNow = s => M.targets.reduce((n, t, i) => s.c[i] ? n : Math.min(n, t.step), 99);
+  const groupOf = s => { const n = stepNow(s); return M.guards.reduce((b, g) => (g.step||0)<=n ? Math.max(b, g.step||0) : b, 0); };
+  const here = () => M.guards.filter(g => (g.step||0)===groupNow && g.from<=localMP.count), guardOf = i => { const list = here(); return list[i] || list[i%list.length]; };
+  const guardsHere = () => here().length;
   const calm = e => on() && !e.dead && !!e.mind && e.state===ST.PATROL;
   const say = (e, ...lines) => comms(e, pick(lines), true);
 
   /* ---- putting them out ---- */
   function post(e, i, at){
-    const round = M.guards[i].round, [x, z] = at ? [at.x, at.z] : round[0].at;
-    survival.enter(e, {x, y:at ? at.y : round[0].y, z, yaw:round[0].face??0, hp:CFG.hp, gun:M.guards[i].gun});
+    const own = guardOf(i), round = own.round, [x, z] = at ? [at.x, at.z] : round[0].at;
+    survival.enter(e, {x, y:at ? at.y : round[0].y, z, yaw:round[0].face??0, hp:CFG.hp, gun:own.gun});
+    e.far = own.far||1; e.stays = !!own.stays && !at; owed.delete(i);
     e.maxHp = CFG.hp; e.mind = T.fresh(round, at ? round.reduce((b, s, k) => flat({x:s.at[0], z:s.at[1]}, at)<flat({x:round[b].at[0], z:round[b].at[1]}, at) ? k : b, 0) : 0, level); stand(e);
   }
   /** Back to an ordinary guard, who knows nothing. */
   function stand(e){ Object.assign(e, {state:ST.PATROL, alerted:false, hunt:0, canSee:false, lastSeen:99, mayFire:false, steps:[], stepsAt:0, ahead:null, burst:0, suppress:0, foe:null, found:false, idleT:0}); }
   /** Everyone where the last checkpoint left them: who was dead by then stays dead. */
   function again(core){
-    enemies.forEach((e, i) => { if (i>=guardsHere()) return; if (kept.includes(i)){ if (!e.dead){ e.dead = true; e.hp = 0; e.state = ST.DEAD; e.diedAt = core.tick; e.obj.visible = false; } e.found = true; } else post(e, i); });
-    rebuildHitMeshes(); tries = core.play.r; known = null; hunting = false; quietFor = helped = 0; stepped = {}; set = core.play.cp;
+    const was = groupNow; groupNow = groupOf(core.play); if (was!==groupNow) kept = [];
+    enemies.forEach((e, i) => { if (i>=guardsHere()){ if (M.journey) survival.wait(e); return; } if (kept.includes(i)){ if (!e.dead){ e.dead = true; e.hp = 0; e.state = ST.DEAD; e.diedAt = core.tick; e.obj.visible = false; } e.found = true; } else post(e, i); });
+    rebuildHitMeshes(); tries = core.play.r; known = null; hunting = false; quietFor = helped = 0; stepped = {}; set = core.play.cp; people.again(core);
+  }
+  /** The next stretch: its guards take their places. */
+  function moveOn(core){
+    groupNow = groupOf(core.play); kept = []; owed = new Set(here().map((_, i) => i));
+    if (core.play.al && !logic().loud(core)){ logic().calm(core); hunting = false; for (const e of enemies) if (!e.dead && e.mind) { e.mind = T.fresh(e.mind.round, e.mind.i, level); stand(e); } }
+  }
+  function relieve(core, players){
+    for (const i of owed){ const e = enemies[i], p = e.obj.position;
+      if (e.dead ? core.tick-(e.diedAt||0)>60 : !players.some(q => flat(q, p)<14 || flat(q, p)<60 && sees({x:q.x, y:q.y+1.5, z:q.z}, {x:p.x, y:p.y+1.2, z:p.z}))){ post(e, i); if (hunting) fight(e, core); } }
   }
   let set = -1, started = false, hunting = false;                                             // set: the last checkpoint seen here
 
@@ -10543,8 +10590,14 @@ const stealth = (() => {
     if (core.tick<helpAt || helped>=most || enemies.filter(e => !e.dead).length>=atOnce) return;
     helpAt = core.tick+(held ? level.every*.4 : loud ? level.every : 180);
     const e = enemies.filter((e, i) => e.dead && (loud || i<guardsHere()) && (e.waiting || core.tick-e.diedAt>240)).sort((a,b) => (a.diedAt||0)-(b.diedAt||0))[0]; if (!e) return;
-    const at = survival.entrance(core, e); if (!at) return;
+    const at = M.relief ? relief(core) : survival.entrance(core, e); if (!at) return;
     post(e, e.idx, at); fight(e, core); helped++; kept = kept.filter(i => i!==e.idx);
+  }
+
+  /** Where more men come from in this stretch: a place out of sight, not too near, and the nearer ones first. */
+  function relief(core){
+    const list = M.relief.filter(r => r.step===groupNow).flatMap(r => r.at), up = core.ids.map(id => core.players[id]).filter(p => p.alive), near = p => Math.min(...up.map(q => flat(p, q)));
+    return list.map(([x, z]) => ({x, y:0, z})).filter(p => near(p)>13 && !enemies.some(o => !o.dead && flat(o.obj.position, p)<1.5) && !up.some(q => flat(p, q)<45 && sees({x:q.x, y:q.y+1.5, z:q.z}, {x:p.x, y:1.2, z:p.z}))).sort((a, b) => near(a)-near(b))[0];
   }
 
   /* ---- each tick, on the host ---- */
@@ -10552,13 +10605,16 @@ const stealth = (() => {
     const s = core.play; if (!s || core.state!=='playing') return;
     if (!started){ started = true; paths = squad.ways(); kept = []; again(core); }
     if (s.r!==tries) again(core);
-    if (s.cp!==set){ set = s.cp; kept = enemies.filter((e, i) => i<guardsHere() && e.dead).map(e => e.idx); }
+    if (s.cp!==set){ set = s.cp; if (groupOf(s)!==groupNow) moveOn(core); else kept = enemies.filter((e, i) => i<guardsHere() && e.dead).map(e => e.idx); }
     const up = core.ids.filter(id => core.players[id].alive), tick = core.tick;
     const players = up.map(id => { const p = core.players[id], at = pace[id];
       if (!light[id] || (tick+core.ids.indexOf(id)*2)%8===0) light[id] = {v:lit(p.x, p.y+(p.crouch?.6:1.1), p.z)};
       pace[id] = {x:p.x, z:p.z}; const speed = Math.hypot(p.vx, p.vz);
       if (!s.al && tick>=(stepped[id]||0)){ const r = T.steps({...p, speed}); if (r){ stepped[id] = tick+24; noise(p, r); } }
-      return {id, x:p.x, y:p.y, z:p.z, crouch:p.crouch, grounded:p.grounded, speed, light:light[id].v}; });
+      return {id, x:p.x, y:p.y, z:p.z, crouch:p.crouch, grounded:p.grounded, speed, light:hiding(p) ? 0 : light[id].v}; });
+    if (owed.size && tick%20===0) relieve(core, players);
+    if (M.targets.some(t => t.do==='kill')) s.dn = enemies.map((e, i) => !owed.has(i) && e.dead && !e.waiting ? 1 : 0).join('');
+    people.step(core, players);
     if (s.al && !hunting) awake(core, players[0] || M.starts[0]); // the mission itself woke them
     if (s.al) return hunt(core, players);
     const bodies = enemies.filter(e => e.dead && !e.waiting && !e.found).map(e => { const p = e.obj.position; e.lit ??= lit(p.x, p.y+.5, p.z); return {e, x:p.x, y:p.y, z:p.z, light:e.lit, age:(tick-e.diedAt)/60}; });
@@ -10620,20 +10676,78 @@ const stealth = (() => {
   const harm = (e, dmg, gun) => calm(e) && e.mind.do!=='call' ? gun==='knife' ? CFG.hp : dmg*CFG.harm : dmg;
   function hurt(e, by){ const core = localMP.core(), p = core.players[by]; if (!e.mind || core.play.al) return; stand(e); T.call(e.mind, p || e.obj.position, 'hurt'); e.mind.left = Math.min(e.mind.left, 1); say(e, "I'M HIT!"); }
   /** How far off they can make someone out once they are looking. In the dark you can get away. */
-  function madeOut(e, dist){ const id = e.foe, p = id && localMP.core().players[id]; return !p || dist<(10+30*(light[id]?.v??1))*(p.crouch?.7:1); }
+  function madeOut(e, dist){ const id = e.foe, p = id && localMP.core().players[id]; return !p || dist<(10+30*(hiding(p) ? 0 : light[id]?.v??1))*(p.crouch?.7:1)*(e.far||1); }
 
   /* ---- on everyone's screen ---- */
   const eye = document.createElement('div'); eye.id = 'stealthEye'; eye.innerHTML = '<i></i><span></span>';
   let lookAt = 0, shown = '';
+  let frameAt = 0;
   function frame(now){
+    if (on()){ const dt = clamp((now-frameAt)/1000, 0, .1); frameAt = now; openGates(); gates.frame(dt); people.frame(dt); }
     const live = on() && !M.light && G.started && !G.over && !player.dead; eye.classList.toggle('on', !!live); if (!live) return;
     if (!eye.parentNode) UI.hud.appendChild(eye);
     if (now<lookAt && lookAt<now+500) return; lookAt = now+150;
-    const v = lit(player.pos.x, player.pos.y+(player.crouch?.6:1.1), player.pos.z), word = v<.25 ? 'IN SHADOW' : v<.65 ? 'HALF LIGHT' : 'IN THE LIGHT', key = word+Math.round(v*20);
+    const grass = hiding({x:player.pos.x, z:player.pos.z, crouch:player.crouch}), v = grass ? 0 : lit(player.pos.x, player.pos.y+(player.crouch?.6:1.1), player.pos.z), word = grass ? 'IN TALL GRASS' : v<.25 ? 'IN SHADOW' : v<.65 ? 'HALF LIGHT' : 'IN THE LIGHT', key = word+Math.round(v*20);
     if (key!==shown){ shown = key; eye.firstChild.style.transform = `scaleX(${Math.max(.03, v)})`; eye.lastChild.textContent = word; eye.dataset.lit = v<.25 ? '0' : v<.65 ? '1' : '2'; }
   }
   /** A joining player's page learns from the match what each guard is up to. */
   function follow(s){ const g = s.play?.g||''; enemies.forEach((e, i) => { e.level = +g[i]||0; e.alerted = e.level>2; }); }
+  /* ---- the hostages ---- */
+  const people = (() => {
+    const H = window.IronholdHostages, list = (M?.hostages||[]).map((h, i) => ({i, name:h.name, obj:{position:new THREE.Vector3(h.at[0], 0, h.at[1])}, yaw:0, steps:[], foe:null, hitAt:0, shown:new THREE.Vector3(), seen:null, parts:null}));
+    const state = () => localMP.world()?.play?.hs;
+    for (const b of list){ b.parts = buildEnemyModel(); b.group = new THREE.Group(); b.group.add(b.parts.model); b.group.visible = false; scene.add(b.group); dressSoldier(b.parts, b.i+1, {hex:0xffb340}); }
+    /** From the match to where they stand, after a restart or under a new host. */
+    function read(core){ core.play.hs?.forEach((h, i) => { const b = list[i]; b.obj.position.set(h[0]/100, h[2]/100, h[1]/100); b.yaw = h[3]*PI/180; b.steps = []; b.ahead = null; b.stepsAt = 0; b.moving = false; }); }
+    /** Everyone starts again from the last checkpoint, and so do they. */
+    function again(core){
+      const s = core.play; if (!s.hs) return;
+      const t = M.targets[s.cp], free = M.targets.some((t, i) => t.frees && s.c[i]);
+      s.hs.forEach((h, i) => { const at = free && t.people ? t.people[i] : M.hostages[i].at; s.hs[i] = [Math.round(at[0]*100), Math.round(at[1]*100), 0, M.hostages[i].face||0, free ? H.FREE : H.HELD, 100]; });
+      read(core);
+    }
+    function step(core, players){
+      const s = core.play; if (!s.hs) return;
+      const paths = squad.ways(), {tick} = core, free = M.targets.some((t, i) => t.frees && s.c[i]);
+      for (const b of list){
+        const h = s.hs[b.i], at = b.obj.position;
+        if (free && h[4]===H.HELD) h[4] = H.FREE;
+        if (h[4]!==H.FREE) continue;
+        if (h[5]<100 && tick-b.hitAt>H.CFG.rest*60 && tick%6===0) h[5] = Math.min(100, Math.round(h[5]+H.CFG.heal/10));
+        const p = H.leader(at, players, b.foe); b.foe = p?.id||null; if (!p) continue;
+        const d = flat(p, at), v = H.pace(d, b.i, b.moving); b.moving = v>0;
+        if (v){
+          if (tick>=(b.stepsAt||0)){ b.stepsAt = tick+30+b.i*7; b.steps = paths.route(at, p); b.ahead = null; }
+          const w = squad.follow(b, paths, tick, 12) || {x:(p.x-at.x)/(d||1), z:(p.z-at.z)/(d||1)};
+          moveSlide(at, w.x*v/60, w.z*v/60, H.CFG.radius, H.CFG.tall); at.y = groundAt(at.x, at.z, at.y+.6) ?? 0;
+          b.yaw = Math.atan2(w.x, w.z)+PI;
+        } else b.yaw = Math.atan2(p.x-at.x, p.z-at.z)+PI;
+        h[0] = Math.round(at.x*100); h[1] = Math.round(at.z*100); h[2] = Math.round(at.y*100); h[3] = Math.round((b.yaw*180/PI)%360);
+      }
+    }
+    /** One of their bullets goes past the hostages, or doesn't. */
+    function stray(e, from, dir, len){
+      const core = localMP?.core?.(), s = core?.play; if (!s?.hs || s.end) return;
+      for (const b of list) if (H.struck(b.obj.position, from, dir, len)){ b.hitAt = core.tick; if (H.hurt(s.hs[b.i], survival.damage(e, len))) b.steps = []; }
+    }
+    function frame(dt){
+      const hs = G.started && state();
+      for (const b of list){
+        const h = hs?.[b.i], s = b.parts.soldier, show = !!h && camera.position.distanceTo(V.set(h[0]/100, h[2]/100, h[1]/100))<(MAP.see||90);
+        b.group.visible = show && !s; if (s) s.root.visible = show; if (!h) continue;
+        const to = V.set(h[0]/100, h[2]/100, h[1]/100), jump = b.shown.distanceTo(to)>3; if (jump) b.shown.copy(to); else b.shown.lerp(to, 1-Math.exp(-14*dt));
+        b.group.position.copy(b.shown); const yaw = h[3]*PI/180; b.look = b.look===undefined||jump ? yaw : b.look+Math.atan2(Math.sin(yaw-b.look), Math.cos(yaw-b.look))*(1-Math.exp(-9*dt)); b.group.rotation.y = b.look;
+        if (!s || !show) continue;
+        if (h[4]===H.DOWN && !s.dead) s.die({x:Math.sin(b.look), z:Math.cos(b.look)}); else if (h[4]!==H.DOWN && s.dead) s.reset();
+        if (s.weapon) s.weapon.object.visible = false; soldierDetail(b.parts, false);
+        s.update({x:b.shown.x, y:b.shown.y, z:b.shown.z, yaw:b.look, pitch:0, crouch:h[4]===H.HELD, grounded:true, aim:false, reloading:false}, dt);
+        if (s.weapon) s.weapon.object.visible = false;
+      }
+    }
+    return {again, step, stray, frame, read, list};
+  })();
+  /** What the tasks done so far have opened. */
+  function openGates(){ const s = G.started ? localMP?.world()?.play : null; for (const g of M.gates||[]) gates.set(g.id, !!s?.c[g.after]); }
   const levelOf = e => e.mind && localMP.isHost ? e.state===ST.PATROL ? T.level(e.mind) : 4 : e.level||0;
   /** Which way each guard looks and how far, on the small map. */
   function cones(ctx){
@@ -10655,13 +10769,13 @@ const stealth = (() => {
   const goal = () => M.brief;
   /** A new host carries on: guards on their rounds from where they stand, or still hunting. */
   function adopt(s, core){
-    paths = squad.ways(); started = true; hunting = !!core.play.al; tries = core.play.r; set = core.play.cp; known = null; quietFor = 0; kept = [];
+    paths = squad.ways(); started = true; groupNow = groupOf(s); owed = new Set(); people.read(core); hunting = !!core.play.al; tries = core.play.r; set = core.play.cp; known = null; quietFor = 0; kept = [];
     enemies.forEach((e, i) => { if (i>=guardsHere()) return; const at = bodyOf(e), hp = e.hp; if (e.dead){ e.mind = null; e.diedAt = core.tick; e.found = true; return; }
       post(e, i, at); e.hp = hp; e.obj.rotation.y = e.yaw = e.targetYaw = at.yaw; if (core.play.al) fight(e, core); });
     if (core.play.al){ const p = core.ids.map(id => core.players[id]).find(p => p.alive); if (p) known = {x:p.x, y:p.y, z:p.z, tick:core.tick}; }
   }
-  function reset(){ started = hunting = false; tries = 0; set = -1; known = null; quietFor = 0; kept = []; stepped = {}; light = {}; pace = {}; routedAt = -1; shown = ''; for (const e of enemies){ e.mind = null; e.level = 0; } }
-  return {get on(){ return on(); }, level, calm, walk, step, way, noise, fired, harm, hurt, madeOut, frame, follow, levelOf, cones, result, goal, adopt, reset};
+  function reset(){ groupNow = 0; owed = new Set(); started = hunting = false; tries = 0; set = -1; known = null; quietFor = 0; kept = []; stepped = {}; light = {}; pace = {}; routedAt = -1; shown = ''; for (const e of enemies){ e.mind = null; e.level = 0; } }
+  return {get on(){ return on(); }, level, calm, walk, step, way, noise, fired, harm, hurt, madeOut, frame, follow, levelOf, cones, result, goal, adopt, reset, people, stray:(...a) => on() && people.stray(...a)};
 })();
 
 /* =========================================================================
@@ -11086,7 +11200,7 @@ const localMP = (() => {
      connection. ?worker=0 keeps it in the drawing loop, as co-op always does. */
   let inWorker=isHost&&mode==='pvp'&&q.get('worker')!=='0'&&typeof Worker!=='undefined';
   const coreAPI=window.IronholdDuo,stability=window.IronholdStability;
-  const mapCollision=window.IronholdMapCollision.create({THREE,colliders,worldSolid,groundMesh,ceilMesh,half:HALF,sites:MAP.chargeSites});
+  const mapCollision=window.IronholdMapCollision.create({THREE,colliders,worldSolid,groundMesh,ceilMesh,half:HALF,sites:MAP.chargeSites,crawls:MAP.crawls});
   const body={radius:P_RADIUS,standHeight:STAND_H};
   const motorEnv=window.IronholdMapCollision.motorEnv(mapCollision,body);
   /* Who is playing. With two, p1 is the host. With three or four, the best connected
@@ -11155,7 +11269,8 @@ const localMP = (() => {
   const ownElapsed=()=>{const w=world();return w?.play?(w.tick-w.play.from)/60:0;};
   const modeUI=own&&window.IronholdModeView.create({THREE,scene,camera,hud:UI.hud,top:$('top'),logic:Modes.logic(rules),
     useKey:()=>keyNameOf('pickup')||device==='pad'&&keyNameOf('reload'),say(n){
-      killMessage(n.text,n.detail||'',!!n.bad,'gunMsg');
+      if(n.radio){radioLine(n.from,n.radio);return;}
+      if(n.text)killMessage(n.text,n.detail||'',!!n.bad,'gunMsg');
       if(n.sound==='boom'&&n.at)items.fxBlast({x:n.at[0],y:n.at[1],z:n.at[2]});
       if(n.sound==='siren')SFX.siren();else if(n.sound)SFX.notice(!n.bad);
     }});
@@ -11165,7 +11280,7 @@ const localMP = (() => {
     modeUI.frame({play:w.play,state:w.state,tick:w.tick,left:w.matchTicks??w.remainingTicks,overtime:!!w.overtime,players:p,ids,teams,score:w.score,me,mine:teams?.[me],name:nameOf},now/1000);
   }
   /** Where a guard is drawn, when he is close enough to matter. */
-  const guardAt=e=>e&&!e.dead&&e.obj.position.distanceTo(camera.position)<32?e.obj.position:null;
+  const guardAt=e=>e&&!e.dead&&e.obj.position.distanceTo(camera.position)<(e.stays?90:32)?e.obj.position:null;
   /** The markers on the screen, once the camera is where this frame is drawn from. */
   function drawMarks(){
     const p=world()?.players;if(!own||!p)return;
@@ -11309,7 +11424,7 @@ const localMP = (() => {
       bodyHp=hp;
       s.root.visible=true;soldierDetail(parts,self.mayBeFull);
       const stabs=p.alive&&!!p.pose?.stabbing;if(stabs&&!stabbing)SFX.slash(s.pos.clone().setY(s.pos.y+1.3));stabbing=stabs;
-      const held=GUNS[p.pose?.gun]||GUNS[0];s.update({...p,...p.pose,reloadSeconds:fitOf(held,p.pose?.kit).reloadTime||held.base.reloadTime},dt);
+      const held=GUNS[p.pose?.gun]||GUNS[0];s.update({...p,...(motorEnv.low(p)&&p.crouch&&{y:p.y-.16}),...p.pose,reloadSeconds:fitOf(held,p.pose?.kit).reloadTime||held.base.reloadTime},dt);
     }
     const self={id,friend,name,avatar,tag,parts,timeline,tickView,incoming,bubble,showAvatar,showTag,drawShots,mayBeFull:true,
       clear(){timeline.clear();tickView.clear();incoming.clear();mapShots.delete(id);}};
@@ -11709,7 +11824,7 @@ const localMP = (() => {
     const weapons=GUNS.map(w=>Object.fromEntries(Object.entries(w.base).filter(([,v])=>['number','string','boolean'].includes(typeof v))));
     workerLink=window.IronholdWorkerHost.connect({url:'multiplayer/host-worker.js',onmessage:fromWorker,onfail:workerFailed,
       setup:{three:document.querySelector('script[src*="three"]').src,weapons,body,
-        map:window.IronholdMapCollision.describe({THREE,colliders,worldSolid,groundMesh,ceilMesh,half:HALF,sites:MAP.chargeSites}),
+        map:window.IronholdMapCollision.describe({THREE,colliders,worldSolid,groundMesh,ceilMesh,half:HALF,sites:MAP.chargeSites,crawls:MAP.crawls}),
         config:{role,mode,rules,ids,me,bots,standIns,order:turns,epoch:matchRevision,moving,teams,room,transport,skill,moqToken:q.get('moqToken')||'',sidecar:q.get('sidecar')||'ws://127.0.0.1:9564/game',
           ticket:q.get('ticket')||'',gateway:q.get('gateway')||'wss://127.0.0.1:9443/game'}}});
   }
@@ -12318,7 +12433,7 @@ function fitShadowMap(still){
   const add = () => { v.applyMatrix4(cam.matrixWorldInverse); all.expandByPoint(p2.set(v.x, v.y)); };
   for (const {geometry:{attributes:{position}}} of still) for (let i=0; i<position.count; i++){ v.fromBufferAttribute(position, i); add(); }
   /* and anywhere a soldier can stand or jump to */
-  for (const x of [-HALF-1, HALF+1]) for (const y of [0, 11]) for (const z of [-HALF-1, HALF+1]){ v.set(x,y,z); add(); }
+  for (const x of MAP.across ? [-MAP.across-1, MAP.across+1] : [-HALF-1, HALF+1]) for (const y of [0, 11]) for (const z of [-HALF-1, HALF+1]){ v.set(x,y,z); add(); }
   const fit = (from, to, min, max) => {
     const step = (to-from)/STEPS, a = Math.max(0, Math.floor((min-.5-from)/step)), b = Math.min(STEPS, Math.ceil((max+.5-from)/step));
     return [from+a*step, from+b*step, (b-a)/STEPS];
@@ -12801,6 +12916,7 @@ function frame(now){
   /* ---------------- render ---------------- */
   const drawStart = performance.now();
   renderer.info.reset();
+  drawNear();
   IronholdMirror.draw(renderer, scene, camera, IronholdLight.fill(camera.position), farOff, seenFrom);
   sortContainers(camera);
   renderer.setRenderTarget(sceneRT);

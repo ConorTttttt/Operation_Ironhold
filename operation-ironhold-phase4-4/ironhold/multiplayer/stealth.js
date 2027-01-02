@@ -43,9 +43,9 @@
   }
   /** How far off this player can be made out. p: {crouch, speed, light}. */
   const reach=p=>(CFG.dark+(CFG.lit-CFG.dark)*p.light)*(p.crouch?CFG.crouch:1)*(p.speed<.4?CFG.still:p.speed>6?CFG.run:1);
-  /** How much surer a guard becomes each second, by sight alone; walls are up to the caller. */
+  /** How much surer a guard becomes each second, by sight alone; walls are up to the caller. g.far: times as far as others. */
   function sight(g,p){
-    const d=Math.hypot(p.x-g.x,(p.y-g.y)*1.5,p.z-g.z),far=reach(p),off=aside(g,p);
+    const d=Math.hypot(p.x-g.x,(p.y-g.y)*1.5,p.z-g.z),far=reach(p)*(g.far||1),off=aside(g,p);
     if(d<CFG.near&&!p.crouch)return CFG.fast;
     if(d>far||off>CFG.side)return 0;
     const rate=CFG.slow+(CFG.fast-CFG.slow)*(1-d/far)**1.5;

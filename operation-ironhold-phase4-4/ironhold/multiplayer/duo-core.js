@@ -19,7 +19,7 @@
   const PI=Math.PI;
   const cfg=Object.freeze({walk:4.9,sprint:7.9,crouch:2.35,aimSpeed:.6,accel:64,airAccel:11,
     brake:25,friction:11.5,gravity:-19.5,jump:6.95,doubleJump:6.05,
-    radius:.36,standHeight:1.72,crouchHeight:1.08,edge:.8, // edge: how near the end of the map anyone gets
+    radius:.36,standHeight:1.72,crouchHeight:1.08,crawlHeight:.62,crawl:1.5,edge:.8, // edge: how near the end of the map anyone gets
     vault:1.4,stepDown:.4,landingPress:.15,
     inputTimeout:15,respawnTicks:180,matchTicks:10800});
   const WEAPON_LOADOUT=Object.freeze([
@@ -127,9 +127,11 @@
     p.yaw+=angleDelta(c.yaw,p.yaw);
     p.pitch=clamp(c.pitch,-PI/2+.02,PI/2-.02);
     const wantsCrouch=c.crouch;
-    const ceiling=env.ceiling?env.ceiling(p.x,p.z,p.y+cfg.crouchHeight):Infinity;
+    // A pipe or another low place a map marks (see crawls in maps.js): whoever crouches there goes down on their belly.
+    const low=!!env.low?.(p);
+    const ceiling=env.ceiling?env.ceiling(p.x,p.z,p.y+(low?cfg.crawlHeight:cfg.crouchHeight)):Infinity;
     p.crouch=wantsCrouch || (p.crouch && ceiling-p.y <=cfg.standHeight+.1);
-    p.height=p.crouch?cfg.crouchHeight:cfg.standHeight;
+    p.height=p.crouch?low?cfg.crawlHeight:cfg.crouchHeight:cfg.standHeight;
     const slowed=c.ads||c.heal; // hands on the sights, or on a medical kit
     p.sprint=!!(c.sprint&&!p.crouch&&!slowed&&c.forward>0&&p.wind>0);
     if(p.sprint){p.wind-=WIND.RUN;if(p.wind<=0)p.wind=-WIND.TIRED;}
@@ -141,7 +143,7 @@
     const pressed=!!c.jump&&!p.prevJump;
     p.prevJump=!!c.jump;
     if(p.mantleT)return climb(p,dt,len>0);
-    let speed=p.crouch?cfg.crouch:(p.sprint?cfg.sprint:cfg.walk);
+    let speed=p.crouch?low?cfg.crawl:cfg.crouch:(p.sprint?cfg.sprint:cfg.walk);
     speed*=p.pace||1; // a mode can make someone faster or slower
     if(slowed)speed*=cfg.aimSpeed;
     // Brake into a slower pace, so letting go of sprint or raising the sights isn't a jolt.
@@ -237,7 +239,7 @@
   }
   const ENEMY_GAP=15; // metres from every enemy for a new life beside a teammate
   class DuoHost{
-    constructor({mode='coop',rules='duel',bufferInputs=false,bufferHost=false,move,ground,ceiling=null,mantle=null,half=30,
+    constructor({mode='coop',rules='duel',bufferInputs=false,bufferHost=false,move,ground,ceiling=null,mantle=null,low=null,half=30,
       spawnPoints=[],canSee=()=>false,protectTicks=0,random=Math.random,
       ids=['p1','p2'],host='p1',teams=null,scoreLimit=null,spawns=null,onThrow=null,onStab=null,zones=null,beside=null,threats=()=>[]}={}){
       if(!['coop','pvp'].includes(mode)||!Object.hasOwn(RULES,rules)||(mode==='coop'&&rules!=='duel'&&!RULES[rules].squad)||(mode==='pvp'&&RULES[rules].squad)||typeof move!=='function'||typeof ground!=='function'||
@@ -256,7 +258,7 @@
       // Gun game stays guns only. onThrow(id,player) puts a grenade in the world. A page that only
       // predicts has none, and leaves the throw and the healing to the host.
       this.supply=Items.SUPPLY[this.rules.ladder?'none':this.rules.supply||mode];this.onThrow=onThrow;this.onStab=onStab; // onStab(id,player): a knife lands
-      this.mode=mode;this.env={move,ground,ceiling,mantle,half};
+      this.mode=mode;this.env={move,ground,ceiling,mantle,low,half};
       // PvP picks a place for every life. Co-op, or a yard with too few, keeps the fixed row.
       this.spawnPoints=mode==='pvp'&&spawnPoints.length>1?spawnPoints:null;
       // beside(mate,{...}) finds a place near a teammate, and threats() says where the computer's soldiers are; see spawn-points.js.
