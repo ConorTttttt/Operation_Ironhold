@@ -1008,11 +1008,14 @@ const SFX = (function(){
   const SOUNDS = {                          // name: how many recordings there are of it
     rifle:4, shotgun:3, pistol:4, sniper:3, rifle_far:2, shotgun_far:2, pistol_far:2, sniper_far:2,
     step_concrete:5, step_metal:5, step_wood:5, land:4,
-    hit_concrete:4, hit_metal:4, hit_wood:4, hit_flesh:4, headshot:3, kill:2, shell:3, shotgun_shell:3,
-    rifle_magout:0, rifle_magin:0, rifle_bolt:0, rifle_dry:0, rifle_draw:0, rifle_select:0,
-    pistol_magout:0, pistol_magin:0, pistol_bolt:0, pistol_dry:0,
-    shotgun_back:0, shotgun_forward:0, shotgun_dry:0,
-    sniper_magout:0, sniper_magin:0, sniper_back:0, sniper_forward:0, sniper_dry:0,
+    hit_concrete:4, hit_metal:4, hit_wood:4, hit_flesh:4, headshot:3, kill:2, shell:3,
+    rifle_dry:0, rifle_draw:0, rifle_select:0, pistol_bolt:0, pistol_dry:0, shotgun_dry:0, sniper_dry:0,
+    reach:3, pouch:3,                                                    // reloading: an arm, a fresh magazine,
+    rifle_magout:0, rifle_magin:0, rifle_forward:0, ak_magout:0, ak_magin:0, ak_back:0, ak_forward:0,   // then each
+    battle_magout:0, battle_magin:0, battle_back:0, battle_forward:0,                   // kind of gun (see RELOADS)
+    smg_magout:0, smg_magin:0, smg_back:0, smg_forward:0, drum_magout:0, drum_magin:0, drum_back:0, drum_forward:0,
+    pistol_magout:0, pistol_magin:0, pistol_forward:0, big_magout:0, big_magin:0, big_forward:0,
+    sniper_magout:0, sniper_magin:0, sniper_back:0, sniper_forward:0, shotgun_shell:4, shotgun_back:3, shotgun_forward:3,
     case_small:4, case_rifle:4, case_big:4, hull:4,                      // spent cases: on concrete,
     case_small_metal:3, case_rifle_metal:3, case_big_metal:3, hull_metal:3,             // on steel,
     case_small_wet:3, case_rifle_wet:3, case_big_wet:3, hull_wet:3,                     // in a puddle,
@@ -1342,25 +1345,24 @@ const SFX = (function(){
     if (play(kind+'_dry', {gain:.24, rate:heldRate()})) return;
     tone({type:'square',f0:1500,f1:700,dur:.035,gain:.10,lp:4000});
     noise({type:'highpass',freq:3000,gain:.10,dur:.04}); }
-  function shell(delay){ return play('shotgun_shell', {gain:.38, delay}); }
-  function magOut(kind=held()){
-    if (kind==='shotgun' ? shell(.12) && shell(.62) : play(kind+'_magout', {gain:.27, delay:.05, rate:heldRate()})) return;
+  /** One moment of a reload (see RELOADS): `step` is the sound and `kit` is whose. */
+  function reloadStep(step, kit, rate=1){
+    if (step==='reach' || step==='pouch') return void play(step, {gain:.55, rate});
+    if (play(kit+'_'+step, {gain:.58, rate, vary:.02})) return;
+    step==='magout' ? magOut() : step==='magin' || step==='shell' ? magIn() : boltClick();
+  }
+  function magOut(){
     noise({type:'bandpass',freq:2300,q:2,gain:.20,dur:.07});
     tone({type:'square',f0:520,f1:300,dur:.05,gain:.07,lp:2500}); }
-  function magIn(kind=held()){
-    if (kind==='shotgun' ? shell(.08) && shell(.55) : play(kind+'_magin', {gain:.32, rate:heldRate()})) return;
+  function magIn(){
     noise({type:'lowpass',freq:1300,gain:.30,dur:.09,atk:.001});
     tone({type:'square',f0:240,f1:120,dur:.07,gain:.10,lp:1800}); }
-  /** The last click of a reload: the bolt, slide or pump going home. */
-  function boltClick(kind=held()){
-    /* the pump and the bolt are pulled back first; the clips are timed to these */
-    if (kind==='shotgun'||kind==='sniper' ? play(kind+'_back', {gain:.30}) && play(kind+'_forward', {gain:.30, delay:kind==='sniper'?.42:.18})
-                                          : play(kind+'_bolt', {gain:.30, rate:heldRate()})) return;
+  function boltClick(){
     noise({type:'highpass',freq:3200,gain:.24,dur:.05,atk:.001});
     tone({type:'square',f0:1100,f1:600,dur:.04,gain:.08,lp:5000}); }
   function draw(kind){
     if (!play(kind==='pistol' ? 'pistol_bolt' : 'rifle_draw',
-              {gain:.20, delay:.20, rate:kind==='shotgun'||kind==='sniper'?.86:1})) boltClick(kind); }
+              {gain:.20, delay:.20, rate:kind==='shotgun'||kind==='sniper'?.86:1})) boltClick(); }
   function select(){ if (!play('rifle_select', {gain:.22})) boltClick(); }
   function pumpSound(back){
     if (play(back?'shotgun_back':'shotgun_forward', {gain:.50})) return;
@@ -1594,7 +1596,7 @@ const SFX = (function(){
   function suspend(){ if (ctx && ctx.state==='running') ctx.suspend(); }
   function resume(){ if (ctx && ctx.state==='suspended') ctx.resume(); }
 
-  return { init, setVolume, notice, siren, listen, useGun, gunshot, whizz, radio, dryFire, magOut, magIn, boltClick, draw, select,
+  return { init, setVolume, notice, siren, listen, useGun, gunshot, whizz, radio, dryFire, reloadStep, draw, select,
            pumpSound, boltCycle, caseLand, caseSettle, caseEject, gunDrop, footstep, jumpSound, slide, landSound, impactWall, impactFlesh, slash, stabbed, hitBeep, pin, blast, bounce, hiss, kit, ammo,
            killChime, armourBreak, enemyDeath, death, muffle, daze, grit, heartbeat, damageTaken, alarm, suspend, resume,
            get state(){ return {context:ctx&&ctx.state, voices, missing:Object.entries(SOUNDS)
@@ -6171,21 +6173,19 @@ const M4_MODEL = {file:'m4_carbine', use(w, gltf){
   };
 
   rig.install(vm, 0.50, [0.150, -0.170, -0.560], [-0.030, 0.150, 0.060]);
-  vm.reloadCues = [.12, .61, .85];
 }};
 
 /* The others carry their hands in their clips. `cycle` is the clip that follows
-   a shot: Fire runs on its own, Pump and Bolt on the game's timer. The reload cues
-   are when each sound starts, so that it lands on what the hands are doing. `left` and
+   a shot: Fire runs on its own, Pump and Bolt on the game's timer. `left` and
    `right` say when a hand is away from its usual grip in a clip, and on what. The
    pistol has no stock, so its `elbows` bring the arms up from below, close together
    to keep the view clear when aiming. */
 const GUN_MODELS = [M4_MODEL,
-  { file:'ks12_shotgun', cycle:'Pump', far:.50, hip:[0.150,-0.165,-0.560], rot:[-0.030,0.150,0.060], cues:[.04,.38,.83],
+  { file:'ks12_shotgun', cycle:'Pump', far:.50, hip:[0.150,-0.165,-0.560], rot:[-0.030,0.150,0.060],
     left:{Reload:['shell',.02,.30,2.08,2.27]} },
-  { file:'p9_pistol',    cycle:'Fire', far:.46, hip:[0.100,-0.088,-0.440], rot:[-0.020,0.110,0.050], cues:[.10,.52,.80], elbows:[[0.55,-0.86,-0.14], [0.18,-0.94,-0.14]],
+  { file:'p9_pistol',    cycle:'Fire', far:.46, hip:[0.100,-0.088,-0.440], rot:[-0.020,0.110,0.050], elbows:[[0.55,-0.86,-0.14], [0.18,-0.94,-0.14]],
     left:{Reload:['mag',.06,.46,.96,1.18]} },
-  { file:'sr7_sniper',   cycle:'Bolt', far:.42, hip:[0.155,-0.185,-0.580], rot:[-0.028,0.150,0.060], cues:[.10,.42,.66],
+  { file:'sr7_sniper',   cycle:'Bolt', far:.42, hip:[0.155,-0.185,-0.580], rot:[-0.028,0.150,0.060],
     left:{Reload:['mag',.06,.32,1.60,1.92]}, right:{Reload:['bolt',1.80,2.06,2.83,3.03], Bolt:['bolt',0,.19,1.27,1.47]} },
   ...window.IronholdArsenal.NEW_GUNS.map(g => g.model)
 ];
@@ -6216,7 +6216,6 @@ function useGunModel(w, g, gltf){
     }
   };
   rig.install(vm, g.far, g.hip, g.rot);
-  vm.reloadCues = g.cues;
   vm.forend = vm.slide = vm.bolt = null;
 }
 
@@ -8401,8 +8400,23 @@ function switchWeapon(i, given=false){
   player.holsterAt = 0.22;
   SFX.draw(WEAPONS[i].sound);
 }
-/* magazine out, magazine in, bolt home: how far through the reload, 0 to 1 */
-const RELOAD_CUES = [0, .38, .78];
+/* What is heard in a reload, and when its knock falls, in seconds of the animation: `clip` is how long
+   that is, and a gun's own reload time stretches it. `kit` is whose sounds, and below 1 `rate` is heavier. */
+const RELOADS = (() => {
+  const RIFLE = {clip:2.55, cues:[[.07,'reach'],[.38,'magout'],[.84,'pouch'],[1.55,'magin'],[2.10,'back'],[2.20,'forward']]};
+  const PISTOL = {clip:1.55, cues:[[.04,'reach'],[.19,'magout'],[.42,'pouch'],[.92,'magin'],[1.27,'forward']]};
+  return {
+    rifle:  {kit:'rifle', clip:2.2, cues:[[.06,'reach'],[.28,'magout'],[.74,'pouch'],[1.60,'magin'],[1.80,'forward']]},
+    shotgun:{kit:'shotgun', clip:2.75, cues:[[.04,'reach'],[.68,'shell'],[1.18,'shell'],[1.59,'shell'],[2.05,'shell'],[2.42,'back'],[2.62,'forward']]},
+    sniper: {kit:'sniper', clip:3.1, cues:[[.07,'reach'],[.38,'magout'],[.84,'pouch'],[1.57,'magin'],[2.45,'back'],[2.63,'forward']]},
+    pistol: {kit:'pistol', ...PISTOL}, q9:{kit:'pistol', rate:1.07, ...PISTOL}, h50:{kit:'big', ...PISTOL},
+    wr62:   {kit:'ak', ...RIFLE}, ds12:{kit:'drum', ...RIFLE},
+    ar10:   {kit:'battle', rate:1.04, ...RIFLE}, sa8:{kit:'battle', rate:.94, ...RIFLE},
+    mp5:    {kit:'smg', rate:1.04, ...RIFLE}, uzi:{kit:'smg', rate:.95, ...RIFLE}
+  };
+})();
+/* how long after each sound starts its knock comes; build-reload-sounds.py makes them to these */
+const KNOCK_AT = {magout:.03, magin:.16, back:.08, forward:.05, shell:.15, shotgun_back:.15, shotgun_forward:.15, sniper_back:.43, sniper_forward:.10};
 function startReload(){
   if(localMP && !localMP.isPlaying())return;
   const w = WEAPONS[player.weapon];
@@ -9698,12 +9712,13 @@ function updatePlayer(dt){
   /* ---- reload ---- */
   if (player.reloadT>0){
     player.reloadT -= dt;
-    const total = w.reloadTime;
-    const prog = 1 - player.reloadT/total;
-    /* each sound once, when the hands reach it; the M4's clip has its own times */
-    const cues = w.vm.reloadCues || RELOAD_CUES;
-    while (player.reloadCue<3 && prog>=cues[player.reloadCue])
-      [SFX.magOut, SFX.magIn, SFX.boltClick][player.reloadCue++]();
+    /* each sound once, started so that its knock falls when the hands get there */
+    const {kit, rate, clip, cues} = RELOADS[w.sound] || RELOADS.rifle, done = w.reloadTime - player.reloadT;
+    for (let cue; (cue = cues[player.reloadCue]); player.reloadCue++){
+      const late = done - cue[0]/clip*w.reloadTime + (KNOCK_AT[kit+'_'+cue[1]] || KNOCK_AT[cue[1]] || 0);
+      if (late < 0) break;
+      if (late < .25) SFX.reloadStep(cue[1], kit, rate);   // a reload joined halfway does not play what it missed
+    }
     if (player.reloadT<=0){ player.reloadT=0; if(!localMP) finishReload(); }
   }
   /* ---- pump ---- */
