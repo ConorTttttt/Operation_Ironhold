@@ -4660,6 +4660,11 @@ function updateSunShafts(){
   }
 }
 
+/* The war around the map and its weather: assets/war, and multiplayer/war-schedule.js for what happens when. */
+const war=IronholdWar.create({MAP, scene, camera, sfx:SFX, sun, graphics, indoors:MAP.id==='depot',
+  get settings(){ return settings; }, room:()=>new URLSearchParams(location.search).get('room')||'alone',
+  match:()=>G.started && !G.over && (G.running || localMP) ? G.elapsed : null, sneaking:()=>stealth.on});
+
 /* =========================================================================
    GRAPHICS CHOICES — see GRAPHICS at the top of the renderer
    ========================================================================= */
@@ -4674,10 +4679,6 @@ function grainNow(){
   }
 }
 function fineNow(on){ fineOn=on; IronholdMirror.pools=on; grainNow(); return IronholdLight.use(isGL2 && (on || !!MAP.light?.always)); }
-/* The war around the map and its weather: assets/war, and multiplayer/war-schedule.js for what happens when. */
-const war=IronholdWar.create({MAP, scene, camera, sfx:SFX, sun, graphics, indoors:MAP.id==='depot',
-  get settings(){ return settings; }, room:()=>new URLSearchParams(location.search).get('room')||'alone',
-  match:()=>G.started && !G.over && (G.running || localMP) ? G.elapsed : null, sneaking:()=>stealth.on});
 let chooseSurfaces=()=>fineNow(graphics.pictures===2);           // see HIGH
 /** Puts the current choices into effect. Costs nothing where nothing changed. */
 function applyGraphics(){
