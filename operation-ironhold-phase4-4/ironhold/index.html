@@ -894,6 +894,7 @@
 <script src="multiplayer/danger.js"></script>
 <script src="multiplayer/finale.js"></script>
 <script src="multiplayer/callouts.js"></script>
+<script src="multiplayer/falls.js"></script>
 <script src="multiplayer/xp.js"></script>
 <script src="multiplayer/xp-view.js"></script>
 <script src="multiplayer/map-seed.js"></script>
@@ -6957,6 +6958,13 @@ function soldierDetail(p, mayBeFull = true){
   s.setLod(mayBeFull && d < (s.lod===0 ? 13 : 11) ? 0 : d < (s.lod===2 ? 28 : 32) ? 1 : 2);
 }
 const soldierRange = s => s.root.visible ? s.pos.distanceTo(camera.position) * camera.fov/BASE_FOV : Infinity;
+/** How a body at `at` goes down. word: {gun, part, dir, from}, gun as for killFeed(); nothing if it isn't known. */
+function fallOf(at, {gun, part, dir, from}){
+  if (gun==='blast'){ from = items.blastNear(at) || from; if (from) dir = null; }
+  return window.IronholdFalls.blow({at, part, dir, from, gun:gun==='blast' || gun==='knife' ? gun : GUNS.find(g => g.id===gun)?.base});
+}
+/** Word of a kill may come just after the body began to fall. It still counts then. */
+const fallsStill = s => s.dead && !!s.rag && !s.rag.struck && s.rag.t<window.IronholdFalls.FALLS.late;
 const _foePose = {};
 /** Every enemy, once a frame, from wherever the game has just put them. */
 function updateSoldiers(dt){
@@ -6970,9 +6978,10 @@ function updateSoldiers(dt){
     if (!s) continue;
     if (e.waiting){ s.root.visible = false; continue; }
     if (e.dead && !s.dead){
-      const d = _tmpAim.copy(e.obj.position).sub(camera.position);
-      if (e.deathDir !== undefined) d.set(Math.sin(e.deathDir), 0, Math.cos(e.deathDir));
-      s.die(d, e.deathHead); SFX.enemyDeath(e.obj.position);
+      s.die(e.blow && fallOf(e.obj.position, e.blow)); e.blow = null; SFX.enemyDeath(e.obj.position);
+    } else if (e.blow && e.dead){
+      if (fallsStill(s)) s.strike(fallOf(e.obj.position, e.blow));
+      e.blow = null;
     }
     if (survival.on || missionGuns.on) survival.dress(e);
     s.root.visible = e.obj.visible || s.dead;
@@ -8545,7 +8554,7 @@ function fireWeapon(shown){
       if (localMP){ if (landed!=='head') landed = b.part; }
       else {
         const fo = clamp(1 - Math.max(0, b.distance-w.falloffStart)/w.falloffRange, w.falloffMin, 1);
-        const killed = damageEnemy(b.enemy, w.damage * fo * window.IronholdHits.partScale(w, b.part) * b.had, isHead, dir, b.point, undefined, w.id, G.shots, window.IronholdMaterials.hidden(path.passed, b.distance));
+        const killed = damageEnemy(b.enemy, w.damage * fo * window.IronholdHits.partScale(w, b.part) * b.had, isHead, dir, b.point, undefined, w.id, G.shots, window.IronholdMaterials.hidden(path.passed, b.distance), b.part);
         anyHit = true;
         if (isHead) headHit = true;
         if (killed) killedSomething = true;
@@ -8655,8 +8664,8 @@ function alertToGunfire(radius){
 
 /** The number of a shot whose bullet can go through people, or null. */
 const bulletOf = (gun, shot) => shot!==undefined && GUNS.find(w => w.id===gun)?.flesh ? shot : null;
-/** by: the player who did it, when there are several. gun: as for killFeed(). shot: its number. wall: it came through cover. */
-function damageEnemy(e, dmg, head, dir, point, by, gun, shot, wall){
+/** by: the player who did it, when there are several. gun: as for killFeed(). shot: its number. wall: it came through cover. part: where it landed. */
+function damageEnemy(e, dmg, head, dir, point, by, gun, shot, wall, part = head ? 'head' : 'chest'){
   if (stealth.on) dmg = stealth.harm(e, dmg, gun);
   e.hp -= dmg;
   e.flinch = Math.min(1, e.flinch + (head?0.9:0.55));
@@ -8665,7 +8674,7 @@ function damageEnemy(e, dmg, head, dir, point, by, gun, shot, wall){
   if (e.state===ST.PATROL){ e.state=ST.ALERT; e.reactT = rand(0.14,0.30); }
   e.p.soldier?.hit(dir, head ? 1.3 : dmg/40);
   if (e.hp<=0){
-    killEnemy(e, head, dir, by, gun, shot, wall);
+    killEnemy(e, head, dir, by, gun, shot, wall, part);
     return true;
   }
   if (stealth.on) stealth.hurt(e, by);
@@ -8673,9 +8682,9 @@ function damageEnemy(e, dmg, head, dir, point, by, gun, shot, wall){
   return false;
 }
 
-function killEnemy(e, head, dir, by, gun, shot, wall){
+function killEnemy(e, head, dir, by, gun, shot, wall, part){
   e.dead = true; e.hp=0; e.state=ST.DEAD; e.deathT=0;
-  e.deathDir = (dir? Math.atan2(dir.x,dir.z) : 0); e.deathHead = head;
+  e.blow = {gun, part, dir, from:localMP ? localMP.whereIs(by||localMP.me) : player.pos};
   e.tag.sprite.visible = false;
   rebuildHitMeshes();
   G.kills++;
@@ -8704,7 +8713,7 @@ function killEnemy(e, head, dir, by, gun, shot, wall){
     dir: the way it went. by: the player who did it, when there are several.
     Returns true if it killed him. */
 function stabEnemy(e, dir, by){
-  return damageEnemy(e, Melee.KNIFE.damage, false, new THREE.Vector3(dir.x,0,dir.z), null, by, 'knife');
+  return damageEnemy(e, Melee.KNIFE.damage, false, new THREE.Vector3(dir.x,0,dir.z), null, by, 'knife', undefined, undefined, 'back');
 }
 /** A soldier as Melee.strike() wants him. */
 const stabBody = e => ({id:'ai-'+e.idx, x:e.obj.position.x, y:e.obj.position.y, z:e.obj.position.z, yaw:e.yaw, height:STAND_H});
@@ -10189,7 +10198,9 @@ const items = (() => {
   }
 
   /* ---- what everyone sees ---- */
+  let lastBlast = null;
   function fxBlast(i){
+    lastBlast = {x:i.x, y:i.y, z:i.z, at:perfNow};
     const at = blastAt.set(i.x, i.y+.12, i.z), d = at.distanceTo(camera.position);
     SFX.blast(at.clone()); blastT = .16;
     if (d<18 && !player.dead) player.shake = Math.min(1.8, player.shake+1.7*(1-d/18));
@@ -10346,6 +10357,14 @@ const items = (() => {
     /** Does smoke hide b from a? */
     hidden:(a, b) => clouds.length>0 && Items.hidden(a, b, clouds),
     /** Everything thrown that hasn't gone off, for the squad to run from. */
+    /** The blast nearest to p of those in the last second, drawn or about to be, or null. */
+    blastNear(p){
+      const all = (localMP ? view.frames.at(-1)?.list : mission.field?.items)?.filter(i => i.kind===Items.FRAG && i.off) || [];
+      if (lastBlast && perfNow-lastBlast.at<1000) all.push(lastBlast);
+      let best = null, near = Items.BLAST.reach+1;
+      for (const i of all){ const d = Math.hypot(i.x-p.x, i.y-p.y, i.z-p.z); if (d<near){ near = d; best = i; } }
+      return best;
+    },
     live:() => (localMP ? view.frames.at(-1)?.list : mission.field?.items)?.filter(i => i.kind===Items.FRAG && !i.off) || NONE,
     reset(){
       clear(); broken.clear(); breakage.clear(); Object.assign(mission, {tick:0, spare:0, throwAt:0, knifeAt:0, healT:0, hurtAt:0}); mission.field = new Items.Field({half:HALF, ray:solid.surfaceAt, onBlast:missionBlast});
@@ -10522,7 +10541,7 @@ const survival = (() => {
     const style = S.styleOf(gun);
     Object.assign(e, {dead:false, waiting:false, hp, maxHp:rules().hp, gun, state:ST.COMBAT, alerted:true, hunt:1e9, lastSeen:5, canSee:false, saidLost:true,
       reactT:0, fireT:rand(.3,.9), burst:0, suppress:0, rounds:style.rounds, reloadT:0, engage:0, cover:null, tactic:'push', tacticT:rand(2,5),
-      flinch:0, speed:0, fragT:0, avoidT:0, avoidSide:0, stuckN:0, stuckT:0, deathDir:undefined, deathHead:false,
+      flinch:0, speed:0, fragT:0, avoidT:0, avoidSide:0, stuckN:0, stuckT:0, blow:null,
       yaw, targetYaw:yaw, foe:null, foeAt:0, route:e.route, steps:[], stepsAt:0, aheadAt:0, ahead:null, seenAt:localMP.tick()});
     e.obj.position.set(x,y,z); e.obj.rotation.y = yaw; e.obj.visible = true;
     e.p.soldier?.reset(); needSoldierGun(gun); dress(e); rebuildHitMeshes();
@@ -11488,6 +11507,13 @@ const localMP = (() => {
       avatar.visible=true;avatar.position.set(p.x,p.y,p.z);avatar.rotation.y=p.yaw||0;
       poseCrouch(p.crouch);
     }
+    /** What struck this player down, or null while it isn't known. The charge and soldiers kill without the host saying so. */
+    function fallFor(s){
+      const word=self.blow,e=shotBy[id];self.blow=null;
+      if(word&&performance.now()-word.at<2000)return fallOf(s.pos,word);
+      const from=own?.id==='charge'&&items.blastNear(s.pos);if(from)return fallOf(s.pos,{gun:'blast',from});
+      return mode==='coop'&&e?fallOf(s.pos,{gun:GUNS[e.gun]?.id,from:e.obj.position}):null;
+    }
     /** The modelled soldier: walks with the avatar while it lives, and falls where it dies. */
     function showBody(p){
       const s=parts.soldier;if(!s)return;
@@ -11498,10 +11524,10 @@ const localMP = (() => {
         bodyShown=p.lifeId;armSoldier(parts,GUNS[p.pose?.gun]?p.pose.gun:0,p.pose?.kit||0,p.pose?.skin||0);
       }else if(!s.dead){
         if(bodyShown===null){s.root.visible=false;return;} // never seen alive
-        s.die({x:s.pos.x-camera.position.x,z:s.pos.z-camera.position.z});
+        s.die(fallFor(s));
         if((G.running||finale.on)&&!missing(world()).includes(id))SFX.enemyDeath(s.pos); // not for someone who only left
         if(!gunGameOn&&s.weapon)s.weapon.object.visible=false; // it lies on the ground for everyone: see `ground`
-      }
+      }else if(fallsStill(s)){const blow=fallFor(s);if(blow)s.strike(blow);}
       const hp=p.pose?.hp;
       if(p.alive&&hp<bodyHp)s.hit({x:s.pos.x-camera.position.x,z:s.pos.z-camera.position.z},(bodyHp-hp)/40);
       bodyHp=hp;
@@ -11509,7 +11535,7 @@ const localMP = (() => {
       const stabs=p.alive&&!!p.pose?.stabbing;if(stabs&&!stabbing)SFX.slash(s.pos.clone().setY(s.pos.y+1.3));stabbing=stabs;
       const held=GUNS[p.pose?.gun]||GUNS[0];s.update({...p,...p.pose,reloadSeconds:fitOf(held,p.pose?.kit).reloadTime||held.base.reloadTime},dt);
     }
-    const self={id,friend,name,avatar,tag,parts,timeline,tickView,incoming,bubble,showAvatar,showTag,drawShots,mayBeFull:true,
+    const self={id,friend,name,avatar,tag,parts,timeline,tickView,incoming,bubble,showAvatar,showTag,drawShots,mayBeFull:true,blow:null,
       clear(){timeline.clear();tickView.clear();incoming.clear();mapShots.delete(id);}};
     return self;
   }
@@ -11568,7 +11594,14 @@ const localMP = (() => {
   const toldLife={},deadSince={},shotBy={}; // by player: the life whose end is in the list, when it ended, the last soldier to hit them
   const soldierOf=target=>/^ai-/.test(target)?ENEMY_NAMES[Number(target.slice(3))]||'HOSTILE':'';
   const lifeOf=id=>world()?.players?.[id]?.lifeId;
+  /** For the way the body falls. killEnemy() has already said so for the host's own soldiers. */
+  function struck(target,by,part,gun){
+    const word={part,gun:part==='blast'?'blast':gun,from:whereIs(by),at:performance.now()},o=other(target);
+    if(o)o.blow=word;else if(!isHost&&/^ai-/.test(target)){const e=enemies.find(e=>'ai-'+e.idx===target);if(e)e.blow=word;}
+  }
+  const whereIs=id=>{const p=world()?.players?.[id];return p&&{x:p.x,y:p.y,z:p.z};};
   function tell(target,by,part,gun,seq,wall){
+    struck(target,by,part,gun);
     const soldier=soldierOf(target);if(!soldier)toldLife[target]=lifeOf(target);
     finale.saw(target,by,[nameOf(by),soldier||nameOf(target)]);
     const c=callouts.kill(by,target,!!soldier,bulletOf(gun,seq),wall);
@@ -11870,7 +11903,7 @@ const localMP = (() => {
         return {killed:e.dead};
       }
       damageEnemy(e,pellet.damage,pellet.part==='head',new THREE.Vector3(aim.x,aim.y,aim.z),
-        new THREE.Vector3(pellet.end.x,pellet.end.y,pellet.end.z),by,gun,seq,pellet.wall);
+        new THREE.Vector3(pellet.end.x,pellet.end.y,pellet.end.z),by,gun,seq,pellet.wall,pellet.part);
       return {killed:e.dead};
     },
     blast:items.hurtSquad,
@@ -12115,7 +12148,7 @@ const localMP = (() => {
       if(m.type==='snapshot')applySnapshot(m.snapshot);
       const blast=m.type==='hit-confirmed'&&Items.isBlast(m.seq)&&snap?.items?.find(i=>Items.blastSeq(i.id)===m.seq);
       // Word of the last kill may come just after word of the end.
-      if(m.type==='hit-confirmed'&&m.killed&&!G.started)finale.saw(m.target,m.shooter,[nameOf(m.shooter),soldierOf(m.target)||nameOf(m.target)]);
+      if(m.type==='hit-confirmed'&&m.killed&&!G.started)struck(m.target,m.shooter,m.part,m.gun),finale.saw(m.target,m.shooter,[nameOf(m.shooter),soldierOf(m.target)||nameOf(m.target)]);
       if(m.type==='hit-confirmed'&&m.shooter===me&&m.target===me&&G.started)hurt({seq:m.seq,part:m.part,killed:m.killed,from:blast,by:me});
       else if(m.type==='hit-confirmed'&&m.shooter===me&&m.seq>0){
         if(!m.killed)points.hit(m.target);markHit(m.part,m.seq);if(m.gun==='knife')knifeLanded(m.target);if(!Items.isBlast(m.seq))countHit(m);if(m.killed)killed(m);else if(m.broke)armourBroke(m);
@@ -12422,7 +12455,7 @@ const localMP = (() => {
   }
   return {get role(){return role;},life:()=>lifeNow,tellRest,fell:()=>world()?.players?.[me]?.alive===false,get hostId(){return hostId;},mode,solo,own,hud:()=>modeUI?.shown,using:()=>usingNow()||wantsUse(),gunGame:gunGameOn,winKills,scores,foes:foesNow,isDraw,group:many?(survivalOn?'survival':teams?'teams':'ffa'):null,standings,get isHost(){return isHost;},get isClient(){return isClient;},others,laserUsers,step,reset,showLobby,requestReload,requestThrow,requestTake,returnGuns,canRearm,rearm,drops:()=>(isHost?hostCore:snap)?.drops||[],myState:()=>(prediction||hostCore)?.players[me],onClientFired:fire,
     onLocalFired:fire,requestStab,markHit,shown:()=>shown,requestJump,targetForEnemy,presentation,coast,placeOf,drawMarks,recordFrame:ms=>frameMs.add(ms),recordScript:ms=>scriptMs.add(ms),
-    isPlaying,inMatch:()=>enteredMatch||isPlaying(),leave,fromLobby,leads,deserted,viewPos:()=>localView.sample(fixedClock.alpha),
+    whereIs,isPlaying,inMatch:()=>enteredMatch||isPlaying(),leave,fromLobby,leads,deserted,viewPos:()=>localView.sample(fixedClock.alpha),
     remoteState:()=>(isHost?hostCore:snap)?.players[others[0]?.id],nameOf,me,ids,teams,isBot:id=>id!==me&&(solo||bots.includes(id)||kept.includes(id)),rivals:()=>ids.some(id=>!isFriend(id)&&!solo&&!bots.includes(id)),core:()=>hostCore,
     survival:survivalOn,world,count,survivalState:()=>isHost?survival.state(hostCore):snap?.survival,tick:()=>(isHost?hostCore:snap)?.tick||0,
     /** A soldier's bullet. It breaks glass and lamps, for the host to say. */
