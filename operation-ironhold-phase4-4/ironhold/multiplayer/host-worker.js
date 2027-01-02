@@ -40,7 +40,7 @@ function start({three,config,weapons,map,body}){
       peers();},IronholdHandover.HANDOVER.everyMs);
   }
   channel.onmessage=ev=>{const m=ev.data;
-    if(m?.type==='leave'&&m.room===room&&m.mode===mode){if(!ev.bot){council?.left(ev.from);match.leave(ev.from);post('left',{from:ev.from});}return;}
+    if(m?.type==='leave'&&m.room===room&&m.mode===mode){if(!ev.bot){council?.left(ev.from);match.leave(ev.from);post('left',{from:ev.from,lobby:m.lobby===true});}return;}
     if(many&&!ev.bot&&m&&m.room===room&&m.mode===mode){
       council?.heard(ev.from,now());match.heard(ev.from,now());if(m.type==='peer'){council?.hear(ev.from,m,now());return;}
     }
@@ -52,9 +52,9 @@ function start({three,config,weapons,map,body}){
     channel.onstatus=event=>{if(event.state!=='ready'){council?.left(event.player);if(event.player)match.peers[event.player].connected=false;else match.connected=false;}post('link',{event});};
     channel.onclose=()=>{match.lostPeople();post('closed');};
   }
-  sayLeave=()=>{ // the last thing the others hear from here
+  sayLeave=lobby=>{ // the last thing the others hear from here
     running=false;clearTimeout(timer);
-    for(const id of people)if(id!==me)channel.postMessage({type:'leave',role,mode,room},id);
+    for(const id of people)if(id!==me)channel.postMessage({type:'leave',role,mode,room,...(lobby&&{lobby})},id);
     channel={postMessage(){},close(){},nudge(){}};
   };
   post('started');
@@ -83,7 +83,7 @@ self.onmessage=({data:m})=>{
   else if(m.type==='input')match.hostInput(m.input);
   else if(m.type==='shot')match.fire(m);
   else if(m.type==='ready')match.setReady(m.guns,m.kit,m.gear,m.skins);
-  else if(m.type==='leave')sayLeave?.();
+  else if(m.type==='leave')sayLeave?.(m.lobby);
   else if(m.type==='gone')match.leave(m.id); // left while someone else was the host
   else if(m.type==='pause'){ // only when playing alone
     clearTimeout(timer);paused=m.paused;

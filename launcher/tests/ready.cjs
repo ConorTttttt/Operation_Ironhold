@@ -28,11 +28,11 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms)),errs=[],said=[];
       const p=await(await b.newContext({viewport:{width:1280,height:720}})).newPage();p.on('pageerror',e=>errs.push(`page ${i+1}: ${e.message}`));
       await p.goto(apps[i].url);pages.push(p);
     }
-    const [h,...js]=pages,box=pair?'show':'groupShow';
+    const [h,...js]=pages,box='groupShow';
     await sleep(500);await h.check('#'+game);await h.click('#hostGo');await h.waitForFunction(id=>document.getElementById(id).textContent.length>10,box);
-    const code=await h.textContent('#'+box);if(!pair&&await h.isVisible('#fill'))await h.selectOption('#fill',skill);
-    for(const p of js){await p.fill('#code',code);await p.click('#join button');if(!pair)await p.waitForFunction(()=>!lobby.hidden);}
-    if(!pair){await h.waitForFunction(k=>lobbyList.querySelectorAll('.in').length===k&&!go.disabled,count);await picture(h,'page');await h.click('#go');}
+    const code=await h.textContent('#'+box);if(await h.isVisible('#fill'))await h.selectOption('#fill',skill);
+    for(const p of js){await p.fill('#code',code);await p.click('#join button');await p.waitForFunction(()=>!lobby.hidden);}
+    await h.waitForFunction(k=>lobbyList.querySelectorAll('.in').length===k&&!go.disabled,count);await picture(h,'page');await h.click('#go');
     await Promise.all(pages.map(async p=>{await p.waitForURL(/index\.html\?/,{timeout:40000,waitUntil:'commit'});
       await p.waitForFunction(()=>document.readyState==='complete'&&typeof localMP!=='undefined'&&typeof startGame==='function',null,{timeout:120000});
       await p.evaluate(()=>{const r=renderer.render.bind(renderer);let on=true;renderer.render=(...a)=>on&&r(...a);setTimeout(()=>on=false,300);requestLock=()=>{};startGame();});}));

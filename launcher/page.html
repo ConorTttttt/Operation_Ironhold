@@ -11,7 +11,7 @@ button:disabled{opacity:.45;cursor:default}button.move{padding:3px 12px;margin-l
 button:focus-visible,input:focus-visible,select:focus-visible,.pick input:focus-visible+span,.map input:focus-visible+span{outline:3px solid #8fc7ff;outline-offset:2px}
 input,select{font:16px system-ui,sans-serif;padding:9px 11px;border-radius:5px;border:1px solid var(--edge);background:#0c1014;color:inherit}
 fieldset{border:0;margin:0;padding:0;min-width:0}legend{padding:0;margin-bottom:5px;font-size:14px;color:var(--soft)}ul{list-style:none;margin:8px 0 14px;padding:0}li{padding:7px 0;border-top:1px solid var(--line)}
-.row{display:flex;gap:10px;flex-wrap:wrap}small{color:#929ba3;font-size:13px;overflow-wrap:anywhere}
+.row{display:flex;gap:10px;flex-wrap:wrap}summary{cursor:pointer;font-weight:600;color:var(--amber);padding:4px 0}#change{margin:0 0 12px}#starts{position:sticky;bottom:-14px;background:var(--panel);padding:10px 0 14px}#change[open]{padding-bottom:4px;border-bottom:1px solid var(--line)}#change #choose{margin-top:8px}#tooMany{font-size:14px;margin-bottom:10px}small{color:#929ba3;font-size:13px;overflow-wrap:anywhere}
 /* the map: its picture fills this side, with its name and the choice of maps over the lower part */
 #place{position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;gap:20px;padding:24px 28px;min-height:0;isolation:isolate}
 #view{position:absolute;inset:0;z-index:-2}#view img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;animation:in .25s}#view img.plan{object-fit:contain;object-position:right top;padding:20px 20px 216px 260px}@keyframes in{from{opacity:0}}
@@ -21,18 +21,18 @@ fieldset{border:0;margin:0;padding:0;min-width:0}legend{padding:0;margin-bottom:
 #maps{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,230px));gap:12px}.map{position:relative}.map span{display:block;border:2px solid var(--edge);border-radius:6px;overflow:hidden;background:var(--panel)}
 .map img{display:block;width:100%;aspect-ratio:16/8;object-fit:cover;background:#1c232a}.map b,.map i{display:block;padding:0 10px;font-style:normal}.map b{padding-top:6px}.map i{padding-bottom:7px;font-size:14px;color:var(--soft)}
 .map input:checked+span{border-color:var(--amber);box-shadow:0 0 0 1px var(--amber)}.map input:checked+span b{color:var(--amber)}
-.map input,.pick input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer;z-index:1}.map input:hover:not(:checked)+span,.pick input:hover:not(:checked)+span{border-color:var(--ink)}
+.map input,.pick input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer;z-index:1}.map input:hover:not(:checked)+span,.pick input:hover:not(:checked):not(:disabled)+span{border-color:var(--ink)}
 /* what to do on it */
 #panel{overflow:auto;background:var(--panel);border-left:1px solid var(--line);padding:20px 24px 14px;display:flex;flex-direction:column}#panel>small{margin-top:auto;padding-top:14px}
 #idle section+section{border-top:1px solid var(--line);margin-top:16px;padding-top:13px}
 #modes{display:flex;flex-wrap:wrap;gap:9px 12px;margin-bottom:12px}.picks{display:flex;flex-wrap:wrap;gap:7px}.pick{position:relative}.pick span{display:block;padding:6px 10px;border:1px solid var(--edge);border-radius:5px;font-weight:600;font-size:14.5px}
-.pick input:checked+span{background:var(--amber);border-color:var(--amber);color:#14171a}#modeNote{min-height:4.35em;margin-bottom:10px}#ways button{flex:1;font-size:17px;padding:12px;white-space:nowrap}#aloneNote{margin:8px 0 0;font-size:14px}
+.pick input:checked+span{background:var(--amber);border-color:var(--amber);color:#14171a}.pick input:disabled{cursor:default}.pick input:disabled+span{opacity:.4}#modeNote{min-height:4.35em;margin-bottom:10px}#ways button{flex:1;font-size:17px;padding:12px;white-space:nowrap}#aloneNote{margin:8px 0 0;font-size:14px}
 /* who is in the lobby: a mark and a word as well as a colour */
 #lobbyList li{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;padding:4px 10px;min-height:34px;margin-top:4px;border:0;border-left:4px solid var(--edge);border-radius:3px;background:#1a2127}#lobbyList li.in{border-color:#5fe08a}#lobbyList li.coming{border-color:var(--amber)}#lobbyList li.open{background:none;border-left-style:dashed;color:var(--soft)}
 #lobbyList em{margin-left:auto;font-style:normal;font-weight:600;font-size:14.5px;color:var(--soft)}#lobbyList .in em{color:#7df0a3}#lobbyList .coming em{color:var(--amber)}#lobbyList button.move{margin:0}
 #join{display:flex;gap:10px}#code{flex:1;min-width:0;font:18px ui-monospace,Consolas,monospace;text-transform:uppercase}
-#groupShow,#show{font:700 clamp(22px,2.1vw,32px) ui-monospace,Consolas,monospace;color:var(--amber);margin:4px 0 10px;white-space:nowrap;user-select:all}#error{color:#ff9d8a}
-@media(max-width:900px){main{display:block;height:auto}#place{min-height:min(620px,88vh)}#place.plan #mapAbout{display:none}#place.plan #views{max-width:none}#view img.plan{object-position:center top;padding:64px 0 262px}#panel{border-left:0;border-top:1px solid var(--line);overflow:visible}#groupShow,#show{font-size:clamp(20px,6.4vw,32px)}}
+#groupShow{font:700 clamp(22px,2.1vw,32px) ui-monospace,Consolas,monospace;color:var(--amber);margin:4px 0 10px;white-space:nowrap;user-select:all}#error{color:#ff9d8a}
+@media(max-width:900px){main{display:block;height:auto}#place{min-height:min(620px,88vh)}#place.plan #mapAbout{display:none}#place.plan #views{max-width:none}#view img.plan{object-position:center top;padding:64px 0 262px}#panel{border-left:0;border-top:1px solid var(--line);overflow:visible}#groupShow{font-size:clamp(20px,6.4vw,32px)}}
 @media(max-width:560px){#place{padding:18px 16px}#panel{padding:18px 16px}#maps{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.map b{font-size:14px;padding:5px 7px 7px}.map i{display:none}#view img.plan{padding-bottom:272px}#modeNote{min-height:0}}
 @media(max-height:640px) and (min-width:901px){.map i{display:none}.map b{padding-bottom:6px}.map img{aspect-ratio:16/6}#view img.plan{padding-bottom:170px}#place.plan :is(#mapAbout,#views){max-width:max(210px,calc(100% - 100vh + 176px))}}
 @media(prefers-reduced-motion:reduce){#view img{animation:none}}
@@ -44,42 +44,37 @@ fieldset{border:0;margin:0;padding:0;min-width:0}legend{padding:0;margin-bottom:
 <p id="error" role="alert" hidden></p>
 <div id="idle">
 <section><h2>Play</h2>
-<div id="modes"></div><p id="modeNote" aria-live="polite"></p>
-<p id="levelRow" hidden><label>Difficulty: <select id="level"><option value="easy">Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select></label> <span id="best"></span></p>
+<div id="choose"><div id="modes"></div><p id="tooMany" hidden></p><p id="modeNote" aria-live="polite"></p>
+<p id="levelRow" hidden><label>Difficulty: <select id="level"><option value="easy">Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select></label> <span id="best"></span></p></div>
 <p id="skillRow"><label><span id="skillFor"></span>: <select id="skill"><option value="easy">Easy</option><option value="regular">Regular</option><option value="hard">Hard</option></select></label></p>
 <div class="row" id="ways"><button id="aloneGo">Play alone</button><button id="hostGo" class="plain">Host for others</button></div><p id="aloneNote"></p></section>
 <section><h2>Join with the host's code</h2>
 <form id="join"><input id="code" aria-label="Join code" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false"><button>Join</button></form></section>
 </div>
-<section id="waiting" hidden><h2>Join code</h2><div id="show"></div>
-<p>On the other PC, open Ironhold, type this code and click Join. The game then opens on both screens.</p>
-<p id="nets" hidden><label>If the other PC can't connect, try another network: <select id="net"></select></label></p>
-<button class="plain stop">Cancel</button></section>
 <section id="lobby" hidden><div id="groupCode"><h2>Join code</h2><div id="groupShow"></div>
 <p>Everyone else opens Ironhold, types this code and clicks Join.</p>
 <p id="groupNets" hidden><label>If someone can't connect, try another network: <select id="groupNet"></select></label></p></div>
-<h2 id="lobbyTitle"></h2><ul id="lobbyList"></ul>
+<h2 id="lobbyTitle"></h2><p id="lobbyGame" role="status"></p>
+<details id="change" hidden><summary>Change the game or map</summary></details><ul id="lobbyList"></ul>
 <p id="fills" hidden><label><span id="fillFor">Empty places</span>: <select id="fill"><option value="easy">Easy bots</option><option value="regular">Regular bots</option><option value="hard">Hard bots</option><option value="">Leave empty</option></select></label></p>
 <p id="mates" hidden><label>Your teammate: <select id="mate"></select></label></p>
-<p id="lobbyNote" role="status"></p><div class="row"><button id="go">Start match</button><button class="plain stop">Leave</button></div></section>
-<section id="busy" hidden><h2 id="busyText"></h2><p>If your firewall asks, allow Ironhold on private networks.</p><button class="plain stop">Cancel</button></section>
+<p id="lobbyNote" role="status"></p><div class="row" id="starts"><button id="go">Start match</button><button class="plain stop">Leave</button></div></section>
+<section id="busy" hidden><h2 id="busyText"></h2><p id="firewall">If your firewall asks, allow Ironhold on private networks.</p><button class="plain stop">Cancel</button></section>
 <small>Version __BUILD__. Both PCs need the same one. Log: __LOG__</small></div></main>
 <script src="/multiplayer/missions.js"></script>
 <script>
-const $=id=>document.getElementById(id),headers={'x-ironhold':'__TOKEN__'};let codes='',leaving=false;
-const call=(path,body)=>fetch('/api/'+path,{method:'POST',headers,body:JSON.stringify(body||{})}).then(r=>r.json()).then(draw).catch(lost);
+const $=id=>document.getElementById(id),headers={'x-ironhold':'__TOKEN__'};let leaving=false,calls=0;
+// Only the newest answer is drawn: one from before the last click would undo it on screen for a moment.
+const answer=(ask,n=++calls)=>ask.then(r=>r.json()).then(s=>{if(n===calls)draw(s);}).catch(lost);
+const call=(path,body)=>answer(fetch('/api/'+path,{method:'POST',headers,body:JSON.stringify(body||{})}));
 const lost=()=>{$('error').hidden=false;$('error').textContent='Ironhold is not running. Start it again, then reload this page.';};
 function draw(s){
   if(leaving)return;
   if(s.phase==='ready'){leaving=true;location.href=s.url;return;}
-  $('idle').hidden=!['idle','error'].includes(s.phase);$('waiting').hidden=s.phase!=='waiting';
-  $('busy').hidden=!['starting','joining'].includes(s.phase);$('busyText').textContent=s.phase==='joining'?'Connecting to the host…':'Getting ready…';
+  $('idle').hidden=!['idle','error'].includes(s.phase);
+  $('busy').hidden=!['starting','joining'].includes(s.phase);$('busyText').textContent=s.phase==='joining'?s.back?'Waiting for Player 1 to open the lobby again…':'Connecting to the host…':'Getting ready…';$('firewall').hidden=!!s.back;
   $('error').hidden=s.phase!=='error';$('error').textContent=s.message||'';
-  if(s.phase==='waiting'&&codes!==JSON.stringify(s.codes)){codes=JSON.stringify(s.codes);
-    $('net').replaceChildren(...s.codes.map(c=>new Option(c.name,c.code)));
-    $('nets').hidden=s.codes.length<2;$('show').textContent=s.codes[0].code;}
 }
-$('net').onchange=()=>$('show').textContent=$('net').value;
 /* The modes, from multiplayer/modes.js. The one chosen last is offered again. */
 const MODES=__MODES__,modeOf=id=>MODES.find(m=>m.id===id);let mode=MODES[0];
 /* The campaign's missions have a level, kept for next time. It travels as a word in the room's name. */
@@ -90,24 +85,26 @@ function drawLevel(){
   $('best').textContent=[say('alone',Missions.readBest(localStorage,m.id,level(),1)),say('together',Missions.readBest(localStorage,m.id,level(),2))].filter(Boolean).join(' ');
 }
 try{$('level').value=localStorage.getItem('ironhold-level')||'normal';}catch{}if(!$('level').value)$('level').value='normal';
-$('level').onchange=()=>{try{localStorage.setItem('ironhold-level',$('level').value);}catch{}drawLevel();};
+$('level').onchange=()=>{try{localStorage.setItem('ironhold-level',$('level').value);}catch{}drawLevel();changed();};
+/** The host's choices also count in an open lobby, and everyone there sees them. */
+const hosting=()=>!$('lobby').hidden&&!$('change').hidden,changed=()=>{if(hosting())call('game',{game:mode.id,map:map(),level:level()});};
 const WORDS=['no','one','two','three','four','five','six','seven','eight'];
 function pick(id){
   mode=modeOf(id)||MODES[0];$(mode.id).checked=true;
   $('modeNote').textContent=mode.note+(mode.sides==='pair'?'':mode.sides==='squad'?' One to four players.':` Up to ${WORDS[mode.most]} players${mode.bots?', and bots can fill in':''}.`);
   const {bots}=mode.alone;$('skillRow').hidden=!bots;$('skillFor').textContent=bots>1?'Bots when you play alone':'Bot when you play alone';
   $('aloneNote').textContent='Alone: '+(mode.sides==='teams'?`you and ${mode.most>4?WORDS[mode.most/2-1]+' bots':'a bot'} against ${WORDS[mode.most/2]} bots.`:mode.sides==='ffa'?'you against three bots.':mode.sides==='squad'?'just you, with the same rules.':bots?'you against a bot.':'you against all 10 soldiers, with one life and three minutes.');
-  drawLevel();drawMap({phase:'idle'});
+  drawLevel();if(!hosting())drawMap({phase:'idle'});
 }
 for(const group of new Set(MODES.map(m=>m.group))){
   const set=document.createElement('fieldset'),legend=document.createElement('legend'),row=document.createElement('div');legend.textContent=group;row.className='picks';
   for(const m of MODES.filter(m=>m.group===group)){
     const label=document.createElement('label'),input=document.createElement('input'),name=document.createElement('span');label.className='pick';
-    Object.assign(input,{type:'radio',name:'mode',id:m.id,value:m.id});input.onchange=()=>{pick(m.id);try{localStorage.setItem('ironhold-mode',m.id);}catch{}};const n=Missions.LIST.findIndex(x=>x.id===m.id);name.textContent=n<0?m.name:`${n+1}. ${m.name}${Missions.finished(localStorage,m.id)?' \u2713':''}`;label.append(input,name);row.append(label);
+    Object.assign(input,{type:'radio',name:'mode',id:m.id,value:m.id});input.onchange=()=>{pick(m.id);try{localStorage.setItem('ironhold-mode',m.id);}catch{}changed();};const n=Missions.LIST.findIndex(x=>x.id===m.id);name.textContent=n<0?m.name:`${n+1}. ${m.name}${Missions.finished(localStorage,m.id)?' \u2713':''}`;label.append(input,name);row.append(label);
   }
   set.append(legend,row);$('modes').append(set);
 }
-$('hostGo').onclick=()=>mode.sides==='pair'?call('host',{mode:mode.id,map:map()}):call('lobby',{game:mode.id,bots:mode.bots&&fill||null,map:map(),level:level()});
+$('hostGo').onclick=()=>call('lobby',{game:mode.id,bots:fill||null,map:map(),level:level()});
 /* The maps, from multiplayer/maps.js, each with its pictures. The one chosen last is offered again, and hosting and practice share the choice. */
 const MAPS=__MAPS__,picture=(m,n)=>`/assets/maps/pictures/${m.id}-${n}.jpg`,loaded={};let chosen=MAPS[0],on=null,shown=null;
 const here=()=>MAPS.find(m=>m.id===mode.map)||chosen,map=()=>here().id; // some modes are made for one map
@@ -123,7 +120,7 @@ function show(m){
 }
 for(const m of MAPS){
   const label=document.createElement('label'),input=document.createElement('input'),card=document.createElement('span'),name=document.createElement('b'),note=document.createElement('i');label.className='map';
-  Object.assign(input,{type:'radio',name:'map',id:'map-'+m.id,value:m.id});input.onchange=()=>{chosen=m;show(m);try{localStorage.setItem('ironhold-map',m.id);}catch{}};
+  Object.assign(input,{type:'radio',name:'map',id:'map-'+m.id,value:m.id});input.onchange=()=>{chosen=m;show(m);try{localStorage.setItem('ironhold-map',m.id);}catch{}changed();};
   name.textContent=m.name;note.textContent=m.note;card.append(Object.assign(new Image(),{src:picture(m,'small'),alt:''}),name,note);label.append(input,card);$('maps').append(label);
 }
 try{chosen=MAPS.find(m=>m.id===localStorage.getItem('ironhold-map'))||chosen;}catch{}
@@ -145,21 +142,31 @@ $('code').oninput=e=>{
 };
 $('join').onsubmit=e=>{e.preventDefault();call('join',{code:$('code').value});};
 document.querySelectorAll('.stop').forEach(b=>b.onclick=()=>call('stop'));
-// Coming back here from a match ends that match's connection.
-call('stop').then(()=>setInterval(()=>leaving||fetch('/api/state',{headers}).then(r=>r.json()).then(draw).catch(lost),700));
+// Coming back here from a match ends that match's connection. With ?lobby everyone meets again in the lobby it came from.
+const again=new URLSearchParams(location.search).has('lobby');if(again)history.replaceState(null,'','/');
+call(again?'again':'stop').then(()=>setInterval(()=>leaving||answer(fetch('/api/state',{headers}),calls),700));
 
-/* More than two players. */
+/* The lobby. */
 let groupCodes='',lobbyWas='';
 function drawGroup(s){
   if(leaving)return;
   const lobby=s.phase==='lobby',host=s.role==='host';
   $('lobby').hidden=!lobby;
-  if(!lobby){groupCodes=lobbyWas='';return;}
+  if(!lobby){if($('change').contains($('choose'))){$('ways').parentNode.insertBefore($('choose'),$('skillRow'));offer(0);}groupCodes=lobbyWas='';return;}
   if(lobbyWas===JSON.stringify(s))return;lobbyWas=JSON.stringify(s);
   $('groupCode').hidden=!host;
   if(host&&groupCodes!==JSON.stringify(s.codes)){groupCodes=JSON.stringify(s.codes);
     $('groupNet').replaceChildren(...s.codes.map(c=>new Option(c.name,c.code)));
     $('groupNets').hidden=s.codes.length<2;$('groupShow').textContent=s.codes[0].code;}
+  // The host picks the next game with the same buttons as on the first page.
+  $('change').hidden=!host;
+  if(host){
+    if(!$('change').contains($('choose'))){$('change').append($('choose'));$('change').open=again;}
+    offer(s.players.length);if(s.map!==map()&&!modeOf(s.game).map){chosen=MAPS.find(m=>m.id===s.map);$('map-'+s.map).checked=true;}
+    if(s.game!==mode.id)pick(s.game);
+  }
+  const now=modeOf(s.game),hard=Missions.get(s.game)&&Missions.LEVELS[s.level]?.name;
+  $('lobbyGame').textContent=`On ${MAPS.find(m=>m.id===s.map)?.name}${hard?', '+hard.toLowerCase():''}. ${host&&$('change').open?'':now.note}`;
   const n=s.players.length,number=id=>'Player '+id.slice(1),all=[...s.players,...s.bots],big=!!s.teams&&s.most>4,full=!!s.teams&&(big||all.length===s.most),rest=s.players.filter(id=>id!==s.you);
   $('lobbyTitle').textContent=(modeOf(s.game)?.name||'Match')+`: ${n} of ${s.most} players`;
   const named=id=>s.bots.includes(id)?'Bot'+(s.bots.length>1?' '+(s.bots.indexOf(id)+1):''):number(id);
@@ -177,9 +184,15 @@ function drawGroup(s){
   $('lobbyNote').textContent=host&&n===1&&s.set?`Wait for others to join, or start now to play ${s.bots.length?'with the bots ':''}alone.`:n<s.least?`Waiting for ${s.least-n} more.`:host?(!s.set?'Getting everyone connected…':n<s.most?`You can start now or wait for ${s.most-n>1?'more players':'one more'}.`:'Everyone is in.'):'Waiting for Player 1 to start.';
   if(s.measured&&n>1&&n>=s.least)$('lobbyNote').textContent+=s.order[0]===s.you?' You have the best connection, so your PC will run the match.':` ${number(s.order[0])} has the best connection, so their PC will run the match.`;
 }
-/* Once a match is being set up its map is settled. Whoever joins sees the host's. */
+/** Games without room for everyone in the lobby can't be picked. */
+function offer(people){
+  const small=MODES.filter(m=>m.most<people);for(const m of MODES)$(m.id).disabled=small.includes(m);
+  $('tooMany').hidden=!small.length;$('tooMany').textContent=small.length?`There are ${WORDS[people]} of you, too many for ${small.length>4?'the faded games':small.map(m=>m.name).join(' and ')}.`:'';
+}
+$('change').ontoggle=()=>{lobbyWas='';};
+/* Only the host of a lobby can change its map. Whoever joins sees the host's. */
 function drawMap(s){
-  if(leaving)return;const open=['idle','error'].includes(s.phase),m=s.phase==='lobby'&&MAPS.find(m=>m.id===s.map)||here();
+  if(leaving)return;const open=['idle','error'].includes(s.phase)||hosting(),m=s.phase==='lobby'&&MAPS.find(m=>m.id===s.map)||here();
   $('mapPick').hidden=!open||!!mode.map;if(on!==m)show(m);
 }
 {const drawPair=draw;draw=s=>{drawPair(s);drawGroup(s);drawMap(s);};}

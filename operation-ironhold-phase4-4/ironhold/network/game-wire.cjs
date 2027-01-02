@@ -54,6 +54,8 @@ function validateMessage(m,source){
  if(m.type==='input'&&m.shots!==undefined&&!(Array.isArray(m.shots)&&m.shots.length<=4&&m.shots.every(s=>goodShot(s,m.input.seq))))return false;
  if(m.type==='shot'&&(m.after!==undefined&&!goodInt(m.after)))return false;
  if(m.type==='shot'&&(!goodInt(m.seq)||!ID.test(m.matchId||'')||(m.weapon!==undefined&&!GUN_IDS.includes(m.weapon))||(m.aim!==undefined&&!goodAim(m.aim))||(m.view!==undefined&&!goodView(m.view))))return false;
+ // Whoever opened the lobby can take everyone back to it.
+ if(m.type==='leave'&&m.lobby!==undefined&&m.lobby!==true)return false;
  if((m.type==='ping'||m.type==='pong')&&!goodInt(m.nonce))return false;
  // Who a player can hear and whom they take for the host. See multiplayer/host-handover.js.
  if(m.type==='peer'&&(!PLAYER.test(m.host||'')||!goodInt(m.epoch)||!Array.isArray(m.hears)||m.hears.length>7||!m.hears.every(id=>PLAYER.test(id))))return false;

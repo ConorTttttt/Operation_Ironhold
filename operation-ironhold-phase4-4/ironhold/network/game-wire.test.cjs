@@ -12,3 +12,4 @@ test('cross-mode/room traffic is rejected',()=>{const msg=encode({...base,type:'
 test('bounded message size',()=>assert.equal(parse('x'.repeat(MAX_MESSAGE+1),'client','arena1','pvp'),null));
 test('duplicate unknown JSON types rejected',()=>assert.equal(parse(JSON.stringify({...base,type:'system-root'}),'client','arena1','pvp'),null));
 test('host snapshots require shaped state and tick',()=>{const msg={...base,role:'host',type:'snapshot',snapshot:{tick:5,matchId:'match1',matchRevision:1,state:'playing',players:{p1:{},p2:{}},ai:[]}};assert.ok(encode(msg,'host'));assert.throws(()=>encode({...msg,snapshot:{...msg.snapshot,tick:-1}},'host'))});
+test('leaving may take everyone back to the lobby, and says nothing else',()=>{for(const more of [{},{lobby:true}])assert.ok(encode({...base,type:'leave',...more},'client'));for(const lobby of [false,1,'/x'])assert.throws(()=>encode({...base,type:'leave',lobby},'client'));});
