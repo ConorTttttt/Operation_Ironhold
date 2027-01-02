@@ -221,10 +221,9 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
   });
 
   const files=new Map();
-  for(const f of ['index.html',...fs.readdirSync(path.join(game,'multiplayer')).filter(f=>/\.js$/.test(f)&&!/\.test\./.test(f)).map(f=>'multiplayer/'+f),
-    ...fs.readdirSync(path.join(game,'audio')).filter(f=>/\.flac$/.test(f)).map(f=>'audio/'+f)])
+  for(const f of ['index.html',...fs.readdirSync(path.join(game,'multiplayer')).filter(f=>/\.js$/.test(f)&&!/\.test\./.test(f)).map(f=>'multiplayer/'+f)])
     files.set('/'+f,()=>fs.readFileSync(path.join(game,f)));
-  for(const dir of ['vendor','assets'])for(const e of fs.readdirSync(path.join(game,dir),{recursive:true,withFileTypes:true}))if(e.isFile()){
+  for(const dir of ['vendor','assets','audio'])for(const e of fs.readdirSync(path.join(game,dir),{recursive:true,withFileTypes:true}))if(e.isFile()){
     const from=path.join(e.parentPath,e.name);files.set('/'+path.relative(game,from).split(path.sep).join('/'),()=>fs.readFileSync(from));}
   if(three){ // the copy in the app, so a match doesn't need the internet
     files.set('/'+THREE.path,()=>fs.readFileSync(three));

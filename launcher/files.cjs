@@ -14,14 +14,13 @@ function sourceFiles(root){
   const code=f=>/\.c?js$/.test(f)&&!/\.test\./.test(f);
   out.push({path:'game/index.html',from:path.join(root,GAME,'index.html')});
   add(`${GAME}/multiplayer`,code,'game/multiplayer');
-  add(`${GAME}/audio`,f=>/\.(flac|md)$/.test(f),'game/audio');
   add(`${GAME}/network`,code,'game/network');
   add(`${GAME}/network/moq`,code,'game/network/moq');
   add(`${GAME}/vendor`,code,'game/vendor');
-  // Models and pictures, in whatever folders they are kept.
+  // Models, pictures and sounds, in whatever folders they are kept.
   const assets=dir=>{for(const e of fs.readdirSync(path.join(root,GAME,dir),{withFileTypes:true}).sort((a,b)=>a.name<b.name?-1:1)){
     const at=`${dir}/${e.name}`;if(e.isDirectory())assets(at);else out.push({path:'game/'+at,from:path.join(root,GAME,at)});}};
-  assets('assets');
+  assets('assets');assets('audio');
   add('launcher',f=>['app.cjs','pairing.cjs','quality.cjs','home-network.cjs','files.cjs','page.html'].includes(f),'launcher');
   return out;
 }
