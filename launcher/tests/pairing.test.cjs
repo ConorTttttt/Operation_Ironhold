@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),net=require('node:net');
-const p=require('../pairing.cjs'),{isLocal,withoutAddresses}=require('../home-network.cjs');
+const p=require('../pairing.cjs'),{isLocal,whyNotHost,withoutAddresses}=require('../home-network.cjs');
 const ID=c=>c.repeat(64),session={id:'abc',room:'match-1',mode:'pvp',rules:'gungame',expires:2000000000};
 const setup=async(over={})=>{const secret=p.newSecret();
   const h=p.hostPairing({secret,build:'b1',session,mine:{endpointId:ID('a'),udpPort:47443},port:0,bind:'127.0.0.1',...over});
@@ -28,6 +28,10 @@ test('a code never holds an internet address, and one that does is refused',()=>
   for(const b of [...body,crypto.createHash('sha256').update(body).digest()[0]])bits=bits<<8n|BigInt(b);
   for(let i=0;i<16;i++){code='0123456789ABCDEFGHJKMNPQRSTVWXYZ'[Number(bits&31n)]+code;bits>>=5n;}
   assert.throws(()=>p.readCode(code),/same home network/);
+});
+test('a host without a router is told what to do instead',()=>{
+  assert.match(whyNotHost([{name:'eth0',ip:'8.8.8.8'}]),/without a router.*same router.*Game Hub/);
+  assert.match(whyNotHost([]),/not connected/);
 });
 test('the log says nothing about where the players are',()=>{
   assert.equal(withoutAddresses('dial 192.168.1.20:47443 and [2001:db8::1]:5000 failed'),'dial (address) and (address) failed');
