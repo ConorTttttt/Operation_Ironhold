@@ -126,7 +126,7 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
         if(!run.cancelled)note(`The connection process stopped (code ${c}).`);});
     });
     if(run.cancelled)return;
-    const q=new URLSearchParams({localmp:role,mode:session.mode,room:session.room,transport:'moq',moqToken:token});
+    const q=new URLSearchParams({localmp:role,mode:session.mode,room:session.room,transport:'moq',moqToken:token,menu:1});
     if(session.rules!=='duel')q.set('rules',session.rules);
     if(sidecarPort!==9564)q.set('sidecar',`ws://127.0.0.1:${sidecarPort}/game`);
     if(group)describe(q,group);

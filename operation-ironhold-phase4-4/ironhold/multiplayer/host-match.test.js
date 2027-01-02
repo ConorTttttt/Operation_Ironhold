@@ -205,3 +205,11 @@ test('a player who said hello before the host opened the match is still seen',()
   m.receive({type:'input',matchId:'m1',input:{}},10);assert.equal(m.connected,false,'only a ping or a greeting counts');
   m.receive({type:'ping',nonce:1},20);assert.equal(m.connected,true);assert.deepEqual(sent.at(-1),{type:'pong',nonce:1});
 });
+
+test('someone who chooses to leave ends a match of two at once, and it is not waited for',()=>{
+  let ends=0;const {m,sent}=playing({hooks:{finished:()=>ends++}});
+  m.leave();assert.equal(m.service(10,16),'');assert.equal(m.link.waiting,false);m.tick(cmd());
+  assert.equal(ends,1);assert.equal(m.core.reason,'peer-left');assert.equal(sent.at(-1).snapshot.state,'finished');
+  const lobby=new HostMatch({mode:'pvp',env:flat,weapons:WEAPONS,worldRayDistance:()=>Infinity,send(){}});
+  lobby.reset({matchId:'m1',matchRevision:1});lobby.leave();assert.equal(lobby.core.state,'lobby');
+});

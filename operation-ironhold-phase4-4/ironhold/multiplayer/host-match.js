@@ -125,6 +125,13 @@
       this.shotQueue.push({id:this.host,seq,aim,weapon,view,
         receivedTick:this.core.tick,afterSeq:this.core.lastSeq[this.host],lifeId:this.core.players[this.host].lifeId});
     }
+    /** This player chose to leave, so nobody waits for them. With two that ends the match. */
+    leave(id=this.clients[0]){
+      const {core}=this,peer=this.peers[id];if(!peer||this.bots.includes(id))return;
+      peer.connected=false;peer.lastReceived=peer.heardAt=-Infinity;
+      if(!this.playOn){if(['countdown','playing'].includes(core.state))core.finish('peer-left');}
+      else if(core.state==='playing'&&!this.stood.has(id)){peer.link.state='lost';core.setAway(id);}
+    }
     /** End the match for everyone. */
     end(win){this.core.finish('completed');
       this.toAll('match-end',{win,matchId:this.matchId,score:{...this.core.score},...(this.core.play?{play:this.core.snapshot().play}:{})});}

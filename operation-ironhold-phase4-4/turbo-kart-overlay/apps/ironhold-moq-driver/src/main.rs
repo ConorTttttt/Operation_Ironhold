@@ -105,7 +105,7 @@ fn kind_for_packet(p: &Value, c: &Config, role: &str) -> Result<&'static str> {
             "snapshot" if role=="host" => "snapshots",
             "shot" | "hello" | "ready" if role=="client" => "events",
             "ack" | "hit-confirmed" | "match-end" if role=="host" => "events",
-            "ping" | "pong" => "control",
+            "ping" | "pong" | "leave" => "control",
             "peer" if c.either => "control",
             _ => bail!("message type disallowed for this peer role"),
         }

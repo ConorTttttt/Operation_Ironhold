@@ -511,11 +511,14 @@
   #mpReady{margin-top:26px;padding:13px 34px;border:1px solid #72dfff;background:#0b3445;
     color:#eafaff;cursor:pointer;font:700 17px ui-monospace,monospace}
   #mpLobby.solo #mpReady,#mpLobby.solo>:last-child{display:none}
+  #mpLobby a.btn{margin:22px 0 18px;padding:10px 28px} #mpLobby.solo a.btn{display:none}
   #mpReady:disabled{opacity:.5;cursor:default} #mpLobbyText{max-width:600px;margin:14px}
   #mpLife{display:none;position:absolute;top:21%;left:50%;transform:translateX(-50%);z-index:24;
     background:rgba(4,8,15,.88);border:1px solid #fc7456;color:#fff;padding:22px 35px;
     text-align:center;font:700 17px/1.6 ui-monospace,monospace;pointer-events:none}
   #mpLife.on{display:block;z-index:40;min-width:290px;max-width:80vw;white-space:pre-line}
+  /* clear of the pause screen, whose Leave match has to be seen */
+  #pause.on~#mpLife{top:auto;bottom:12px;padding:8px 24px;font-size:14px} #pause.on~#mpShield{display:none}
   #mpLife[data-state="disconnected"]{border-color:#ffcb62;color:#ffdcab}
   #mpShield{display:none;position:absolute;bottom:22%;left:50%;transform:translateX(-50%);z-index:24;
     padding:8px 16px;background:rgba(4,20,30,.78);border:1px solid rgba(111,214,255,.65);color:#d3f3ff;
@@ -702,7 +705,7 @@
   <div id="mapRow" role="group" aria-label="Map" hidden></div>
   <div id="gearRow"></div>
   <div id="racks"></div>
-  <div class="keys-end"><button type="button" class="btn" id="fitBtn">ATTACHMENTS</button><button type="button" class="btn" id="skinBtn">SKINS</button><button type="button" class="btn" id="deployBtn">DEPLOY</button></div>
+  <div class="keys-end"><button type="button" class="btn" id="fitBtn">ATTACHMENTS</button><button type="button" class="btn" id="skinBtn">SKINS</button><button type="button" class="btn" id="deployBtn">DEPLOY</button><a class="btn" href="/" data-menu hidden>MAIN MENU</a></div>
 </div>
 
 <div class="screen hide" id="fitting">
@@ -755,7 +758,7 @@
 </div>
 
 <div id="mpLobby"><strong>MULTIPLAYER STAGING</strong><div id="mpLobbyText">Waiting for both players to connect.</div>
-    <button type="button" id="mpReady">READY UP</button><div>Both players must ready up to start the countdown.</div></div>
+    <button type="button" id="mpReady">READY UP</button><a class="btn" href="/" data-menu hidden>MAIN MENU</a><div>Both players must ready up to start the countdown.</div></div>
 <div id="mpShield"></div><div id="mpLife" role="status" aria-live="polite"></div><pre id="mpPerf" aria-label="Multiplayer diagnostics" aria-live="off"></pre>
 <div id="boot">LOADING ORDNANCE…</div>
 <div id="err"></div>
@@ -7507,7 +7510,7 @@ const keysScreen = (() => {
 function setPadPlay(on){ padPlay = on; document.body.classList.toggle('pad-play', on); }
 function pausePlay(){
   setPadPlay(false);
-  if (!G.started || G.over || (localMP && !localMP.isPlaying())) return;
+  if (!G.started || G.over || (localMP && !localMP.inMatch())) return;
   G.paused = true; if(!localMP) G.running=false;
   player.triggerHeld=false;player.clickBuf=0;
   player.ads=false; player.adsK=0; player.adsEase=0;
@@ -7549,9 +7552,18 @@ function requestLock(){
 UI.startScreen.addEventListener('click', ()=>{ SFX.init(); if (gunGameLink) startGame(); else openArmoury(); });
 UI.pause.addEventListener('click', ()=>{ SFX.init(); requestLock(); });
 $('restartBtn').addEventListener('click', e=>{ e.stopPropagation(); restart(); });
-/* Practice opened from the app's first page has a way back to it. */
+/* A match opened from the app's first page has a way back to it. That page closes the
+   connection, so first the others are told, or they would wait for this player. */
 if (new URLSearchParams(location.search).get('menu')==='1')
-  for (const a of document.querySelectorAll('[data-menu]')){ a.hidden = false; a.addEventListener('click', e=>e.stopPropagation()); }
+  for (const a of document.querySelectorAll('[data-menu]')){
+    a.hidden = false;
+    if (new URLSearchParams(location.search).get('transport')==='moq' && !a.closest('#endScreen')) a.textContent = 'LEAVE MATCH';
+    a.addEventListener('click', e=>{
+      e.stopPropagation();
+      if (!localMP || localMP.solo) return;
+      e.preventDefault(); localMP.leave(); setTimeout(()=>{ location.href = a.href; }, 300);
+    });
+  }
 
 /* ---- CONTROLLER ----
    Buttons go through press() and release() like keys, and the right stick adds to
@@ -10517,7 +10529,7 @@ function endGame(win){
   for (const e of enemies) e.tag.sprite.visible = false;
   const es = UI.endScreen;
   const result = survival.on && survival.result(); if (result) win = result.record;
-  { const n = $('nextMission'), to = new URLSearchParams(location.search).get('menu')==='1' && result?.next; n.hidden = !to;   // it is hosted from the start page, like any other
+  { const n = $('nextMission'), to = new URLSearchParams(location.search).get('menu')==='1' && (!localMP||localMP.solo) && result?.next; n.hidden = !to;   // it is hosted from the start page, like any other
     if (to){ n.textContent = 'NEXT: '+to.name.toUpperCase(); n.onclick = () => { try{ localStorage.setItem('ironhold-mode', to.id); }catch{} }; } }
   const draw = !!localMP?.isDraw(), gg = !!localMP?.gunGame, group = localMP?.group;
   if (group) showStandings(localMP.standings());
@@ -10527,7 +10539,7 @@ function endGame(win){
   $('endTitle').textContent = result ? result.title : localMP?.mode==='pvp' ? (draw?'DRAW':gg||group?(win?'VICTORY':'DEFEAT'):win?'DUEL WON':'DUEL ENDED') :
     (win ? 'SECTOR CLEARED' : (localMP?.matchReason?.()==='squad-eliminated'?'SQUAD ELIMINATED':
       player.dead?'KILLED IN ACTION':'MISSION FAILED'));
-  $('endTag').textContent = result?result.tag:gg?'GUN GAME REPORT':group?(localMP.own?localMP.own.name.toUpperCase()+(group==='teams'?` · ${localMP.scores().us} – ${localMP.scores().them}`:' REPORT'):group==='teams'?'2V2 REPORT':'FREE-FOR-ALL REPORT'):localMP?.mode==='pvp'?(localMP.solo?'PRACTICE REPORT':'DUEL REPORT // LOCAL TEST'):
+  $('endTag').textContent = localMP && !localMP.group && localMP.deserted()?'THE OTHER PLAYER LEFT':result?result.tag:gg?'GUN GAME REPORT':group?(localMP.own?localMP.own.name.toUpperCase()+(group==='teams'?` · ${localMP.scores().us} – ${localMP.scores().them}`:' REPORT'):group==='teams'?'2V2 REPORT':'FREE-FOR-ALL REPORT'):localMP?.mode==='pvp'?(localMP.solo?'PRACTICE REPORT':'DUEL REPORT // LOCAL TEST'):
     (win ? 'MISSION REPORT // SUCCESS' : 'MISSION REPORT // FAILURE');
   $('sKills').innerHTML = (localMP?.mode==='pvp'?localMP.scores().us:G.kills) + (result ? '' : `<span>/${localMP?.winKills||10}</span>`);
   // With three or four the table has the scores, so this is only your own.
@@ -10938,10 +10950,12 @@ const localMP = (() => {
   }
   let gone=[];                             // who is off the field after losing contact
   const isAway=id=>gone.includes(id);
+  const quit=new Set();                    // who chose to leave. With two, 'p1' or 'p2'
+  const deserted=()=>people.length>1&&people.every(id=>id===me||quit.has(id))&&!(standIns&&isHost);
   const left=new Set(),replaced=new Set(); // who is missing until they are back in person, and who of them a bot replaced
   function noteAway(list=[],standing=[]){
     for(const {id} of others){
-      const now=standing.includes(id)?' LEFT, A BOT TOOK OVER':list.includes(id)?' LOST CONNECTION':'';
+      const now=standing.includes(id)?' LEFT, A BOT TOOK OVER':list.includes(id)?quit.has(id)?' LEFT':' LOST CONNECTION':'';
       // After a change of host the place may be empty again for a moment. That is no news.
       const news=now?!left.has(id)||standing.includes(id)&&!replaced.has(id):left.has(id);
       if(news)feedNote('PLAYER '+id.slice(1)+(now||' IS BACK'));
@@ -11005,6 +11019,21 @@ const localMP = (() => {
   function watchLink(now,frameMs){
     if(isHost){const change=match.service(now,frameMs);link=match.link;linkChanged(change);connected=match.connected;rtt=match.rtt;return;}
     linkChanged(link.update({active:!ended&&snap?.state==='playing',quietMs:now-(snap?.arrival??now),frameMs}));
+  }
+  /** Another player chose to leave. Silence would mean waiting for them to come back. */
+  function playerLeft(from=others[0].id){
+    if(quit.has(from))return;
+    const state=(isHost?hostCore:snap)?.state;quit.add(from);council?.left(from);match?.leave(from);
+    if(!['countdown','playing'].includes(state)){showStatus((many?nameOf(from):'THE OTHER PLAYER')+' LEFT');updateLobby(state||'lobby',0);return;}
+    // The host's own match has just ended, if it had to. Nobody takes over from a host when only one is left.
+    if(isClient&&G.started&&from===hostId&&people.every(id=>id===me||quit.has(id)||missing(snap).includes(id))){
+      const {us,them}=scores();connected=false;hostFinished(mode==='pvp'&&us>them);
+    }
+  }
+  /** Say so to everyone, and then nothing more. */
+  function leave(){
+    if(inWorker)workerLink.post('leave');
+    else if(channel){for(const id of people)if(id!==me)send('leave',{},many?id:undefined);channel={postMessage(){},close(){},nudge(){}};}
   }
   function linkChanged(change){
     if(change==='resumed'){
@@ -11170,6 +11199,7 @@ const localMP = (() => {
     else if(m.type==='finished'){if(G.started)hostFinished(m.win);}
     else if(m.type==='change')linkChanged(m.change);
     else if(m.type==='link')linkStatus(m.event);
+    else if(m.type==='left')playerLeft(m.from);
     else if(m.type==='closed')linkClosed();
     else if(m.type==='handover')stopHosting(m);
   }
@@ -11316,6 +11346,7 @@ const localMP = (() => {
   function receive(ev){
     const m=ev.data;
     if(!m||m.room!==room||m.mode!==mode||typeof m.type!=='string')return;
+    if(m.type==='leave'){if(!ev.bot)playerLeft(ev.from);return;}
     const now=performance.now();
     if(council&&!ev.bot){
       council.heard(ev.from,now);if(isHost)match.heard(ev.from,now);if(m.type==='peer'){council.hear(ev.from,m,now);if(m.epoch>council.epoch&&m.host!==hostId)councilTick();return;}
@@ -11490,9 +11521,9 @@ const localMP = (() => {
     G.running=false;
     lobby.classList.add('on');
     if(solo){lobbyText.textContent=countdown?'STARTING IN '+Math.ceil(countdown/60)+'…':'GETTING THE YARD READY…';return;}
-    readyButton.disabled=localReady;
+    readyButton.disabled=localReady||deserted();
     readyButton.textContent=localReady?'READY ✓':'READY UP';
-    lobbyText.textContent=state==='countdown'?'MATCH BEGINS IN '+Math.ceil(countdown/60)+'…':
+    lobbyText.textContent=deserted()?(many?'EVERYONE ELSE':'THE OTHER PLAYER')+' LEFT. GO BACK TO THE MENU TO PLAY AGAIN.':state==='countdown'?'MATCH BEGINS IN '+Math.ceil(countdown/60)+'…':
       localReady?'READY — WAITING FOR OTHER PLAYER'+(many&&bots.length<count-2?'S':''):waitText+' TO READY UP';
   }
   readyButton.addEventListener('click',e=>{
@@ -11612,7 +11643,7 @@ const localMP = (() => {
   }
   return {get role(){return role;},life:()=>lifeNow,tellRest,fell:()=>world()?.players?.[me]?.alive===false,get hostId(){return hostId;},mode,solo,own,hud:()=>modeUI?.shown,using:()=>usingNow()||wantsUse(),gunGame:gunGameOn,winKills,scores,foes:foesNow,isDraw,group:many?(survivalOn?'survival':teams?'teams':'ffa'):null,standings,get isHost(){return isHost;},get isClient(){return isClient;},others,laserUsers,step,reset,showLobby,requestReload,requestThrow,requestTake,returnGuns,drops:()=>(isHost?hostCore:snap)?.drops||[],myState:()=>(prediction||hostCore)?.players[me],onClientFired:fire,
     onLocalFired:fire,requestStab,markHit,shown:()=>shown,requestJump,targetForEnemy,presentation,drawMarks,recordFrame:ms=>frameMs.add(ms),recordScript:ms=>scriptMs.add(ms),
-    isPlaying,viewPos:()=>localView.sample(fixedClock.alpha),
+    isPlaying,inMatch:()=>enteredMatch||isPlaying(),leave,deserted,viewPos:()=>localView.sample(fixedClock.alpha),
     remoteState:()=>(isHost?hostCore:snap)?.players[others[0]?.id],nameOf,me,core:()=>hostCore,
     survival:survivalOn,world,count,survivalState:()=>isHost?survival.state(hostCore):snap?.survival,tick:()=>(isHost?hostCore:snap)?.tick||0,
     /** The soldier e just hit this player. */
