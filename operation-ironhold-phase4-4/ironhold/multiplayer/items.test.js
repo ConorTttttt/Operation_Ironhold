@@ -26,10 +26,10 @@ test('a life starts with one grenade and one medical kit, three grenades in co-o
   Object.assign(g.me,{grenades:0,medkits:0,gear:1});g.core.damage('p1',500);g.run(200);
   assert.equal(g.me.alive,true);assert.deepEqual([g.me.grenades,g.me.medkits,g.me.gear],[1,1,1]);
 });
-test('a grenade is chosen before the match only, and only one that exists',()=>{
+test('a grenade is chosen before a life, and only one that exists',()=>{
   const h=new DuoHost({mode:'pvp',...flat});
   assert.equal(h.setGear('p2',1),true);for(const bad of [2,-1,'1',null,undefined,1.5])assert.equal(h.setGear('p2',bad),false);
-  assert.equal(h.players.p2.gear,1);h.startImmediately();assert.equal(h.setGear('p2',0),false);
+  assert.equal(h.players.p2.gear,1);h.startImmediately();assert.ok(h.setGear('p2',0));assert.equal(h.players.p2.gear,1,'the next life has it');
 });
 test('one press throws one grenade, puts the gun down for it and ends spawn protection',()=>{
   const g=playing();g.core.protectTicks=90;g.core.protect('p1');put(g.me,0,20);put(g.foe,20,20);

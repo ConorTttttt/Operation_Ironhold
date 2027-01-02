@@ -43,8 +43,8 @@ test('the host gives each player the guns they chose, and keeps them through dea
   p1.inventory[2].mag=1;m.core.damage('p1',500,'p2');for(let i=0;i<200;i++)m.tick(cmd());
   assert.ok(p1.alive);assert.deepEqual(p1.guns,[4,5,6,8]);assert.deepEqual(p1.inventory.map(s=>s.mag),[20,12,7,10]);
 });
-test('guns cannot be changed once the match has begun, or chosen badly',()=>{
-  const {m,p1}=match();assert.equal(m.core.setGuns('p1',[0,1,2,3]),false);assert.equal(p1.guns[0],4);
+test('guns cannot be changed during a life, or chosen badly',()=>{
+  const {m,p1}=match();assert.ok(m.core.setGuns('p1',[0,1,2,3]));assert.equal(p1.guns[0],4,'not in this life');
   const c=new DuoHost({mode:'pvp',...env});
   assert.equal(c.setGuns('p2',[5,1,2,3]),false);assert.equal(c.setGuns('p9',[0,1,2,3]),false);
   assert.ok(c.setGuns('p2',[4,1,2,3]));assert.ok(c.setGuns('p2',[0,1,2,3]));assert.equal('guns' in c.players.p2,false,'nothing extra is sent for the standard guns');

@@ -22,7 +22,7 @@ test('skins are kept through a match, and only looks change',()=>{
   const {skins,...rest}=c.players.p1;assert.equal(JSON.stringify(rest),plain);
   assert.ok(c.setGuns('p1',[4,5,6,8],[0,0,0,0]));assert.deepEqual(c.players.p1.skins,SKINS);
   for(const bad of [[0,0,0],[0,0,0,99],[0,0,0,-1],[0,0,0,1.5],'0000',null])assert.equal(c.setSkins('p1',bad),false);
-  c.startImmediately();assert.equal(c.setSkins('p1',[1,1,1,1]),false,'not during a match');
+  c.startImmediately();
   for(let i=0;i<200;i++)c.step();c.endProtection('p1');assert.ok(c.damage('p1',500,'p2'));for(let i=0;i<400;i++)c.step();
   assert.ok(c.players.p1.alive&&c.players.p1.lifeId>0);assert.deepEqual(c.players.p1.skins,SKINS);
 });

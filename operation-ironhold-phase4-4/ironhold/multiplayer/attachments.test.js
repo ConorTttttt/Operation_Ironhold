@@ -65,9 +65,9 @@ test('a match uses what was fitted: rounds, range and reloading, through death',
 test('a suppressor counts even when nothing else about the gun changed',()=>{
   const {m}=match({kit:[code('suppressor'),0,0,0]});assert.equal(m.shots.peers.get('local-p1').def.falloffStart,25*.75);
 });
-test('nothing can be fitted in gun game, once the match has begun, or where it does not go',()=>{
+test('nothing can be fitted in gun game, during a life, or where it does not go',()=>{
   const gg=match({rules:'gungame'});assert.equal(gg.p1.kit,undefined);assert.equal(gg.p1.mag,30);
-  const {m,p1}=match();assert.equal(m.core.setGuns('p1',[0,1,2,3],[0,0,0,0]),false);assert.deepEqual(p1.kit,KIT);
+  const {m,p1}=match();assert.ok(m.core.setGuns('p1',[0,1,2,3],[0,0,0,0]));assert.deepEqual(p1.kit,KIT);
   const c=new DuoHost({mode:'pvp',...env});assert.equal(c.setGuns('p2',[0,1,2,3],[0,0,0,1]),false);
   assert.ok(c.setGuns('p2',[0,1,2,3],KIT));assert.ok(c.setGuns('p2',[0,1,2,3],[0,0,0,0]));assert.equal('kit' in c.players.p2,false,'nothing extra is sent when nothing is fitted');
 });
