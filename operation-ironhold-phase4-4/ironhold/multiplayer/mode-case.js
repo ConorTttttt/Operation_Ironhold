@@ -37,7 +37,7 @@
       const {mid,base}=layout(core);Object.assign(core.play,{mid:[mid.x,mid.z],base:base.map(b=>[b.x,b.z]),won:[0,0]});seat(core.play);
       // The first of a team goes to their base, and the rest beside them.
       for(const id of core.ids)core.players[id].alive=false;
-      for(const id of core.ids)if(!core.away.has(id))core.respawn(id,core.besideTeam(id)||undefined);
+      for(const id of core.ids)if(!core.away.has(id))core.respawn(id,core.bestPlace(id)||undefined);
     },
     /** Around their own base, but not where the case is just around the corner. */
     places(core,id){

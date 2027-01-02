@@ -38,7 +38,7 @@ All optional. `core` is the `DuoHost`.
 | `spawned(core, id)` | a new life has begun. Not called for the first one: do that in `begin` |
 | `away(core, id, gone)` | someone lost contact, or is back. A bot then takes the place, with the same id |
 | `harm(core, target, damage, attacker)` | returns the damage to do instead |
-| `places(core, id)` | where a new life may start; the best of them is chosen. Otherwise anywhere. After a death it is only for when there is no safe place near a living teammate |
+| `places(core, id)` | where a new life may start; the best of them is chosen. Otherwise anywhere. After a death it is only for when there is no safe place within a walk of a living teammate |
 | `keepOut(core, id)` | `[{x, z, r}]`: where nobody comes back beside a teammate, such as the middle of the fight |
 | `over(core)` | returns a reason (`'score-limit'` or a short word of your own) to end the match |
 | `timeUp(core)` | the clock reached nought. Return true to carry on, having set `core.matchTicks` |

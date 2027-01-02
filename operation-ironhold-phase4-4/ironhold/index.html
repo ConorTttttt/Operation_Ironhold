@@ -3609,14 +3609,15 @@ if (YARD || MAP.containers?.length){
   const row = i => -20.36 + i*STEP;
   /* x, y, z, turns of 90 degrees (doors face +z at 0), colour */
   const list = MAP.containers || [
-    /* east corridor — two rows running north/south */
-    ...[RED,BLUE,GREEN,RED,GREEN,BLUE,RED].map((c,i)=>[12.6,0,row(i),i%3?0:2,c]),
-    ...[GREEN,RED,BLUE,GREEN,BLUE,RED,BLUE].map((c,i)=>[19.4,0,row(i),i%3?2:0,c]),
+    /* east corridor — two rows running north/south. One box in each stands across its row, which leaves a
+       way through beside it and puts a bend in the corridor; the two ways aren't opposite each other */
+    ...[RED,BLUE,GREEN,RED,GREEN,BLUE,RED].map((c,i)=>i===4 ? [12.6,0,9.36,1,c] : [12.6,0,row(i),i%3?0:2,c]),
+    ...[GREEN,RED,BLUE,GREEN,BLUE,RED,BLUE].map((c,i)=>i===2 ? [19.4,0,-8.97,3,c] : [19.4,0,row(i),i%3?2:0,c]),
     /* stacked second layer to break sightlines down the corridor */
-    [19.4,CH,row(1),0,BLUE],[19.4,CH,row(2),0,RED],[19.4,CH,row(4),2,GREEN],[19.4,CH,row(5),2,GREEN],[12.6,CH,row(3),0,BLUE],
+    [19.4,CH,row(1),0,BLUE],[19.4,CH,row(3),0,RED],[19.4,CH,row(4),2,GREEN],[19.4,CH,row(5),2,GREEN],[12.6,CH,row(3),0,BLUE],
     /* scattered cover elsewhere */
     [-4.5,0,-21.5,0,GREEN],[2.0,0,-25.0,1,RED],[-11.0,0,-4.0,2,BLUE],[26.0,0,-3.0,3,GREEN],[26.0,0,6.5,0,RED],
-    [4.5,0,17.0,3,BLUE],[-8.5,0,22.0,0,RED],[24.5,0,22.5,1,GREEN],
+    [4.5,0,17.0,3,BLUE],[-8.5,0,22.0,0,RED],[24.1,0,22.5,1,GREEN],
     /* north and south of the truck, so that nobody sees across the whole open middle */
     [-3.0,0,-11.5,1,GREEN],[1.0,0,5.0,1,RED]
   ];
@@ -3833,7 +3834,7 @@ if (YARD){
   const g = new THREE.BoxGeometry(S,S,S);
   const list = [];
   const clusters = [
-    [-3.5,-3.0],[16.0,4.6],[16.0,-5.2],[-13.0,10.0],[8.0,-20.0],
+    [-3.5,-3.0],[3.2,10.4],[26.6,0.9],[-13.0,10.0],[8.0,-20.0],
     [22.0,14.0],[-20.0,-6.0],[3.0,26.0],[-25.5,24.0],[27.0,-24.0],[-2.0,12.0],[16.0,-22.0]
   ];
   for (const [cx,cz] of clusters){
@@ -4160,15 +4161,15 @@ if (YARD){
   });
   /* a couple leaning against containers */
   put(BOX, MC.wood, 11.0, 0.62, -14.2, 0, 0.1, 0.42, 1.2, 1.15, 0.11);
-  put(BOX, MC.wood, 11.1, 0.60,  4.6,  0, 0.0, -0.38, 1.2, 1.15, 0.11);
+  put(BOX, MC.wood, 11.1, 0.60,  1.4,  0, 0.0, -0.38, 1.2, 1.15, 0.11);
   addCollider(11.0, 0, -14.2, 1.2, 1.2, 0.6);
-  addCollider(11.1, 0,   4.6, 1.2, 1.2, 0.6);
+  addCollider(11.1, 0,   1.4, 1.2, 1.2, 0.6);
   mapRects.push({x:11.0,z:-14.2,w:1.2,d:0.6,c:CLUTTER_MAP});
-  mapRects.push({x:11.1,z:  4.6,w:1.2,d:0.6,c:CLUTTER_MAP});
+  mapRects.push({x:11.1,z:  1.4,w:1.2,d:0.6,c:CLUTTER_MAP});
 
   /* ---------- tyre stacks ---------- */
   bucket = standIns.tyre;
-  const tyreSpots=[[-6.8,4.2],[17.8,-9.6],[-18.2,-18.6],[24.6,17.2],[6.2,-11.4],[-25.4,-11.0]];
+  const tyreSpots=[[-6.8,4.2],[17.3,-13.0],[-18.2,-18.6],[24.6,17.2],[6.2,-11.4],[-25.4,-11.0]];
   tyreSpots.forEach(([px,pz])=>{
     const n=randI(2,5);
     for (let k=0;k<n;k++)

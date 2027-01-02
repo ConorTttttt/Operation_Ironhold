@@ -59,32 +59,108 @@
     const ground=world.groundAt(p.x,p.z,.5);
     return (ground===null||Math.abs(ground)<.05)&&world.ceilingAt(p.x,p.z,1)>body.standHeight+.3;
   }
-  /** Returns a function that finds a place a short walk from someone, or null when there is none. For a mate upstairs
-   *  it is the floor below. allow(p) is a quick check of a place. seen(p) is slow, so only TRIES places get that far. */
-  const TRIES=16,STEPS=[[1,0,1],[-1,0,1],[0,1,1],[0,-1,1],[1,1,1.5],[1,-1,1.5],[-1,1,1.5],[-1,-1,1.5]];
-  function placesBeside(world,body,from={x:0,z:24}){
-    const {side:SIDE,at,cell}=grid(world),open=new Uint8Array(SIDE*SIDE),cost=new Float32Array(SIDE*SIDE);
-    for(const p of reachable(world,body,from))open[cell(p.z)*SIDE+cell(p.x)]=1;
-    return (mate,{min=3,max=12,allow=()=>true,seen=()=>false,random=Math.random}={})=>{
-      let start=-1,least=2.5; // the open floor nearest to them
-      for(let j=cell(mate.z)-5;j<=cell(mate.z)+5;j++)for(let i=cell(mate.x)-5;i<=cell(mate.x)+5;i++){
-        const d=Math.hypot(at(i)-mate.x,at(j)-mate.z);if(i>=0&&j>=0&&i<SIDE&&j<SIDE&&open[j*SIDE+i]&&d<least){least=d;start=j*SIDE+i;}
+  /* Choosing where a new life starts. Every place on a list of candidates gets a score, as in most shooters, and the best
+   * that is really out of sight is taken. What counts, in points:
+   *   danger  how much of where the enemies are, or could run to within AHEAD metres, looks onto it or the steps around it
+   *   grave   how near and how recent the last deaths on the same side were, so nobody is fed into the same trap
+   *   near    how short the walk to a living teammate is
+   *   apart   being further than that walk from every teammate, which only a bad place beside them makes up for
+   *   far     how far the nearest enemy is, up to FAR metres
+   *   pocket  being in a corner with only one narrow way out
+   *   luck    a little chance, so that it can't be predicted */
+  const PICK=Object.freeze({danger:18,grave:3,near:3,apart:4,far:4,pocket:1.5,luck:.6}),AHEAD=[[4,.8],[9,.5]],FAR=35,MATE=32,GRAVE=12,
+    TRIES=16,CANDIDATES=90,FINAL=16,STEPS=[[1,0,1],[-1,0,1],[0,1,1],[0,-1,1],[1,1,1.5],[1,-1,1.5],[-1,1,1.5],[-1,-1,1.5]];
+  function chooser(world,body,from={x:0,z:24}){
+    const {side:SIDE,at,cell}=grid(world),open=new Uint8Array(SIDE*SIDE),wall=new Uint8Array(SIDE*SIDE),floor=reachable(world,body,from);
+    for(const p of floor)open[cell(p.z)*SIDE+cell(p.x)]=1;
+    // What is in the way of someone's eyes, as squares: rough, but thousands of times quicker than a real ray.
+    for(let j=0;j<SIDE;j++)for(let i=0;i<SIDE;i++)wall[j*SIDE+i]=!open[j*SIDE+i]&&world.blocked(at(i),at(j),EYE-.08,EYE+.08,.1)?1:0;
+    const spot=n=>({x:at(n%SIDE),z:at(Math.floor(n/SIDE))}),gap=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+    const looks=(a,b)=>{ // squares a and b
+      const ax=a%SIDE,az=(a-ax)/SIDE,bx=b%SIDE,dx=bx-ax,dz=(b-bx)/SIDE-az,n=Math.ceil(Math.max(Math.abs(dx),Math.abs(dz))*1.25),x=dx/n,z=dz/n;
+      for(let k=1,i=ax+x+.5,j=az+z+.5;k<n;k++,i+=x,j+=z)if(wall[(j|0)*SIDE+(i|0)])return false;
+      return true;
+    };
+    /** The open floor nearest to someone, or -1. For someone upstairs it is the floor below. */
+    function under(p){
+      let best=-1,least=2.5;
+      for(let j=cell(p.z)-5;j<=cell(p.z)+5;j++)for(let i=cell(p.x)-5;i<=cell(p.x)+5;i++){
+        const d=Math.hypot(at(i)-p.x,at(j)-p.z);if(i>=0&&j>=0&&i<SIDE&&j<SIDE&&open[j*SIDE+i]&&d<least){least=d;best=j*SIDE+i;}
       }
-      if(start<0)return null;
-      cost.fill(Infinity);cost[start]=0;const rings=[[start]],good=[]; // rings: by half squares walked
-      for(let d=0;d<rings.length;d++)for(const n of rings[d]||[]){
-        if(cost[n]*2<d)continue;
-        const i=n%SIDE,j=(n-i)/SIDE,p={x:at(i),z:at(j)};
-        if(cost[n]*STEP>=min&&Math.hypot(p.x-mate.x,p.z-mate.z)>=2&&allow(p))good.push(p);
-        for(const [a,b,far] of STEPS){
-          const m=n+a+b*SIDE,c=cost[n]+far;
-          if(i+a<0||j+b<0||i+a>=SIDE||j+b>=SIDE||!open[m]||a&&b&&!(open[n+a]&&open[n+b*SIDE])||c*STEP>max||c>=cost[m])continue;
-          cost[m]=c;(rings[c*2]??=[]).push(m);
+      return best;
+    }
+    const cost=new Uint16Array(SIDE*SIDE).fill(65535),EAST=STEPS.map(t=>t[0]),BY=STEPS.map(t=>t[0]+t[1]*SIDE),LONG=STEPS.map(t=>t[2]*2);let touched=[];
+    /** Every square within max metres' walk, as rings by half squares walked. */
+    function walk(starts,max){
+      for(const n of touched)cost[n]=65535;
+      touched=[...starts];const rings=[[...starts]],most=max/STEP*2;for(const n of starts)cost[n]=0;
+      for(let d=0;d<rings.length;d++){
+        const ring=rings[d]||=[];let kept=0;
+        for(const n of ring){
+          if(cost[n]!==d)continue;
+          ring[kept++]=n;const i=n%SIDE;
+          for(let k=0;k<8;k++){
+            const a=EAST[k],m=n+BY[k],c=d+LONG[k];
+            if(c>most||m<0||m>=open.length||!open[m]||c>=cost[m]||i+a<0||i+a>=SIDE||k>3&&!(open[n+a]&&open[m-a]))continue;
+            if(cost[m]===65535)touched.push(m);cost[m]=c;(rings[c]||=[]).push(m);
+          }
         }
+        ring.length=kept;
       }
-      for(let k=0;k<TRIES&&good.length;k++){
-        const i=Math.min(good.length-1,Math.floor(random()*good.length)),p=good[i];good[i]=good.at(-1);good.pop();
-        if(roomy(world,body,p)&&!seen(p))return {x:p.x,y:0,z:p.z,yaw:outlook(world,p,mate.yaw||0)};
+      return rings;
+    }
+    /** Where an enemy is and could soon be, as [square, weight]. */
+    function views(foe){
+      const n=under(foe);if(n<0)return [];
+      const rings=walk([n],AHEAD.at(-1)[0]),out=[[n,1]];
+      for(const [m,w] of AHEAD){const ring=rings[Math.round(m/STEP*2)]||[],some=Math.min(5,ring.length);
+        for(let k=0;k<some;k++)out.push([ring[Math.floor(k*ring.length/some)],w]);}
+      return out;
+    }
+    const pockets=new Map();
+    /** Whether the only way out of here is a narrow one. */
+    function pocket(n){
+      if(!pockets.has(n)){const edge=walk([n],7).slice(24).flat();pockets.set(n,edge.length<14);}
+      return pockets.get(n);
+    }
+    const around=[[0,0],[5,0],[-5,0],[0,5],[0,-5]];
+    /** A place for a new life, or null when none is allowed and out of sight.
+     *  mates, foes: who is standing where. graves: [{x,z,k}], k from 1 when new to 0 when forgotten.
+     *  places: more places that will do. max: furthest walk from a teammate. allow(p): a quick check. seen(p): a real one. */
+    return ({mates=[],foes=[],graves=[],places=[],min=3,max=MATE,allow=()=>true,seen=()=>false,random=Math.random})=>{
+      const near=new Map(),starts=mates.map(under).filter(n=>n>=0);
+      if(starts.length)walk(starts,max).forEach((ring,d)=>{if(d*STEP/2>=min)for(const n of ring)near.set(n,d*STEP/2);});
+      const list=[...near.keys()].filter(n=>allow(spot(n)));
+      for(let k=0;k<CANDIDATES&&k<list.length;k++){const i=k+Math.floor(random()*(list.length-k));[list[k],list[i]]=[list[i],list[k]];}
+      list.length=Math.min(list.length,CANDIDATES);
+      for(const p of places)if(allow(p))list.push(cell(p.z)*SIDE+cell(p.x));
+      if(!list.length)return null;
+      // Only the enemies nearest to the candidates are looked at closely.
+      const mid=spot(list[0]),watch=[...foes].sort((a,b)=>gap(a,mid)-gap(b,mid)).slice(0,5).map(views).filter(v=>v.length);
+      const danger=(n,steps)=>{
+        let safe=1;
+        for(const list of watch){let all=0,on=0;
+          for(const [v,w] of list)for(const m of steps){const k=m===n?w*2:w;all+=k;if(looks(v,m))on+=k;}
+          safe*=1-on/(all||1);}
+        return 1-safe;
+      };
+      const score=(n,p,d)=>{
+        const grave=Math.max(0,...graves.map(g=>g.k*(1-gap(g,p)/GRAVE))),mate=near.has(n)?1-near.get(n)/max:0;
+        return (near.size&&!near.has(n)?-PICK.apart:0)-PICK.danger*d-PICK.grave*grave+PICK.near*mate+PICK.far*Math.min(1,...foes.map(f=>gap(f,p)/FAR))+PICK.luck*random();
+      };
+      // All of them by the place itself, and then the better ones again with the steps around it.
+      const good=list.map(n=>{const p=spot(n);return {n,p,s:score(n,p,danger(n,[n]))};}).sort((a,b)=>b.s-a.s).slice(0,FINAL);
+      for(const g of good)g.s=score(g.n,g.p,danger(g.n,around.map(([a,b])=>g.n+a+b*SIDE).filter(m=>open[m]&&looks(g.n,m))));
+      good.sort((a,b)=>b.s-a.s);
+      for(const g of good.slice(0,8))if(pocket(g.n))g.s-=PICK.pocket;
+      good.sort((a,b)=>b.s-a.s);
+      let tries=TRIES;
+      for(const {n,p} of good){
+        if(!roomy(world,body,p))continue;
+        if(!tries--)break;
+        if(seen(p))continue;
+        const mate=near.has(n)&&mates.reduce((a,b)=>gap(b,p)<gap(a,p)?b:a),given=places.find(q=>q.x===p.x&&q.z===p.z);
+        return {x:p.x,y:0,z:p.z,yaw:mate?outlook(world,p,mate.yaw||0):given?.yaw??facing(world,p)};
       }
       return null;
     };
@@ -120,6 +196,18 @@
     }
     return p=>cost[cell(p.z)*SIDE+cell(p.x)]/10*STEP;
   }
+  /** Where two teams start: the two places furthest apart on foot, up to LONG_WAY metres, not in sight of each other, and as far from
+   *  `middle`, when there is a place to fight over, as each other. Null when there are not two. */
+  const LONG_WAY=85;
+  function findEnds(world,body,places,middle=null,from={x:0,z:24}){
+    const g=grid(world),has=new Set(reachable(world,body,from).map(p=>g.cell(p.z)*g.side+g.cell(p.x))),see=sight(world);
+    const to=places.map(p=>walkFrom(p,has,g));let best=null,most=-Infinity;
+    places.forEach((a,i)=>{for(let j=0;j<i;j++){
+      const b=places[j],way=to[i](b),score=Math.min(way,LONG_WAY+(way-LONG_WAY)*-.3)-(middle?Math.abs(to[i](middle)-to[j](middle))*1.5:0);
+      if(Number.isFinite(score)&&score>most&&!see(a,b)){most=score;best=[a,b];}
+    }});
+    return best;
+  }
   /** Up to `count` open circles of floor for modes that need a place to fight over, the one
    *  nearest the middle first and then as far from each other as the map allows. to(place) is how
    *  far it is to walk there. */
@@ -145,24 +233,25 @@
     }
     return out.map(z=>({...z,to:walkFrom(z,has,g)}));
   }
-  /** Whether someone standing at a could see someone standing at b. */
-  const sight=world=>(a,b)=>{
-    const d={x:b.x-a.x,y:(b.y||0)-(a.y||0),z:b.z-a.z},n=Math.hypot(d.x,d.y,d.z);if(n<.5)return true;
-    return world.worldRayDistance({x:a.x,y:(a.y||0)+EYE,z:a.z},{x:d.x/n,y:d.y/n,z:d.z/n},n)>=n-.01;
-  };
-  /** Options for a squad against the computer, who start where the mode says but come back beside each other. */
-  const squadOptions=(world,body)=>({beside:placesBeside(world,body),canSee:sight(world)});
   /** The map's own two sites for Plant the charge, the same in every room, or null when it has none or one can't be walked to. */
   function fixedSites(world,body,from={x:0,z:24}){
     if(!world.sites)return null;
     const g=grid(world),has=new Set(reachable(world,body,from).map(p=>g.cell(p.z)*g.side+g.cell(p.x)));
     return world.sites.every(([x,z])=>has.has(g.cell(z)*g.side+g.cell(x)))?world.sites.map(([x,z])=>({x,y:0,z,to:walkFrom({x,z},has,g)})):null;
   }
+  /** Whether someone standing at a could see someone standing at b. */
+  const sight=world=>(a,b)=>{
+    const d={x:b.x-a.x,y:(b.y||0)-(a.y||0),z:b.z-a.z},n=Math.hypot(d.x,d.y,d.z);if(n<.5)return true;
+    return world.worldRayDistance({x:a.x,y:(a.y||0)+EYE,z:a.z},{x:d.x/n,y:d.y/n,z:d.z/n},n)>=n-.01;
+  };
+  /** Options for a squad against the computer, who start where the mode says but come back beside each other. */
+  const squadOptions=(world,body)=>({choose:chooser(world,body),canSee:sight(world)});
   /** Options for DuoHost: places to appear, whether two of them can see each other, and protection. */
   function duelOptions(world,body,rules='duel',players=2){
     const pair=players===2&&rules!=='survival'&&world.half>30,spawnPoints=findSpawnPoints(world,body,undefined,pair?PAIR:undefined);
-    return {spawnPoints,zones:['duel','gungame'].includes(rules)?null:rules==='charge'&&fixedSites(world,body)||findZones(world,body,undefined,world.half>30?pair?PAIR:FOUR:undefined),protectTicks:PROTECT_TICKS,
-      beside:placesBeside(world,body),canSee:sight(world)};
+    const zones=['duel','gungame'].includes(rules)?null:rules==='charge'&&fixedSites(world,body)||findZones(world,body,undefined,world.half>30?pair?PAIR:FOUR:undefined);
+    return {spawnPoints,zones,ends:['duel','hold'].includes(rules)?findEnds(world,body,spawnPoints,zones?.[0]):null,protectTicks:PROTECT_TICKS,
+      choose:chooser(world,body),canSee:sight(world)};
   }
-  return Object.freeze({PAIR,FOUR,findSpawnPoints,findZones,placesBeside,duelOptions,squadOptions,ZONE});
+  return Object.freeze({PAIR,FOUR,findSpawnPoints,findZones,findEnds,chooser,duelOptions,squadOptions,ZONE});
 });
