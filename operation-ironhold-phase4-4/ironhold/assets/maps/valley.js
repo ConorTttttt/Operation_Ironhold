@@ -18,17 +18,18 @@
 const LEFT = [[75,-25],[67,-25.5],[61,-20],[55,-15],[49,-12],[46,-14],[41,-26],[34,-28],[2,-28.5],[-42.6,-28.5],[-43,-19],[-50,-21],[-56,-15],[-62,-7],[-69,2],[-75,5]];
 const RIGHT = [[75,-2],[68,6],[62,16],[56,20],[49,20],[46,20],[40,27],[30,28],[2,28.5],[-42.6,28.5],[-43,5],[-50,6],[-55,15],[-60,25],[-66,27.5],[-75,27.5]];
 const edge = (line, z) => { for (let i=1;i<line.length;i++){ const [a,p] = line[i-1], [b,q] = line[i]; if (z<=a && z>=b) return p+(q-p)*(a-z)/((a-b)||1); } return line[line.length-1][1]; };
-const WALL = 5, UP = 3, TOWER = 6.4, LOFT = 3.2;         // the compound's south wall, the farmhouse's upper floor, the sniper tower, the barn's loft
+const WALL = 5, UP = 2.6, TOWER = 6.4, LOFT = 3.2;         // the compound's south wall, the farmhouse's upper floor, the sniper tower, the barn's loft
 const PIPE = {r:.62, y:.47};                            // the drain's middle, above the ground
 /* [x, z] of the lamps, by what they hang from */
 const SODIUM = [1,.56,.20], COOL = [.72,.88,1], WARM = [1,.72,.42];
 const LAMPS = [
-  {at:[9.5,5.6,50.6], color:SODIUM, strength:62, kind:'mast', dir:[-.25,-1,.45], cone:64},        // the checkpoint
+  {at:[9.2,5.6,54], color:SODIUM, strength:58, kind:'mast', dir:[-.35,-1,.3], cone:50},        // the checkpoint
   {at:[12.4,2.5,53], color:WARM, strength:7, kind:'bulb'},
   {at:[17,8.9,20], color:WARM, strength:10, kind:'bulb'},                                           // the sniper tower, under its roof
   {at:[17.2,5.6,13.4], color:COOL, strength:80, kind:'mast', dir:[0,-1,.5], cone:62},              // the main gate, lit like a stage
   {at:[17,3.9,7], color:SODIUM, strength:22, kind:'bulb'},
   {at:[-6.1,1.9,12.9], color:[1,.16,.08], strength:1.1, kind:'dot'},                                // over the drain
+  {at:[-6.45,.86,9.4], color:WARM, strength:.55, kind:'work'},{at:[-3,.98,7.4], color:WARM, strength:.55, kind:'work'},{at:[.45,.86,4.6], color:WARM, strength:.5, kind:'work'},   // in the drain
   {at:[-15.6,4.6,-4.5], color:SODIUM, strength:44, kind:'bracket', face:[1,0]},                     // barracks
   {at:[-15.6,4.6,-15.5], color:SODIUM, strength:44, kind:'bracket', face:[1,0]},
   {at:[13,2.9,-12], color:WARM, strength:14, kind:'bulb'},{at:[17.8,2.9,-12], color:WARM, strength:12, kind:'bulb'},   // the office
@@ -40,7 +41,7 @@ const LAMPS = [
   {at:[-3.4,5.6,-40.8], color:SODIUM, strength:64, kind:'mast', dir:[-.3,-1,.3], cone:62},          // the north gate
   {at:[-8,6.4,-52], color:COOL, strength:62, kind:'mast', dir:[.3,-1,-.1], cone:60},                // the road out
   {at:[14.4,1.15,-64.6], color:[1,.88,.66], strength:60, kind:'head', dir:[-.55,-.1,1], cone:24},{at:[15.9,1.15,-64.2], color:[1,.88,.66], strength:60, kind:'head', dir:[-.45,-.1,1], cone:24}
-];
+].map(l => l.kind==='bulb' || l.kind==='work' ? {...l, cone:180} : l);
 /* [x, y, z, quarter turns, 0 red 1 green 2 blue] */
 const CONTAINERS = [[-7.6,0,-7.4,0,1],[-7.6,2.85,-7.4,0,0],[4.6,0,-11.6,0,2],[-10.2,0,-22.6,1,0],[1.6,0,-28.6,1,1],[22.6,0,-21.6,1,2],[-20,0,-32.6,0,1],[-20,2.85,-32.6,2,2],[3.6,0,-49.6,1,0]];
 /* tall grass, [x0, z0, x1, z1]: whoever crouches in it can't be made out */
@@ -83,7 +84,7 @@ function build(kit){
     glass : std('glass', 0x26323a, .12, .10, {transparent:true, opacity:.46, side:THREE.DoubleSide})
   };
   M.net = M.sheetd; M.board = M.card;
-  M.plaster.color.multiplyScalar(1.7); M.rock.color.multiplyScalar(1.5);
+  M.plaster.color.multiplyScalar(1.7); M.rock.color.multiplyScalar(3.4); M.dark.color.multiplyScalar(1.9); M.drain.color.multiplyScalar(2.2); M.brick.color.multiplyScalar(1.4);
   for (const [m, n] of [[M.brick,'brick'],[M.sheet,'sheet']]) relief.push([m, picture(n+'_n', false)]);
   const glow = (r,g,b) => new THREE.MeshBasicMaterial({color:new THREE.Color(r,g,b), toneMapped:false, userData:{glows:true}});
   const lit = {sodium:glow(7.5,3.7,1.0), cool:glow(5,6.2,7), warm:glow(5.5,3.7,1.8), head:glow(15,13,9.5), red:glow(9,.3,.14), pane:glow(.95,.60,.26)};
@@ -199,7 +200,7 @@ function build(kit){
     /* red: mud and gravel, green: concrete, blue: how wet */
     for (let i=1;i<ROAD.length;i++) for (let t=0;t<1;t+=.06){ const [az,ax]=ROAD[i-1],[bz,bx]=ROAD[i], px=ax+(bx-ax)*t, pz=az+(bz-az)*t; if (pz<1.5 && pz>-42) continue; for (const s of [-1.1,1.1]) blob(px+s+rand(-.2,.2),pz,rand(1.1,1.7),'255,0,0',.32); blob(px,pz,2.6,'255,0,0',.10); }
     for (let i=0;i<90;i++) blob(rand(-30,30),rand(-78,78),rand(.8,3.4),'255,0,0',rand(.15,.5));
-    x.fillStyle = 'rgb(0,255,0)'; x.fillRect(X(-28),Z(-42),(56)*K,44*Kz); x.fillRect(X(14.4),Z(2),5.2*K,10*Kz);
+    x.fillStyle = 'rgb(0,255,0)'; x.fillRect(X(-28),Z(-42),(56)*K,44*Kz); x.fillRect(X(14.4),Z(2),5.2*K,10*Kz); x.fillRect(X(-6.7),Z(2),7.4*K,10*Kz);
     for (const [z0,z1] of [[75,2],[-42,-75]]) for (const L of [LEFT,RIGHT]) for (let z=z0;z>z1;z-=1.2) blob(edge(L,z),z,rand(1.2,2.6),'255,0,0',.5);
     for (let i=0;i<120;i++) blob(rand(-30,30),rand(-78,78),rand(.6,2.6),'0,0,255',rand(.2,.8));
     const zones = finishTex(c,null,false); zones.wrapS = zones.wrapT = THREE.ClampToEdgeWrapping;
@@ -270,7 +271,8 @@ function build(kit){
   }
   /** A dry stone wall, 1.05 m: enough to crouch behind. */
   function stones(along, at, a, b, h=1.05){
-    const l=b-a; for (let y=0;y<h-.1;y+=.26) for (let u=a+rand(0,.2);u<b-.15;){ const w=Math.min(rand(.34,.74),b-u), g=new THREE.DodecahedronGeometry(.5,0); g.scale(w*1.02,.33,rand(.44,.56)); along==='x' ? look(g,M.rock,u+w/2,y+.13,at+rand(-.04,.04),0,rand(-.2,.2),0,y>h-.5) : look(g,M.rock,at+rand(-.04,.04),y+.13,u+w/2,0,PI/2+rand(-.2,.2),0,y>h-.5); u+=w; }
+    const l=b-a; along==='x' ? bit(l-.2,h-.16,.34,(a+b)/2,0,at,M.rock) : bit(.34,h-.16,l-.2,at,0,(a+b)/2,M.rock);
+    for (let y=0;y<h-.1;y+=.26) for (let u=a+rand(0,.2);u<b-.15;){ const w=Math.min(rand(.34,.74),b-u), g=new THREE.DodecahedronGeometry(.5,0); g.scale(w*1.02,.33,rand(.44,.56)); along==='x' ? look(g,M.rock,u+w/2,y+.13,at+rand(-.04,.04),0,rand(-.2,.2),0,y>h-.5) : look(g,M.rock,at+rand(-.04,.04),y+.13,u+w/2,0,PI/2+rand(-.2,.2),0,y>h-.5); u+=w; }
     hull(along==='x'?l:.5,h,along==='x'?.5:l, along==='x'?(a+b)/2:at,0,along==='x'?at:(a+b)/2, M.rock, {map:LOW});
   }
   /** A boulder one can hide behind. */
@@ -287,6 +289,7 @@ function build(kit){
     if (kind==='mast'){ rod(.10,y+.25, x+.5,(y+.25)/2,z, M.steel,'y',8,.06); bit(.9,.07,.07, x+.1,y+.12,z, M.steel); bit(.5,.12,.3, x,y+.04,z, M.iron); bit(.4,.04,.22, x,y,z, bulb); hull(.22,y,.22, x+.5,0,z, M.steel, {ground:false}); }
     else if (kind==='bracket'){ bit(.4,.12,.3, x,y+.03,z, M.iron); bit(.3,.04,.2, x,y,z, bulb); bar(.03,[x-face[0]*.5,y+.2,z-face[1]*.5],[x,y+.12,z],M.iron); }
     else if (kind==='bulb'){ look(new THREE.ConeGeometry(.24,.16,12,1,true), M.iron, x,y+.10,z); look(new THREE.SphereGeometry(.07,8,6), bulb, x,y,z); }
+    else if (kind==='work'){ bit(.10,.05,.10, x,y,z, M.iron); look(new THREE.SphereGeometry(.03,8,6), lit.warm, x,y-.02,z); }
     else if (kind==='dot') look(new THREE.SphereGeometry(.045,8,6), bulb, x,y,z);
     else if (kind==='head') look(new THREE.CylinderGeometry(.11,.11,.05,12), bulb, x,y,z, PI/2,0,0);
   }
@@ -301,9 +304,9 @@ function build(kit){
     const H=3.2, run=(a,b) => { wall(b-a,H,.3,(a+b)/2,0,49,MAT.concrete,{map:WALLS,ground:false}); for (let k=a+.2;k<=b;k+=2.6) bar(.03,[k,H,49],[k,H+.55,49.25],M.iron); for (const v of [.2,.4,.55]) bar(.012,[a,H+v,49+v*.45],[b,H+v,49+v*.45],M.iron,4); };
     run(-13,2.6); run(8.4,20.5); for (const x of [2.45,8.55]){ wall(.5,3.7,.6,x,0,49,MAT.concrete,{ground:false}); }
     gate('road','x',49,2.7,8.3,3.1,M.green); wayThrough('x',49,[2.7,8.3,0,3.1],.3,{top:false});
-    bags('x',2.2,52.4,2.6); bags('z',1,53.4,1.6); barrier(8.8,55.4,0); bit(.35,1.05,.35, 9,0,51.2, M.yellow); bit(5.6,.11,.1, 6.2,1.0,51.2, M.white,0,0,-.5); for (let i=0;i<5;i++) bit(.5,.12,.11, 4.6+i*.9,1.0,51.2, M.red,0,0,-.5); hull(.4,1.1,.4,9,0,51.2,M.yellow);
-    const x0=10.6,x1=14.2,z0=51.2,z1=54.8,T=.2; cut('x',z1,x0,x1,0,2.7,T,M.plaster,[[11.6,12.9,0,2.2]]); cut('x',z0,x0,x1,0,2.7,T,M.plaster,[]); cut('z',x0,z0+.1,z1-.1,0,2.7,T,M.plaster,[[52,53.6,1.05,2.1]]); cut('z',x1,z0+.1,z1-.1,0,2.7,T,M.plaster,[]);
-    trim('x',z1,[11.6,12.9,0,2.2],M.blue); trim('z',x0,[52,53.6,1.05,2.1],M.blue); wall(4.4,.2,4.4,(x0+x1)/2,2.7,(z0+z1)/2,M.tar,{collide:false,ceiling:true});
+    bags('x',2.2,52.4,2.6); bags('z',1,53.4,1.6); barrier(8.8,55.4,0); bit(.35,1.05,.35, 9,0,51.2, M.yellow); for (let i=0;i<10;i++){ const P=k => [9-k*.34,1.05+k*.42,51.2]; bar(.06,P(i),P(i+1),i%2?M.red:M.white); }   // the barrier, left open hull(.4,1.1,.4,9,0,51.2,M.yellow);
+    const x0=10.6,x1=14.2,z0=51.2,z1=54.8,T=.2; cut('x',z1,x0,x1,0,2.7,T,M.plaster,[[11.4,12.9,0,2.35]]); cut('x',z0,x0,x1,0,2.7,T,M.plaster,[]); cut('z',x0,z0+.1,z1-.1,0,2.7,T,M.plaster,[[52,53.6,1.05,2.1]]); cut('z',x1,z0+.1,z1-.1,0,2.7,T,M.plaster,[]);
+    trim('x',z1,[11.4,12.9,0,2.35],M.blue); trim('z',x0,[52,53.6,1.05,2.1],M.blue); wall(4.4,.2,4.4,(x0+x1)/2,2.7,(z0+z1)/2,M.tar,{collide:false,ceiling:true});
     bit(.5,.8,.16,12.4,1.1,z0+.2,M.iron); bit(.10,.10,.06,12.3,1.55,z0+.3,lit.red); bit(.10,.10,.06,12.5,1.55,z0+.3,lit.sodium); sign(['GATE'],.5,.16,12.4,2.02,z0+.13,0); wall(1,.78,.6,13.4,0,53.8,M.wood); sign(['CHECKPOINT 3','STOP AND WAIT'],2.2,.8,12.4,2.4,z1+.13,0,{back:'#173246',wear:30});
     heap(17,0,52.4,.1); drum(15.6,0,51.4,1); drum(16,0,50.4,2); pallet(-9.4,0,50.6,1.2,M.net); pallet(-7.8,0,50.5,.9,M.white);
   }
@@ -312,11 +315,11 @@ function build(kit){
      2. The fields: a farmhouse to look out from, a barn and a tower to look out for
      ========================================================================= */
   { /* the farmhouse, half of its roof gone. Stairs along its west wall */
-    const x0=-24, x1=-15, z0=35.4, z1=42.6, T=.34, H=UP+2.5;
+    const x0=-24, x1=-15, z0=35.2, z1=42.6, T=.34, H=UP+2.5;
     cut('x',z1,x0-.17,x1+.17,0,H,T,M.brick,[[-18.4,-16.8,0,2.3]]); cut('x',z0,x0-.17,x1+.17,0,H,T,M.brick,[[-21.4,-19.4,UP+.85,UP+2.1],[-18.2,-16.2,UP+.85,UP+2.1]]);
     cut('z',x1,z0+.17,z1-.17,0,H,T,M.brick,[[36.6,38,0,2.3],[39.6,41.2,UP+.85,UP+2.1]]); cut('z',x0,z0+.17,z1-.17,0,H,T,M.brick,[]);
     trim('x',z1,[-18.4,-16.8,0,2.3],M.wood); trim('z',x1,[36.6,38,0,2.3],M.wood); for (const h of [[-21.4,-19.4,UP+.85,UP+2.1],[-18.2,-16.2,UP+.85,UP+2.1]]) trim('x',z0,h,M.wood,{bars:0}); trim('z',x1,[39.6,41.2,UP+.85,UP+2.1],M.wood);
-    climb('z',42,36.8,-23.7,-22.4,0,UP,M.wood,{rails:[1]}); floor(7.2,.2,6.9,-18.75,UP-.2,39,M.wood); floor(1.5,.2,1.3,-23.05,UP-.2,36.15,M.wood); railing('z',-22.3,37,42.4,UP,M.wood,.95);
+    climb('z',40.9,36.5,-23.7,-22.4,0,UP,M.wood,{rails:[1]}); floor(7.2,.2,7.1,-18.75,UP-.2,38.9,M.wood); floor(1.5,.2,1.2,-23.05,UP-.2,35.95,M.wood); railing('z',-22.3,37,42.4,UP,M.wood,.95);
     look(block(4.9,.14,7.9,M.dark),M.dark,-22,H+.95,39,0,0,.42); hull(4.6,.3,7.4,-22,H+1.2,39,M.dark,{collide:false}); for (let i=0;i<5;i++) bar(.06,[-19.6,H+1.9,36+i*1.5],[-15+rand(-1.6,.2),H+.1+rand(0,.5),36+i*1.5],M.dark);
     wall(1.6,.8,.8,-16.6,0,41.4-2.6,M.wood,{map:LOW}); crate(-16,UP,41.6,.1); pallet(-21,0,36.6,1,M.card); stones('z',-13.4,36,40); stones('x',46.6,-13,-7);
   }
@@ -384,7 +387,7 @@ function build(kit){
     /* something to step behind as one comes out of the drain */
     heap(2.8,0,-.4,1.55); crate(-3.1,0,-.6,.05); bags('x',-.3,-3.4,3.4,1.15); pallet(5,0,.6,1.3,M.net); pallet(9.4,0,.2,1.2,M.card); pallet(-11.4,0,-1,1.3,M.white);
     for (const [x,z,t] of [[-12.4,-11.4,1],[7.6,-20.4,1],[-3.6,-22.6,1],[15.4,-20,1],[-8.4,-33.6,1],[4.4,-5.4,0]]) barrier(x,z,t);
-    for (const [x,z,t] of [[24.6,-9.4,1.5],[-7,-39.4,.1],[24.6,-25.4,.1],[-13.6,-17.8,1.55],[9.2,-24.8,.05]]) heap(x,0,z,t);
+    for (const [x,z,t] of [[24.6,-9.4,1.5],[-3.4,-34.4,1.5],[24.6,-25.4,.1],[-13.6,-17.8,1.55],[9.2,-24.8,.05]]) heap(x,0,z,t);
     for (const [x,z,c] of [[-5.9,-17.2,0],[-5.8,-16.2,2],[21.4,-13,1],[21.3,-14,1],[6.9,-34.6,3],[6.8,-35.6,3],[-25.6,-38.4,2],[-24.6,-38.8,0],[22.8,-3.8,1],[6.6,-15.4,0],[-14.6,-32.6,2]]) drum(x,0,z,c);
     for (const [x,z,h,m] of [[11.4,-18.4,1.3,M.net],[12.8,-18.3,1,M.card],[-17.6,-22.4,1.3,M.net],[-1,-39.6,1.2,M.card],[25.6,-17.6,1.3,M.white],[-12.4,-39.8,1.1,M.net],[5.6,-25.4,1.2,M.card]]) pallet(x,0,z,h,m);
   }
@@ -410,8 +413,10 @@ function build(kit){
 
   /* ---- tall grass: crossed blades, thick where GRASS says and thin elsewhere ---- */
   {
-    const [c,x] = cvs(128); for (let i=0;i<46;i++){ const px=rand(8,120), l=rand(46,120), b=rand(-22,22), v=rand(.6,1.25); x.strokeStyle=`rgb(${104*v|0},${112*v|0},${62*v|0})`; x.lineWidth=rand(2,4.4); x.beginPath(); x.moveTo(px,128); x.quadraticCurveTo(px+b*.2,128-l*.6,px+b,128-l); x.stroke(); }
+    const [c,x] = cvs(128); for (let i=0;i<46;i++){ const px=rand(8,120), l=rand(46,120), b=rand(-22,22), v=rand(.6,1.25); x.strokeStyle=`rgb(${84*v|0},${94*v|0},${52*v|0})`; x.lineWidth=rand(2,4.4); x.beginPath(); x.moveTo(px,128); x.quadraticCurveTo(px+b*.2,128-l*.6,px+b,128-l); x.stroke(); }
     const blades = std('cloth', 0xffffff, 1, 0, {map:finishTex(c,null,true), alphaTest:.45, side:THREE.DoubleSide}); blades.map.wrapS = blades.map.wrapT = THREE.ClampToEdgeWrapping;
+    blades.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0')); };   // lit from above on both sides
+    blades.customProgramCacheKey = () => 'valley-grass';
     const tuft = (px,pz,h) => { for (const a of [0,PI/2]){ const g=new THREE.PlaneGeometry(h*1.25,h); g.translate(0,h/2,0); const n=g.attributes.normal; for (let i=0;i<4;i++) n.setXYZ(i,0,1,0); look(g,blades,px,-.03,pz,0,a+rand(0,1.5),0,false); } };
     for (const [x0,z0,x1,z1] of GRASS){ for (let px=x0+.3;px<x1;px+=.62) for (let pz=z0+.3;pz<z1;pz+=.62) tuft(px+rand(-.25,.25),pz+rand(-.25,.25),rand(.85,1.2)); mapRects.push({x:(x0+x1)/2,z:(z0+z1)/2,w:x1-x0,d:z1-z0,c:'#26382a'}); }
     for (let i=0;i<520;i++){ const north=dice()<.3, pz=north?rand(-73,-44):rand(13,73), l=edge(LEFT,pz)+.5, r=edge(RIGHT,pz)-.5; tuft(rand(l,r),pz,rand(.22,.42)); }
@@ -426,7 +431,7 @@ function build(kit){
   for (const {mat, cast, list} of looks.values()){
     const m = new THREE.Mesh(mergeGeoms(list.map(g => g.index ? g.toNonIndexed() : g)), mat), glows = mat.isMeshBasicMaterial;
     m.geometry.computeBoundingBox(); const {min, max} = m.geometry.boundingBox; slices.push([m, min.z, max.z]);
-    m.userData.area = true; m.castShadow = cast && !glows && !mat.transparent && !mat.alphaTest; m.receiveShadow = !glows; scene.add(m);
+    m.userData.area = m.userData.slice = true; m.castShadow = cast && !glows && !mat.transparent && !mat.alphaTest; m.receiveShadow = !glows; scene.add(m);
   }
   kit.slices(slices);
   { /* every sign in one picture, as in night.js */
@@ -447,17 +452,17 @@ function build(kit){
 }
 window.IronholdMaps.define('valley', {
   half:75, across:32, see:66, minimap:34,
-  crawls:[[-6.6,6.4,-5.4,12.9],[-6.6,6.4,.6,7.6],[-.6,1.1,.6,7.6]], grass:GRASS, moon:[[-29,13,29,48.5,.55]],
+  crawls:[[-6.6,6.4,-5.4,12.9],[-6.6,6.4,.6,7.6],[-.6,1.1,.6,7.6]], grass:GRASS, moon:[[-24,35.2,-15,42.6,0],[-25,14.2,-16,19.6,0],[-29,13,29,48.5,.55]],
   /* the moon, low in the north-west: it shows the towers against the sky */
   sun:{dir:[-.46,.70,-.28], color:0xa3bbe8, strength:.95},
   hemi:{sky:0x5c6f92, ground:0x3a3c40, strength:.34}, bounce:{color:0x58647c, strength:.10}, fill:{color:0x5f7396, strength:.12},
   sky:{zenith:'#0e131b', high:'#151c27', mid:'#202a37', low:'#324050', haze:'#3b4757', ground:'#1a1f26', cloudDark:'#171d26', cloudLight:'#3a4555', night:1, cover:.24},
-  fog:{color:0x18202b, density:.0225},
-  exposure:1.42, dust:.3, lamps:LAMPS, puddles:[], slab:false, fence:false, district:false,
+  fog:{color:0x121924, density:.0225},
+  exposure:1.42, dust:.3, lamps:LAMPS, puddles:[], slab:false, fence:false, district:false, skyline:false,
   surfaces:['concrete','containers','crates','guns','rust','fence'],
   containers:CONTAINERS, props:[],
   /* only the mission is played here, and its guards have rounds of their own */
-  routes:Array.from({length:10}, (_, i) => [[i-5,24],[i-5,26]]), upper:[], deck:UP,
+  routes:Array.from({length:10}, (_, i) => [[(i%5)*1.5-3,i<5?-25:-26.5],[(i%5)*1.5-3,-24]]), upper:[], deck:UP,
   words:{sector:'SECTOR 12', place:'KESSEL VALLEY', title:['KESSEL','VALLEY'], end:'SECTOR 12 — KESSEL VALLEY'},
   sound:{tail:1.7, wet:.42, wind:.06, hum:0},
   shafts:[],

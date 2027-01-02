@@ -2885,7 +2885,7 @@ const farOff = [skyDome];           // what surrounds the yard, for reflections
   g.setIndex(idx);
   const sl = new THREE.Mesh(g, SMOKE.noHaze(new THREE.MeshBasicMaterial({ vertexColors:true, side:THREE.DoubleSide })));
   sl.frustumCulled = false;
-  scene.add(sl); farOff.push(sl);
+  if (MAP.skyline){ scene.add(sl); farOff.push(sl); }
 }
 
 /* =========================================================================
@@ -12370,6 +12370,7 @@ if (!localMP || localMP.solo && !localMP.own?.map){
   const Maps = window.IronholdMaps, row = $('mapRow'), title = document.createElement('h3');
   title.textContent = 'MAP'; row.append(title); row.hidden = false; $('regunBtn').textContent = 'CHANGE GUNS OR MAP';
   for (const m of Maps.LIST){
+    if (m.mission) continue;
     const b = document.createElement('button'); b.type = 'button'; b.textContent = m.name; b.dataset.map = m.id;
     b.setAttribute('aria-pressed', String(m.id===MAP.id));
     b.addEventListener('click', () => {
@@ -12596,7 +12597,7 @@ function keepStillShadows(still){
      them are worth it: userData.hides, whose every face must also be one of its own. */
   const flat = new Map(), noMove = new THREE.Matrix4();
   for (const o of scene.children){
-    if (!o.isMesh || o.isInstancedMesh || !shown(o) || !isSolid(o.material) || !o.material.isMeshStandardMaterial ||
+    if (!o.isMesh || o.isInstancedMesh || !shown(o) || !isSolid(o.material) || !o.material.isMeshStandardMaterial || o.userData.slice ||
         o.material===MAT.floor || o.userData.standIn || o.renderOrder!==0 || !o.matrixWorld.equals(noMove)) continue;
     const g = o.geometry;
     if (o.userData.hides) put(flat, o.material.side, {geometry:o.userData.hides});

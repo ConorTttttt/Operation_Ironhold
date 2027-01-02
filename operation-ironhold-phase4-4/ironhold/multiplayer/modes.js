@@ -56,6 +56,8 @@
     {id:'survival',name:'Survival',group:'Together against the computer',sides:'squad',rules:'survival',least:1,bots:false,
       note:'Waves of soldiers that keep getting harder. Take guns and ammo from the bodies. How many waves can you beat?',
       play:play({waves:true,matchTicks:864000,respawnTicks:0,supply:'coop',goal:'STAY ALIVE',hint:'BEAT AS MANY WAVES AS YOU CAN'})},
+    mission('rescue','Rescue from Kessel valley','valley','Cross the valley past its snipers, crawl into the compound through a drain, free two hostages and fight your way out with them.',
+      {quiet:true,goal:'FREE THE HOSTAGES',hint:'STAY UNSEEN UNTIL YOU HAVE THEM. THEN RUN'}),
     mission('raid','Raid the yard','yard','Blow up the radio truck, the guard post and the warehouse. Then hold the south gate until your truck is here.',
       {goal:'RAID THE YARD',hint:'THREE CHARGES, THEN HOLD THE SOUTH GATE'}),
     mission('stealth','Stealth at Railhead','night','Sneak through Railhead at night with silenced guns and a knife. Set three charges and get out before the guards raise the alarm.',

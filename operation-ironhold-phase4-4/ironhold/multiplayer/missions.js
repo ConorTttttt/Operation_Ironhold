@@ -9,15 +9,26 @@
  *   brief, out   the line on the start screen, and what to do once everything is done
  *   starts       where it begins: {x, y, z, yaw}, one for each player
  *   targets      what to do, in steps. Everything with the same step can be done in any order; the next step opens after it
- *     do         'set' a charge, 'take' something, or 'hold' a place for `secs` seconds
+ *     do         'set' a charge, 'take' something, 'use' something, 'hold' a place for `secs` seconds, 'reach' a place with
+ *                everyone (together: the hostages too), or 'kill' the guards in `who`
  *     name, what the letter on its marker, and what it is called
  *     at, y, r   where to stand, and how near
  *     charge     where the charge or the thing itself is, [x, y, z]
  *     back       where everyone starts again after it
  *     alarm      true when doing it sets off the alarm for good
+ *     words      {task, use, bar, done} in place of the usual ones; ticks: how long it takes
+ *     gate       a charge that goes off when target number `gate` is done, instead of at the end
+ *     frees      true when it frees the hostages; people: where they stand when everyone starts again after it
  *   exit         {at, radius} of the way out, or null when the last target ends it
  *   guards       from: the fewest players he is there for. round: places with fixed stops, so that they can be watched and
  *                timed. Which way a stop faces is in radians: 0 north, turning left. gun: his gun's number
+ *                far: how many times as far as others he sees. stays: he never leaves his post
+ *
+ * A mission one travels through also has: journey, true. face, which way everyone looks after a checkpoint. opening, the
+ * line under its title. radio, lines said one after another: {say, after: the target that must be done, north: someone
+ * must be past this z}. hostages, {name, at, face in degrees}. gates, {id on the map, after: the target that opens it}.
+ * relief, where more men come from: {step, at}. Its guards have a `step`, from which on they are there instead of the earlier
+ * ones. That may be one more than the last target's, for the way to the exit.
  */
 (function(root,factory){
   const api=factory();
@@ -31,6 +42,68 @@
   const M4=0,PUMP=1,PISTOL=2,SNIPER=3,WR62=4;
 
   const LIST=[
+    /* One journey from south to north, where each task opens the way to the next. Quiet until the hostages are free. */
+    {id:'rescue',map:'valley',title:'RESCUE FROM KESSEL VALLEY',quiet:true,journey:true,face:N,opening:'FIND THE HOSTAGES',out:'AND BOTH HOSTAGES TO THE LORRY',
+      brief:'CROSS THE VALLEY, CRAWL INTO THE COMPOUND AND FREE TWO HOSTAGES. STAY UNSEEN UNTIL THEN, AND BRING THEM OUT WITH YOU',
+      starts:starts(-.35,[-17,71.5],[-15.4,71.6],[-17,73.2],[-15.4,73.2]),
+      radio:[
+        {say:'You are on the ground. Two of our people are held in the compound at the far end of this valley. Follow the track north.'},
+        {say:'Checkpoint ahead. Two guards, and the switch for the gate is in the hut. Knives and silencers.',north:65},
+        {say:'You are through. Stop there. Two snipers watch these fields, one in the tower by the road and one up in the barn on your left.',after:0},
+        {say:'The moon is on the open ground and they will see you cross it. Keep to the tall grass. The farmhouse has a view of both.',north:46},
+        {say:'Both snipers are down. Nice work. The main gate is shut, so go in through the drain under the wall.',after:1},
+        {say:'It is a tight fit. Crouch and crawl, and listen before you climb out.',after:2},
+        {say:'You are inside. The key to the cells is in the guard office on the right. Put a charge on the north gate as well. That is your way out.',after:3},
+        {say:'The cells are in the brick building at the back. The moment that door opens they will all know, so be ready to run.',after:4},
+        {say:'The gate is down. Go north and keep those two close. There is a lorry waiting at the end of the road.',after:6},
+        {say:'You can see the lorry from there. One last push.',after:7}
+      ],
+      hostages:[{name:'VOSS',at:[17.2,-35.6],face:180},{name:'REYES',at:[18.8,-36.2],face:160}],
+      targets:[
+        {step:0,do:'use',name:'1',what:'THE CHECKPOINT',at:[12.4,52.3],r:1.5,words:{task:'OPEN THE GATE FROM THE GUARD HUT',use:'OPEN THE GATE',bar:'OPENING THE GATE',done:'THE GATE IS OPEN'},back:[[10,47],[11.4,47],[12.8,47],[14.2,47]]},
+        {step:1,do:'kill',name:'2',what:'THE TWO SNIPERS',who:[0,1],words:{done:'BOTH SNIPERS ARE DOWN'},back:[[-4,19.4],[-2.6,19.4],[-4,17.4],[-2.6,17.4]]},
+        {step:2,do:'use',name:'3',what:'THE DRAIN',at:[-6,13],r:1.6,ticks:210,words:{task:'CUT OPEN THE DRAIN UNDER THE WALL',use:'CUT THE GRATE',bar:'CUTTING THE GRATE',done:'THE DRAIN IS OPEN'},back:[[-6,13.6],[-7.4,13.6],[-4.6,13.6],[-7.4,15]]},
+        {step:3,do:'reach',name:'4',what:'THE COMPOUND',at:[0,-1.4],r:2.8,words:{task:'CRAWL THROUGH THE DRAIN INTO THE COMPOUND',done:'YOU ARE INSIDE'},back:[[0,.9],[-1.3,1],[1.1,1],[0,-1.2]]},
+        {step:4,do:'take',name:'A',what:'THE KEY TO THE CELLS',at:[18,-11],r:1.7,charge:[18.1,.78,-10],back:[[17.5,-11.6],[16.3,-11.6],[17.5,-12.8],[16.3,-12.8]]},
+        {step:4,do:'set',name:'B',what:'THE NORTH GATE',at:[-9.6,-40.8],r:1.8,charge:[-9.9,0,-41.5],gate:6,back:[[-9.6,-39.6],[-11.2,-39],[-9.6,-38.2],[-8,-38.2]]},
+        {step:5,do:'use',name:'C',what:'THE HOSTAGES',at:[17.9,-33.2],r:1.7,frees:true,alarm:true,words:{task:'FREE THE HOSTAGES FROM THE CELLS',use:'UNLOCK THE CELL',bar:'UNLOCKING THE CELL',done:'THE HOSTAGES ARE FREE'},
+          back:[[14,-31.4],[15.4,-31.4],[14,-30],[15.4,-30]],people:[[17,-32.4],[18.6,-32.4]]},
+        {step:6,do:'reach',name:'D',what:'THE ROAD',at:[-3,-55.4],r:4,words:{task:'LEAD THE HOSTAGES OUT THROUGH THE NORTH GATE',done:'YOU ARE OUT OF THE COMPOUND'},back:[[-3,-55],[-4.4,-55],[-1.6,-55.6],[-5.8,-55]],people:[[-6.8,-53.6],[-7.8,-54.8]]}
+      ],
+      exit:{at:[12.6,-66],radius:4.5},
+      gates:[{id:'road',after:0},{id:'grate',after:2},{id:'north',after:6},{id:'cells',after:6}],
+      relief:[{step:0,at:[[24.5,14],[-21,28],[22,43.5],[-15,22],[23,24]]},{step:3,at:[[-25.6,-21],[25.6,-36],[25.8,-12],[-23,-40],[22.6,-6],[-14.6,.2]]},
+        {step:6,at:[[-25.6,-21],[25.8,-12],[-23,-40],[-14.6,.2],[2,-62],[19,-58]]},{step:7,at:[[7,-72.5],[19.5,-59.5],[-10.6,-50],[24.6,-69]]}],
+      guards:[
+        {step:0,from:1,gun:SNIPER,far:2.4,stays:true,round:[stop(17.9,21.1,6,S,6.4),stop(16.1,21.1,5,S-.6,6.4),stop(17,18.9,7,N,6.4)]},   // the tower
+        {step:0,from:1,gun:SNIPER,far:2.1,stays:true,round:[stop(-19.4,18.7,6,S+.5,3.2),stop(-22,18.7,5,S,3.2),stop(-21,16.6,7,E,3.2)]},  // the barn
+        {step:0,from:1,gun:M4,round:[stop(5.4,51.4,5,S),stop(3.6,57.6,4,S+.4),stop(8.2,57.4,2,S-.5)]},              // the checkpoint
+        {step:0,from:1,gun:PISTOL,round:[stop(12,53.4,7,W),stop(12.3,56.6,4,S)]},
+        {step:0,from:1,gun:M4,round:[stop(6.4,45.6,4,S),stop(5.6,36,3,W),stop(3.4,27,5,N)]},                        // the road through the fields
+        {step:0,from:1,gun:M4,round:[stop(-11,35.4,5,S),stop(-14.8,23.4,4,N)]},
+        {step:0,from:1,gun:WR62,round:[stop(-1,13.4,4,S),stop(9.6,14.6,5,S)]},                                      // in front of the wall
+        {step:0,from:2,gun:M4,round:[stop(22.4,17,5,S),stop(22,23.4,4,S)]},
+        {step:0,from:3,gun:PUMP,round:[stop(19.6,31,4,W),stop(20,42,4,W)]},
+        {step:0,from:4,gun:M4,round:[stop(-19,23,4,E),stop(-20.6,31,4,E)]},
+        {step:3,from:1,gun:M4,round:[stop(-1.6,-9.5,5,S),stop(1.8,-22.5,5,N)]},                                     // the middle of the yard
+        {step:3,from:1,gun:M4,round:[stop(-14.2,-4.6,5,E),stop(-14.2,-21.4,4,S)]},                                  // the barracks
+        {step:3,from:1,gun:PISTOL,round:[stop(17.6,-12.2,6,E),stop(12.9,-11,4,S)]},                                 // the office
+        {step:3,from:1,gun:WR62,round:[stop(9,-5.4,4,W),stop(21.6,-6.4,5,S)]},
+        {step:3,from:1,gun:M4,round:[stop(6.6,-30.6,5,W),stop(8.4,-26.4,2,N),stop(21,-26.6,4,N)]},                  // the cells, outside and in
+        {step:3,from:1,gun:PUMP,round:[stop(11.4,-31,6,E),stop(15.6,-32,5,N)]},
+        {step:3,from:1,gun:M4,round:[stop(-7.6,-38,5,S),stop(-8,-27,4,W)]},                                         // the north gate
+        {step:3,from:2,gun:PISTOL,round:[stop(-17.8,-28,4,E),stop(-20,-40,4,S)]},
+        {step:3,from:3,gun:M4,round:[stop(8,-18,4,W),stop(23.6,-16,4,W)]},
+        {step:3,from:4,gun:M4,round:[stop(5.6,-38,4,W),stop(7,-24,4,S)]},
+        {step:6,from:1,gun:M4,round:[stop(-4.6,-48.7,60,S)]},{step:6,from:1,gun:M4,round:[stop(-12,-48.6,60,S)]},   // waiting on the road
+        {step:6,from:1,gun:WR62,round:[stop(-11,-54.6,60,S)]},{step:6,from:1,gun:M4,round:[stop(-13.4,-34.2,60,S)]},
+        {step:6,from:1,gun:PUMP,round:[stop(5.4,-23.4,60,E)]},{step:6,from:2,gun:M4,round:[stop(-4,-30.6,60,E)]},
+        {step:6,from:3,gun:M4,round:[stop(-2.6,-58.4,60,S)]},{step:6,from:4,gun:PUMP,round:[stop(-9.4,-45,60,S)]},
+        {step:7,from:1,gun:M4,round:[stop(2.4,-59,60,S)]},{step:7,from:1,gun:M4,round:[stop(13,-59.8,60,S)]},       // around the lorry
+        {step:7,from:1,gun:WR62,round:[stop(6,-66.4,60,W)]},{step:7,from:1,gun:PUMP,round:[stop(20,-64,60,W)]},
+        {step:7,from:2,gun:M4,round:[stop(21.6,-58.6,60,W)]},{step:7,from:3,gun:M4,round:[stop(6.6,-70.6,60,W)]}
+      ]},
+
     {id:'raid',map:'yard',title:'RAID ON THE YARD',light:1,out:'',
       brief:'SET THREE CHARGES, THEN HOLD THE SOUTH GATE UNTIL YOUR TRUCK IS HERE. THE FIRST SHOT BRINGS EVERYONE',
       starts:starts(-.8,[-27,27],[-25,27],[-23,27],[-21,27]),

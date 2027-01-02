@@ -32,7 +32,7 @@
     /* mission: made for one mission, so it isn't offered for anything else */
     {id:'valley',name:'Kessel valley',note:'A long way through, before dawn',mission:true,
       about:'A winding valley with a walled compound across it. You go through it from one end to the other.',views:['The fields','Inside the compound','The way out'],
-      light:{file:'valley.bin',always:true,from:[-32,0,-77],cells:[129,19,309],step:.5,ground:[768,1848],top:3.2,open:.14,floor:.5,bounce:1.5,sky:[.115,.140,.190]}},
+      light:{file:'valley.bin',always:true,from:[-32,0,-77],cells:[129,19,309],step:.5,ground:[768,1848],top:3.2,open:.14,floor:.82,bounce:1.5,sky:[.115,.140,.190]}},
   ]);
   const has=id=>LIST.some(m=>m.id===id);
 
@@ -57,7 +57,7 @@
     exposure:1.16,
     /* ready-made parts of the yard another map may want: the painted ground with its water,
        the fence all round, and the far buildings */
-    slab:true,fence:true,district:true,
+    slab:true,fence:true,district:true,skyline:true,    // skyline: the works on the horizon
     /* which of assets/textures/high may be used here; null means all */
     surfaces:null,
     /* [x, y, z, quarter turns (doors face +z at 0), 0 red, 1 green, 2 blue] */
@@ -92,7 +92,7 @@
     minimap:null,                                 // metres the small map shows each way; null shows nearly all of it
     crawls:[],                                    // [x0, z0, x1, z1]: where crouching means lying down, so that one fits under something 0.7 m high
     grass:[],                                     // [x0, z0, x1, z1]: where nobody makes out someone who crouches
-    moon:[],                                      // [x0, z0, x1, z1, how bright]: open ground where guards see by the moon too
+    moon:[],                                      // [x0, z0, x1, z1, how bright]: open ground where guards see by the moon too. The first that fits counts, so what has a roof goes before it with 0
     words:{sector:'SECTOR 7',place:'CONTAINER YARD 04',title:['CONTAINER','YARD'],end:'SECTOR 7 — CONTAINER YARD'},
     sound:{tail:1.6,wet:.6,wind:.055,hum:0},      // echo in seconds and how loud; wind; buzz of lamps
     /* (t, camera): where the camera is behind the main menu. null is the yard's slow circle. */
