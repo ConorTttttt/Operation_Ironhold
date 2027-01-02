@@ -9,7 +9,7 @@
   if(typeof window!=='undefined')window.IronholdDuo=api;
 })(typeof globalThis!=='undefined'?globalThis:this,function(Arsenal,Items,Skins,Drops,Modes,Survival,Melee){
   'use strict';
-  const DT=1/60, RATE=60, MAX_PLAYERS=4;
+  const DT=1/60, RATE=60, MAX_PLAYERS=8; // a mode says how many it takes: most, in modes.js
   /* How long anyone can sprint, in steps: 6 s from fresh, back in 5 s of not sprinting. Run
    * right out of breath and there is no sprinting for 1.25 s, which still leaves 1.5 s' worth.
    * p.wind is what is left. Out of breath it counts up from -TIRED, so one number holds both. */
@@ -254,7 +254,7 @@
         for(const id of ids){const placed=Object.keys(spawns),foes=placed.filter(o=>this.areEnemies(id,o));
           spawns[id]=this.chooseSpawn(foes.length?foes.map(o=>spawns[o]):[{x:0,y:0,z:0}],placed.map(o=>spawns[o]));}
       }
-      this.spawns=spawns=spawns||each((_,i)=>({x:[0,3,-3,6][i],y:0,z:24}));
+      this.spawns=spawns=spawns||each((_,i)=>({x:[0,3,-3,6,-6,9,-9,12][i],y:0,z:24}));
       this.players=each(id=>createPlayer(spawns[id].x,spawns[id].z));
       for(const id of ids){this.restock(id);this.players[id].y=spawns[id].y||0;this.players[id].yaw=spawns[id].yaw||0;}
       this.remote=this.players.p2; // compatibility with Phase 3 adapter

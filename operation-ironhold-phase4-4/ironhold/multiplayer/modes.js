@@ -11,8 +11,9 @@
 })(typeof globalThis!=='undefined'?globalThis:this,function(load){
   'use strict';
   /* id     what the picker and the lobby call it
-   * sides  'pair' two players, 'teams' two against two, 'ffa' everyone alone, 'squad' all together against the computer
+   * sides  'pair' two players, 'teams' two teams of the same size, 'ffa' everyone alone, 'squad' all together against the computer
    * least  how many people it takes without bots
+   * most   how many players it has room for: 4 when left out, and 8 at the very most
    * rules  whose rules the match is played by: a name in RULES of duo-core.js, or this mode's own (see below)
    * bots   false when bots can't take empty places in the lobby. Every mode can be played alone: see alone()
    * map    the one map it is played on, when it can't be just any
@@ -40,8 +41,8 @@
     {id:'hold',name:'Hold the point',group:'Team against team',sides:'teams',rules:'hold',least:4,
       note:'Stand in the marked circle to score, one point a second. It moves every minute. First team to 100.',
       play:play({limit:100,matchTicks:25200,overtimeTicks:3600,goal:'FIRST TO 100',hint:'STAND IN THE CIRCLE TO SCORE — FIRST TEAM TO 100 WINS'})},
-    {id:'charge',name:'Plant the charge',group:'Team against team',sides:'teams',rules:'charge',least:4,
-      note:'One team plants a bomb at A or B, the other stops them. One life each round, and the teams swap. First to 4 rounds.',
+    {id:'charge',name:'Plant the charge',group:'Team against team',sides:'teams',rules:'charge',least:4,most:8,
+      note:'Up to 4v4. One team plants a bomb at A or B, the other stops them. One life each round, and the teams swap. First to 4 rounds.',
       play:play({limit:4,matchTicks:6000,respawnTicks:0,goal:'FIRST TO 4 ROUNDS',hint:'ONE LIFE EACH ROUND — FIRST TEAM TO WIN 4 ROUNDS'})},
     {id:'case',name:'Steal the case',group:'Team against team',sides:'teams',rules:'case',least:4,
       note:'Carry the briefcase back to your base. Whoever has it is slower and can only use a pistol. First team to bring it home 5 times.',
@@ -67,6 +68,8 @@
   const has=id=>typeof id==='string'&&Object.hasOwn(BY_ID,id);
   /** The mode whose own rules these are, or null for plain kills. */
   const withRules=rules=>has(rules)&&BY_ID[rules].play?BY_ID[rules]:null;
+  /** How many players a mode has room for. */
+  const LIMIT=8,mostOf=m=>m.sides==='pair'?2:m.most||4;
   /** How one person plays a mode with nobody else: {bots, query}. `bots` is how many they meet, and `query`
    *  what goes in the page's address for it. Add `bot` for how good those are, and `room` for the map. Co-op for
    *  one is the soldier mission, which is not a match: its query is empty, and it takes `map` instead of `room`. */
@@ -76,7 +79,8 @@
     const query={localmp:'host',transport:'bot',mode:m.sides==='squad'?'coop':'pvp',...(m.rules!=='duel'&&{rules:m.rules})};
     if(m.sides==='pair')return {bots:1,query};
     if(m.sides==='squad')return {bots:0,query:{...query,players:1,you:'p1',order:'p1'}};
-    return {bots:3,query:{...query,players:4,you:'p1',order:'p1',bots:'234',...(m.sides==='teams'&&{teams:'0011'})}};
+    const n=mostOf(m);
+    return {bots:n-1,query:{...query,players:n,you:'p1',order:'p1',bots:'2345678'.slice(0,n-1),...(m.sides==='teams'&&{teams:'0'.repeat(n/2)+'1'.repeat(n/2)})}};
   }
   /** Every name a match's rules can have. */
   const RULE_NAMES=Object.freeze(['duel','gungame',...PLAY.map(m=>m.id)]);
@@ -109,5 +113,5 @@
   /** The n places closest to one. */
   const nearest=(list,at,n)=>[...list].sort((a,b)=>flat(a,at)-flat(b,at)).slice(0,n);
   const cm=v=>Math.round(v*100)/100||0;
-  return Object.freeze({inside,flat,walk,nearest,cm,LIST,RULE_NAMES,alone,get:id=>has(id)?BY_ID[id]:null,has,withRules,define,logic,points});
+  return Object.freeze({inside,flat,walk,nearest,cm,LIST,RULE_NAMES,LIMIT,mostOf,alone,get:id=>has(id)?BY_ID[id]:null,has,withRules,define,logic,points});
 });

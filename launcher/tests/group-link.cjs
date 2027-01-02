@@ -1,12 +1,12 @@
 'use strict';
-/* Four copies of the app on this PC, with real network drivers and no browser:
+/* Three, four or eight copies of the app on this PC, with real network drivers and no browser:
  * one lobby, one match of the host's real rules, and one player who drops out.
- *   IRONHOLD_MOQ_DRIVER=<driver> node group-link.cjs [teams|ffa] [seconds]
+ *   IRONHOLD_MOQ_DRIVER=<driver> node group-link.cjs [teams|ffa|charge] [seconds]
  */
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {createApp,fromRepository}=require('../app.cjs'),{GAME}=require('../files.cjs');
 const {HostMatch}=require(path.join(__dirname,'../..',GAME,'multiplayer/host-match.js'));
-const [,,game='teams',seconds='8']=process.argv,count=game==='teams'?4:3,sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const [,,game='teams',seconds='8']=process.argv,count={teams:4,charge:8}[game]||3,sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const check=(ok,what)=>{if(!ok)throw Error(what);};
 async function api(app){
   const base=app.url,token=/x-ironhold':'([^']+)/.exec(await(await fetch(base)).text())[1];
@@ -37,7 +37,7 @@ async function link(base,url,links){
     const T=Date.now(),[host,...joins]=await Promise.all(urls.map((u,i)=>link([h,...js][i].base,u,count-1)));
     const linked=Date.now()-T,ids=urls.map((_,i)=>'p'+(i+1)),t=host.q.get('teams');
     joins.forEach((j,i)=>check(j.q.get('you')===ids[i+1]&&j.q.get('teams')===t&&j.q.get('players')===String(count),'wrong place in the match'));
-    const teams=t&&Object.fromEntries(ids.map((id,i)=>[id,+t[i]]));check(!teams||t==='0011','wrong teams');
+    const teams=t&&Object.fromEntries(ids.map((id,i)=>[id,+t[i]]));check(!teams||t===(count===8?'00110101':'0011'),'wrong teams');
     const flat={move:(p,dx,dz)=>({x:p.x+dx,y:p.y,z:p.z+dz}),ground:()=>0};
     const guns=new Function('return '+fs.readFileSync(path.join(__dirname,'../..',GAME,'index.html'),'utf8').match(/const WEAPONS = (\[[\s\S]*?\n\]);/)[1].replace(/build:\w+/g,'build:null'))();
     const m=new HostMatch({mode:'pvp',ids,teams,env:flat,weapons:guns,worldRayDistance:()=>Infinity,send:(type,p,to)=>{if(host.ws.readyState===1)host.send({type,...p},to);}});
@@ -47,13 +47,13 @@ async function link(base,url,links){
         if(x.type==='ping')j.send({type:'pong',nonce:x.nonce});
         if(x.type==='snapshot'){g.snaps++;g.last=x.snapshot;}};
       // Everyone turns their own way, so the host can tell a mix-up.
-      j.send({type:'hello'});j.timer=setInterval(()=>j.send({type:'input',matchId:'match1',input:{seq:++seq,forward:0,strafe:0,yaw:(i+1)*.7,pitch:0,sprint:false,crouch:false,jump:false,reload:false,weapon:0}}),17);return g;});
+      j.send({type:'hello'});j.timer=setInterval(()=>j.send({type:'input',matchId:'match1',input:{seq:++seq,forward:0,strafe:0,yaw:(i+1)*.4,pitch:0,sprint:false,crouch:false,jump:false,reload:false,weapon:0}}),17);return g;});
     m.setReady();let was=performance.now(),owed=0;
     const loop=setInterval(()=>{const now=performance.now();owed+=now-was;m.service(now,now-was);was=now;for(;owed>=1000/60;owed-=1000/60)m.tick({seq:0,forward:0,strafe:0,yaw:1,pitch:0,sprint:false,crouch:false,jump:false,reload:false,weapon:0,ads:false});},5);
     for(let i=0;i<100&&m.core.state!=='playing';i++)await sleep(100);check(m.core.state==='playing','the match did not start: '+m.core.state);
     await sleep(1000);const from=got.map(g=>g.snaps);await sleep(seconds*1000);
     const rate=got.map((g,i)=>Math.round((g.snaps-from[i])/seconds)),rtt=ids.slice(1).map(id=>+m.peers[id].rtt.toFixed(1));
-    got.forEach((g,i)=>{check(g.you===ids[i+1],'told the wrong player');check(g.last.ackSeq>0&&Math.abs(m.core.players[ids[i+1]].yaw-(i+1)*.7)<1e-6,'inputs mixed up');});
+    got.forEach((g,i)=>{check(g.you===ids[i+1],'told the wrong player');check(g.last.ackSeq>0&&Math.abs(m.core.players[ids[i+1]].yaw-(i+1)*.4)<1e-6,'inputs mixed up');});
     // The last player quits. Everyone else plays on.
     clearInterval(joins.at(-1).timer);await js.at(-1).call('stop',{});await sleep(5000);
     const left=got.slice(0,-1).map(g=>g.snaps);await sleep(1000);

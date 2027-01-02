@@ -25,9 +25,9 @@ const goodView=v=>goodNum(v,Number.MAX_SAFE_INTEGER)&&v>=0;
 // Recent inputs and shots are repeated in later input packets in case one is lost.
 const goodShot=(s,before)=>isObj(s)&&Object.keys(s).length===(s.view===undefined?4:5)&&(s.view===undefined||goodView(s.view))&&goodInt(s.seq)&&goodInt(s.after)&&s.after<=before&&
  GUN_IDS.includes(s.weapon)&&goodAim(s.aim);
-// Players are p1 (the host), p2, p3 and p4, with none left out.
-const PLAYER=/^p[1-4]$/;
-const playerIds=o=>{const ids=isObj(o)?Object.keys(o).sort():[];return ids.length>=2&&ids.length<=4&&ids.every((id,i)=>id==='p'+(i+1))?ids:null;};
+// Players are p1, p2 and so on up to p8, with none left out.
+const PLAYER=/^p[1-8]$/;
+const playerIds=o=>{const ids=isObj(o)?Object.keys(o).sort():[];return ids.length>=2&&ids.length<=8&&ids.every((id,i)=>id==='p'+(i+1))?ids:null;};
 // The guns a player chose, what is fitted to them and their skins, each left out when standard, and their grenade.
 const goodGuns=p=>(p.guns===undefined||validPick(p.guns))&&(p.kit===undefined||validKit(p.kit,p.guns))&&(p.skins===undefined||validSkins(p.skins))&&(p.gear===undefined||validGear(p.gear))&&(p.own===undefined||Drops.validOwn(p.own,validSkins));
 const goodDrop=d=>Drops.validDrop(d,n=>validSkins([n,0,0,0]));
@@ -56,7 +56,7 @@ function validateMessage(m,source){
  if(m.type==='shot'&&(!goodInt(m.seq)||!ID.test(m.matchId||'')||(m.weapon!==undefined&&!GUN_IDS.includes(m.weapon))||(m.aim!==undefined&&!goodAim(m.aim))||(m.view!==undefined&&!goodView(m.view))))return false;
  if((m.type==='ping'||m.type==='pong')&&!goodInt(m.nonce))return false;
  // Who a player can hear and whom they take for the host. See multiplayer/host-handover.js.
- if(m.type==='peer'&&(!PLAYER.test(m.host||'')||!goodInt(m.epoch)||!Array.isArray(m.hears)||m.hears.length>3||!m.hears.every(id=>PLAYER.test(id))))return false;
+ if(m.type==='peer'&&(!PLAYER.test(m.host||'')||!goodInt(m.epoch)||!Array.isArray(m.hears)||m.hears.length>7||!m.hears.every(id=>PLAYER.test(id))))return false;
  if(m.type==='snapshot'){
    const s=m.snapshot;
    if(!isObj(s)||!goodInt(s.tick)||!ID.test(s.matchId||'')||!['lobby','countdown','playing','finished'].includes(s.state)||!goodGroup(s)||!Array.isArray(s.ai)||s.ai.length>64)return false;
