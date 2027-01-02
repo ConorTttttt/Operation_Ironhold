@@ -17,6 +17,35 @@ Every gun's shots, near and far, then go through `tools/louder-guns.py`, which m
 
 `tools/build-sounds.py` cuts and mixes these from the two downloads. The game loads them at the start and falls back to generated sounds if a file is missing.
 
+## Reloading
+
+`*_magout`, `*_magin`, `*_back`, `*_forward`, `reach_*`, `pouch_*` and `shotgun_shell_*` are made by `tools/build-reload-sounds.py`, from these recordings, Kenney's Impact Sounds for the dull knock under each, and the clicks that `tools/build-sounds.py` cuts. `RELOADS` in `index.html` says which set each gun uses and when each sound falls. Every recording is marked CC0 by the person who made it:
+
+| Freesound number | Recording | By | Used for |
+| --- | --- | --- | --- |
+| [393732](https://freesound.org/s/393732/) | AR15 M4 Gun Hardware Magazine Movement Sounds | jackthemurray | magazines of every rifle and the DS-12 |
+| [142893](https://freesound.org/s/142893/) | AR15 chambering 2 | ceremonialchapstick | the M4's bolt |
+| [142892](https://freesound.org/s/142892/) | AK47 chambering | ceremonialchapstick | the WR-62's bolt |
+| [460857](https://freesound.org/s/460857/) | GUNMech M1 GARAND SLIDE PULL BACK MP | MPierluissi | bolt of the AR-10 and SA-8 |
+| [460855](https://freesound.org/s/460855/) | GUNRif M1 GARAND RELOAD MP | MPierluissi | bolt of the AR-10 and SA-8 |
+| [456195](https://freesound.org/s/456195/) | Handgun / Pistol Removing Mag and Inserting Mag Foley | CEsposito98 | magazines of the pistols and submachine guns |
+| [171208](https://freesound.org/s/171208/) | Magazine Removal | brianhanson2nd | the same |
+| [379982](https://freesound.org/s/379982/) | Taking Out Magazine | morganpurkis | the heavier magazines |
+| [393734](https://freesound.org/s/393734/) | Glock 19 Handgun Pistol Slide Cocking Sounds | jackthemurray | slide of the P-9 and Q-9 |
+| [442560](https://freesound.org/s/442560/) | Sig Sauer P229 Handgun slide rack | nikkolaus | slides |
+| [508242](https://freesound.org/s/508242/) | 1911 .45 Inserting Magazine Chambering Round | shelbyshark | slide of the H-50 |
+| [522440](https://freesound.org/s/522440/) | Fully Automatic Pistol (UZI) - Pistol Slide Cocking (1) | FilmmakersManual | bolt of the submachine guns |
+| [522431](https://freesound.org/s/522431/) | Fully Automatic Pistol (UZI) - Pistol Slide Cocking (3) | FilmmakersManual | the same |
+| [522365](https://freesound.org/s/522365/) | Light Machine Gun (M249) - Cocking Gun (1) | FilmmakersManual | bolt of the DS-12 |
+| [522366](https://freesound.org/s/522366/) | Light Machine Gun (M249) - Cocking Gun (3) | FilmmakersManual | the same |
+| [508245](https://freesound.org/s/508245/) | Remington 870 12 Gauge Shotgun Ejecting Round Then Chambering Another | shelbyshark | the pump, and the DS-12 |
+| [513354](https://freesound.org/s/513354/) | Racking Shotgun | shelbyshark | the pump |
+| [513350](https://freesound.org/s/513350/) | 12 Gauge Shotgun Chamber Round | shelbyshark | the pump |
+| [513348](https://freesound.org/s/513348/) | Load Shotgun | shelbyshark | shells pushed in |
+| [329358](https://freesound.org/s/329358/) | Knife on Jeans | bassoonrckr | the sleeve and the pouch |
+
+They come from the same copy of Freesound as the spent cases.
+
 ## Spent cases
 
 Made by `tools/build-case-sounds.py`. Every one of these is marked CC0 by the person who recorded it:

@@ -15,7 +15,7 @@
     clear(){this.by={};}
     /** `by` killed `target`, at `now` ms. by: null for the computer. Says what there is to call out, or null:
      *  {run, quick, one, title, detail}. run is set when it is a round number, quick when it is worth saying,
-     *  one when a bullet killed more than one, wall when it came through cover. shot: the number of the shot,
+     *  one when a bullet killed more than one, wall when it came through cover; the page names those two. shot: the number of the shot,
      *  if its bullet can go through people. */
     kill(by,target,now,soldiers=false,shot=null,wall=false){
       this.died(target);
@@ -26,8 +26,8 @@
       const run=marks(s.run,soldiers)?s.run:0,quick=s.quick>=(soldiers?3:2)?s.quick:0;
       if(!run&&!quick&&!one&&!wall)return null;
       const row=run?run+' KILLS IN A ROW':'',fast=quick?QUICK[quick]||quick+' QUICK KILLS':'';
-      const all=[one?'COLLATERAL'+(one>2?' x'+one:''):'',quick>one?fast:'',row,wall?'THROUGH COVER':''].filter(Boolean);
-      return {run,quick,one,wall,title:all[0],detail:all.slice(1).join(' · ')};
+      const all=[quick>one?fast:'',row].filter(Boolean);
+      return {run,quick,one,wall,title:all[0]||'',detail:all.slice(1).join(' · ')};
     }
     died(id){delete this.by[id];}
     /** How many `id` has killed in quick succession, as of their last kill. */

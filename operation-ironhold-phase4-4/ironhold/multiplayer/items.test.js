@@ -137,3 +137,8 @@ test('a new host starts the wait again, and a page that only predicts leaves hea
   const next=playing();next.core.restore(g.core.snapshot());next.run(Items.REGEN.wait.pvp-5);assert.equal(next.me.hp,50);next.run(30);assert.ok(next.me.hp>50);
   const copy=new DuoHost({mode:'pvp',...flat});copy.startImmediately();copy.damage('p1',100);const hp=copy.players.p1.hp;for(let i=0;i<900;i++)copy.step();assert.equal(copy.players.p1.hp,hp);
 });
+test('a frag that kills after its thrower has died says so, and one that takes both does not',()=>{
+  const told=g=>g.sent.filter(m=>m.type==='hit-confirmed').map(m=>[m.target,m.killed,!!m.late]);
+  const g=playing();put(g.me,25,25);put(g.foe,.5,0);g.me.alive=false;plant(g,0,0);g.run(1);assert.deepEqual(told(g),[['p2',true,true]]);assert.equal(g.hit[0].late,true);
+  const both=playing();put(both.me,.5,0);put(both.foe,-.5,0);plant(both,0,0);both.run(1);assert.equal(both.foe.alive,false);assert.ok(both.hit.every(h=>!h.late));
+});
