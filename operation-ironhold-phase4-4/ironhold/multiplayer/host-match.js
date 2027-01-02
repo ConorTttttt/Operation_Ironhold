@@ -116,8 +116,9 @@
         this.resuming={leftMs:RESUME_MS};
       }
     }
-    /** guns: the four the host player chose, by number; kit is what is fitted to them. See arsenal.js, items.js for gear, and gun-skins.js for skins. */
-    setReady(guns,kit,gear=0,skins){if(guns){this.core.setGuns(this.host,guns,kit);for(const id of this.rivals)this.core.setGuns(id,Arsenal.others(guns,this.core.random));}this.core.setGear(this.host,gear);if(skins)this.core.setSkins(this.host,skins);this.core.setReady(this.host);}
+    /** guns: the four the host player chose, by number; kit is what is fitted to them. See arsenal.js, items.js for gear, and gun-skins.js for skins.
+     *  Called again during the match, it is what they get with their next life. */
+    setReady(guns,kit,gear=0,skins){if(guns){this.core.setGuns(this.host,guns,kit);if(this.core.state!=='playing')for(const id of this.rivals)this.core.setGuns(id,Arsenal.others(guns,this.core.random));}this.core.setGear(this.host,gear);if(skins)this.core.setSkins(this.host,skins);this.core.setReady(this.host);}
     queuedBy(id){return this.shotQueue.reduce((n,s)=>n+(s.id===id),0);}
     /** view: the tick the host player's screen was showing, if it runs behind. */
     fire({seq,aim,weapon,view}){

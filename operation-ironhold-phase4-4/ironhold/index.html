@@ -263,6 +263,9 @@
   #deathTitle{font-size:54px;line-height:1;font-weight:900;letter-spacing:.2em;padding-left:.2em;color:#ff4d42;}
   #deathBy{margin-top:13px;font-size:15px;font-weight:700;letter-spacing:.14em;color:#fff;} #deathBy:empty{display:none;}
   #deathNext{margin-top:11px;font-size:13px;font-weight:600;letter-spacing:.08em;color:#dfe6ec;} #deathNext:empty{display:none;}
+  #deathGuns{margin-top:13px;font-size:12px;font-weight:600;letter-spacing:.14em;color:rgba(223,230,236,.8);} #deathGuns b{color:#ffb340;margin-right:5px;} #deathGuns[hidden]{display:none;}
+  .rearmNote{display:none;margin-top:9px;font-size:12px;font-weight:600;letter-spacing:.12em;color:#ffb340;}
+  .rearming .rearmNote{display:block;} .rearming #pause{visibility:hidden;} .rearming #skinBtn,.rearming #mapRow,.rearming .screen [data-menu]{display:none;}
   #deathBar{display:none;width:230px;height:4px;margin:10px auto 0;background:rgba(255,255,255,.2);} #deathBar.on{display:block;}
   #deathBar span{display:block;height:100%;background:#fff;transform-origin:left;}
   #hud.dead #gunMsg{top:64%;}
@@ -576,7 +579,7 @@
   <div id="feed"></div>
   <div id="killMsg"></div>
   <div id="gunMsg"></div>
-  <div id="deathCard" role="status" aria-live="polite"><div id="deathTitle">YOU DIED</div><div id="deathBy"></div><div id="deathNext"></div><div id="deathBar"><span></span></div></div>
+  <div id="deathCard" role="status" aria-live="polite"><div id="deathTitle">YOU DIED</div><div id="deathBy"></div><div id="deathNext"></div><div id="deathBar"><span></span></div><div id="deathGuns" hidden><b data-key-name="loadout"></b> CHANGE LOADOUT</div></div>
   <div id="comms"></div>
 
   <div id="vitals">
@@ -611,6 +614,7 @@
 </div>
 
 <div id="pause"><div class="t">PAUSED</div><div class="s" id="resumeHint" tabindex="-1">CLICK OUTSIDE SETTINGS TO RESUME</div>
+  <button type="button" class="btn" id="rearmBtn" hidden>CHANGE LOADOUT</button>
   <a class="btn" href="/" data-menu hidden>MAIN MENU</a>
   <div class="visual-panel set-panel gfx-panel" data-visual-panel>
     <div class="visual-heading">GRAPHICS <span data-graphics-current>MEDIUM</span></div>
@@ -701,6 +705,7 @@
 <div class="screen hide" id="armoury">
   <div class="eyebrow">ARMOURY</div>
   <div class="title">CHOOSE YOUR GUNS</div>
+  <div class="rearmNote"></div>
   <div class="rule"></div>
   <div id="mapRow" role="group" aria-label="Map" hidden></div>
   <div id="gearRow"></div>
@@ -711,6 +716,7 @@
 <div class="screen hide" id="fitting">
   <div class="eyebrow">ARMOURY</div>
   <div class="title">ATTACHMENTS</div>
+  <div class="rearmNote"></div>
   <div id="fitTabs" role="group" aria-label="Your guns"></div>
   <div id="fitMain">
     <div id="fitView"><strong></strong><em role="status"></em><canvas aria-hidden="true"></canvas></div>
@@ -6064,10 +6070,12 @@ function putBack(w){
   w.vm = null;
 }
 const PICK_KEY = 'ironhold.guns.v1', gunGameLink = /[?&]rules=gungame\b/.test(location.search);
-/** The guns chosen last time. Gun game hands out its own. */
+/** The guns this player chose, now or last time. They may be carrying others: one picked up, or the ones
+    from before a change during a match. Gun game hands out its own. */
+let lastPick = null;
 function savedPick(){
-  let pick = null;
-  try { pick = JSON.parse(localStorage.getItem(PICK_KEY)); } catch(_){}
+  let pick = lastPick;
+  if (!pick) try { pick = JSON.parse(localStorage.getItem(PICK_KEY)); } catch(_){}
   return !gunGameLink && window.IronholdArsenal.validPick(pick) ? pick : [...window.IronholdArsenal.DEFAULT];
 }
 /* Each gun remembers what was fitted to it last, by its id. */
@@ -6088,6 +6096,10 @@ const skinProgress = new window.IronholdAchievements.Progress({read:window.Ironh
 function savedSkin(n){
   const id = savedSkins[GUNS[n].id];
   return Math.max(0, window.IronholdSkins.SKINS.findIndex(s => s.id===id && skinProgress.of(id).open));
+}
+function savePick(pick){
+  lastPick = pick;
+  try { localStorage.setItem(PICK_KEY, JSON.stringify(pick)); } catch(_){}
 }
 const pickedSkins = () => WEAPONS.map(w => w.skin);
 const pickedGuns = () => WEAPONS.map(w => w.number);
@@ -6117,7 +6129,7 @@ function readySkin(w, skin){
     const c = new THREE.Mesh(o.geometry, paintedFor(o.material, w.number, skin)); c.receiveShadow = o.receiveShadow; copies.push(c); vmScene.add(c); } });
   compileHeld(); for (const c of copies) vmScene.remove(c);
 }
-/** The four guns this player uses, by number, one for each key, what is fitted to each, and their skins. Before a match only. */
+/** The four guns this player uses, by number, one for each key, what is fitted to each, and their skins. */
 function chooseGuns(pick, kit = pick.map(savedFit), skins = pick.map(savedSkin)){
   pick.forEach((n, slot) => {
     const was = WEAPONS[slot], w = GUNS[n];
@@ -6411,6 +6423,7 @@ function needSoldierGun(n){
     soldierGuns[n] = gun; dressSoldiers();
     for (const p of dressed) for (const key in p.guns) if (key.split('+')[0]===String(n)) delete p.guns[key];      // was a stand-in
     if (warmed) sendTextures([gun.model]);
+    drawFitScreen();
   });
 }
 needSoldierGun(0);
@@ -7323,6 +7336,7 @@ function press(code){
   keys[code]=true;
   const action = actionOf(code);
   if (action==='jump') player.spaceEdge = true;       // consumed by the jump/mantle step
+  if (action==='loadout') return rearming.open();
   if (!action || !G.running || player.dead || (localMP&&G.paused)) return;
   if (action==='jump') localMP?.requestJump();
   else if (action==='reload') startReload();
@@ -7659,10 +7673,10 @@ const controller = (() => {
   const shown = el => !el.classList.contains('hide');
   function menuInFront(){
     if (shown($('keysScreen'))) return {el:$('keysScreen'), back:keysScreen.close};
-    if (UI.pause.classList.contains('on')) return {el:UI.pause, first:$('resumeHint'), back:()=>$('resumeHint').click(), start:$('resumeHint')};
+    if (UI.pause.classList.contains('on') && !rearming.on) return {el:UI.pause, first:$('resumeHint'), back:()=>$('resumeHint').click(), start:$('resumeHint')};
     if (shown($('fitting'))) return {el:$('fitting'), first:$('fitTabs').firstElementChild, back:()=>$('fitBack').click(), start:$('fitDeploy')};
     if (shown($('skins'))) return {el:$('skins'), first:$('skinTabs').firstElementChild, back:()=>$('skinBack').click(), start:$('skinDeploy')};
-    if (shown($('armoury'))) return {el:$('armoury'), first:$('deployBtn'), start:$('deployBtn')};
+    if (shown($('armoury'))) return {el:$('armoury'), first:$('deployBtn'), start:$('deployBtn'), back:rearming.on ? rearming.close : undefined};
     if (shown(UI.endScreen)) return {el:UI.endScreen, first:$('restartBtn')};
     if ($('mpLobby').matches('.on:not(.solo)')) return {el:$('mpLobby'), first:$('mpReady'), start:$('mpReady')};
     const cta = UI.startScreen.querySelector('.cta');
@@ -10281,8 +10295,8 @@ const racks = $('racks');
     card.innerHTML = `<img src="${gunPicture(w)}" alt=""><strong>${w.name}</strong><small>${w.blurb}</small>` +
       bar('DAMAGE', w.damage*w.pellets, 160) + bar('SHOTS/MIN', shots(w), 1200) + bar('ROUNDS', w.magSize, 30) + '<u></u>';
     card.addEventListener('click', () => {
-      chooseGuns(pickedGuns().map((n, i) => i===slot ? w.number : n));
-      try { localStorage.setItem(PICK_KEY, JSON.stringify(pickedGuns())); } catch(_){}
+      savePick(savedPick().map((n, i) => i===slot ? w.number : n));
+      if (!rearming.on) chooseGuns(savedPick());
       SFX.draw(w.handling || w.sound); showPick();
     });
     rack.appendChild(card);
@@ -10307,7 +10321,7 @@ function showPick(){
     c.drawn = true;
     const g = new THREE.Group(), model = GEAR_MODELS[c.dataset.art](); g.add(model); model.rotation.y = PI*.62; drawPart(c, g);   // its front to the camera
   }
-  for (const card of racks.querySelectorAll('.gun')) card.setAttribute('aria-pressed', String(WEAPONS.some(w => w.number===+card.dataset.gun)));
+  for (const card of racks.querySelectorAll('.gun')) card.setAttribute('aria-pressed', String(savedPick().includes(+card.dataset.gun)));
   for (const card of racks.querySelectorAll('.gun')){
     const n = +card.dataset.gun;
     card.querySelector('u').textContent = window.IronholdArsenal.fittedTo(n, savedFit(n)).map(a => '+ '+a.name).concat(savedSkin(n) ? window.IronholdSkins.SKINS[savedSkin(n)].name+' skin' : []).join('  ');
@@ -10334,24 +10348,32 @@ const FIT_STATS = [
   ['Time to reload', w => 1/w.reloadTime, v => (1/v).toFixed(2)+' s', .8]
 ];
 let fitSlot = 0;
+/** The gun on one key as the screens show it: the player's own, or during a match a copy with what was
+    chosen, as the one in their hands stays as it is until their next life. */
+function shownGun(slot){
+  if (!rearming.on) return WEAPONS[slot];
+  const n = savedPick()[slot], {base} = GUNS[n], kit = savedFit(n);
+  return {...base, ...window.IronholdArsenal.changes(n, kit, base), base, number:n, kit, skin:savedSkin(n)};
+}
 $('fitTabs').innerHTML = WEAPONS.map((_, i) => `<button type="button" class="fitTab"><b>${i+1}</b><span></span><em></em></button>`).join('');
 [...$('fitTabs').children].forEach((tab, slot) => tab.addEventListener('click', () => openFit(slot)));
 /** Shows the four spots of the gun on one key. */
 function openFit(slot){
   fitSlot = slot;
-  const A = window.IronholdArsenal, w = WEAPONS[slot], options = A.attachmentsFor(w.number), own = [...OWN_PARTS[w.id], 'Nothing', w.base.magSize+' rounds'];
+  const A = window.IronholdArsenal, w = shownGun(slot), options = A.attachmentsFor(w.number), own = [...OWN_PARTS[w.id], 'Nothing', w.base.magSize+' rounds'];
   $('fitSpots').innerHTML = A.SPOTS.map((spot, i) => `<div role="group" aria-label="${spot}"><h3>${spot}</h3>` +
     `<button type="button" class="fitOption own" data-spot="${i}" data-bit="0"><span><strong>${own[i]}</strong><small>${i===2?'Standard':'Comes with the gun'}</small></span></button>` +
     options.filter(a => a.spot===i).map(a => `<button type="button" class="fitOption" data-spot="${i}" data-bit="${a.bit}"><canvas width="144" height="96" data-part="${a.id}"></canvas>` +
       `<span><strong>${a.name}</strong><small class="good">${a.id==='mag' ? A.changes(w.number, a.bit, w.base).magSize+' rounds' : a.up}</small>${a.down ? `<small class="bad">${a.down}</small>` : ''}</span></button>`).join('') + '</div>').join('');
   for (const card of $('fitSpots').querySelectorAll('.fitOption')) card.addEventListener('click', () => {
     if (card.getAttribute('aria-disabled')==='true') return;
-    const spotBits = options.filter(a => a.spot===+card.dataset.spot).reduce((s, a) => s+a.bit, 0), bit = +card.dataset.bit;
+    const w = shownGun(slot), spotBits = options.filter(a => a.spot===+card.dataset.spot).reduce((s, a) => s+a.bit, 0), bit = +card.dataset.bit;
     const code = (w.kit & ~spotBits) | (w.kit & bit ? 0 : bit);
     if (code===w.kit) return;
     savedFits[w.id] = code;
     try { localStorage.setItem(FIT_KEY, JSON.stringify(savedFits)); } catch(_){}
-    fitGun(w, code); SFX.draw(w.handling || w.sound); drawFitScreen();
+    if (!rearming.on) fitGun(w, code);
+    SFX.draw(w.handling || w.sound); drawFitScreen();
   });
   withAttachments(() => drawFitScreen(true));
   drawFitScreen();
@@ -10359,9 +10381,9 @@ function openFit(slot){
 /** Brings the screen in line with what is fitted. */
 function drawFitScreen(newParts){
   if ($('fitting').classList.contains('hide')) return;
-  const A = window.IronholdArsenal, w = WEAPONS[fitSlot], on = A.fittedTo(w.number, w.kit);
+  const A = window.IronholdArsenal, w = shownGun(fitSlot), on = A.fittedTo(w.number, w.kit);
   [...$('fitTabs').children].forEach((tab, slot) => {
-    const g = WEAPONS[slot], [, name, count] = tab.children;
+    const g = shownGun(slot), [, name, count] = tab.children;
     name.textContent = g.name; count.textContent = `${A.fittedTo(g.number, g.kit).length} of ${A.LIMIT}`;
     tab.setAttribute('aria-pressed', String(slot===fitSlot));
   });
@@ -10378,12 +10400,19 @@ function drawFitScreen(newParts){
     return `<div><span>${name}</span><i style="--a:${bar(Math.min(now,was))};--b:${bar(Math.max(now,was))};--c:var(--${up?'good':'bad'})"></i>` +
       `<em class="${same ? '' : up ? 'good' : 'bad'}">${say ? say(now) : same ? '' : better(now, was)}</em></div>`;
   }).join('');
-  if (!w.vm?.model) return;
-  drawPart(canvas, w.vm.model, w);
+  let model = w.vm?.model;
+  if (rearming.on){                                            // the lighter model, as other people hold it
+    needSoldierGun(w.number); model = soldierGuns[w.number]?.whole;
+    if (model && (!w.kit || attachShapes)){
+      const fitted = mountAttachments(model, w.number, w.kit, true);
+      drawPart(canvas, model, {id:w.id, vm:rearming.room[w.number] ||= {}}); fitted.undo();
+    } else canvas.width = canvas.width;
+  } else if (model) drawPart(canvas, model, w);
+  if (!model) return;
   if (newParts===true || attachShapes) for (const c of $('fitSpots').querySelectorAll('canvas[data-part]')) if (!c.drawn){
     c.drawn = true;
     const shape = {reddot:MOUNTS[w.id].small ? 'dot_small' : 'dot_long'}[c.dataset.part] || c.dataset.part;
-    drawPart(c, c.dataset.part==='mag' ? w.vm.model.getObjectByName('Magazine_Animated') : attachShapes.getObjectByName(shape));
+    drawPart(c, c.dataset.part==='mag' ? model.getObjectByName('Magazine_Animated') : attachShapes.getObjectByName(shape));
   }
 }
 /* Pictures of a gun, or of one part, from the right side, drawn by the game's own renderer. */
@@ -10474,15 +10503,40 @@ function drawSkinScreen(){
 }
 function openArmoury(){
   $('fitting').classList.add('hide'); $('skins').classList.add('hide'); UI.startScreen.classList.add('hide'); UI.endScreen.classList.add('hide');
-  if (localMP) localMP.returnGuns(); else missionGuns.clear();
+  if (!rearming.on){ if (localMP) localMP.returnGuns(); else missionGuns.clear(); }
   $('armoury').classList.remove('hide'); showPick(); $('deployBtn').focus();
 }
-for (const id of ['deployBtn','fitDeploy','skinDeploy']) $(id).addEventListener('click', () => { SFX.init(); startGame(); });
+for (const id of ['deployBtn','fitDeploy','skinDeploy']) $(id).addEventListener('click', () => { SFX.init(); if (rearming.on){ rearming.close(); requestLock(); } else startGame(); });
 $('fitBtn').addEventListener('click', () => { $('armoury').classList.add('hide'); $('fitting').classList.remove('hide'); openFit(fitSlot); $('fitTabs').children[fitSlot].focus(); });
 $('fitBack').addEventListener('click', openArmoury);
 $('skinBtn').addEventListener('click', () => { $('armoury').classList.add('hide'); $('skins').classList.remove('hide'); skinTried = 0; drawSkinScreen(); skinProgress.refresh(); $('skinTabs').children[skinSlot].focus(); });
 $('skinBack').addEventListener('click', openArmoury);
 skinProgress.refresh();
+/* The same screens during a match. What is chosen comes with the next life. */
+const rearming = (() => {
+  const words = {deployBtn:['DEPLOY','BACK TO MATCH'], fitDeploy:['DEPLOY','BACK TO MATCH']};
+  const show = on => {
+    api.on = on; document.body.classList.toggle('rearming', on);
+    for (const el of document.querySelectorAll('.rearmNote')) el.textContent = 'YOU GET THESE WITH YOUR NEXT LIFE.' + (localMP?.solo ? '' : ' THE MATCH GOES ON WHILE YOU CHOOSE.');
+    for (const id in words) $(id).textContent = words[id][+on];
+  };
+  const hide = () => { $('armoury').classList.add('hide'); $('fitting').classList.add('hide'); };
+  const api = {on:false, room:{},
+    get can(){ return !!localMP?.canRearm() && G.started && !G.over; },
+    open(){
+      if (api.on || !api.can) return;
+      show(true); if (mouseLocked()) document.exitPointerLock(); else pausePlay();
+      openArmoury();
+    },
+    /** Leaves the pause menu in front. */
+    close(){ if (!api.on) return; hide(); show(false); localMP.rearm(); },
+    /** The match ended meanwhile. What was chosen is kept for the next one. */
+    drop(){ if (api.on){ hide(); show(false); } }
+  };
+  $('rearmBtn').addEventListener('click', e => { e.stopPropagation(); api.open(); });
+  addEventListener('keydown', e => { if (e.code==='Escape' && api.on) api.close(); });
+  return api;
+})();
 $('regunBtn').addEventListener('click', openArmoury);
 $('regunBtn').hidden = gunGameLink;
 
@@ -10511,7 +10565,7 @@ function showStandings(list){
 function endGame(win){
   if (G.over) return;
   G.over=true; G.running=false; G.started=false;
-  keysScreen.close();
+  keysScreen.close(); rearming.drop();
   // Match results take priority over the persistent multiplayer life notice.
   if(localMP)document.getElementById('mpLife').classList.remove('on');
   document.getElementById('mpShield').classList.remove('on');
@@ -10617,19 +10671,33 @@ const localMP = (() => {
   const nameOf=id=>id===me?'YOU':bots.includes(id)?'BOT'+(bots.length>1?' '+(bots.indexOf(id)+1):''):many?'PLAYER '+id.slice(1)+(kept.includes(id)?' (BOT)':''):mode==='pvp'?'ENEMY':'TEAMMATE';
   /** guns: with this player's own, for the copy that predicts them. */
   const buildCore=mine=>{const core=new coreAPI.DuoHost({mode,rules,ids,teams,...motorEnv});if(mine){if(mine.guns)core.setGuns(me,mine.guns,mine.kit);core.setGear(me,mine.gear||0);core.setSkins(me,mine.skins);}return core;};
-  const myGuns=()=>({...(gunGameOn?{}:{guns:pickedGuns(),kit:pickedKit(),gear:pickedGear()}),skins:pickedSkins()});
+  const myGuns=()=>{const g=savedPick();return gunGameOn?{skins:pickedSkins()}:{guns:g,kit:g.map(savedFit),gear:pickedGear(),skins:g.map(savedSkin)};};
+  /** Whether new guns can be chosen during this match, and telling the host about them. They come with the next life. */
+  const canRearm=()=>!gunGameOn&&localReady&&isPlaying()&&(mode==='pvp'||!!ruleSet.waves);
+  let rearmed='',seenLooks={};
+  function rearm(){
+    const g=myGuns(),key=JSON.stringify(g),p=world()?.players?.[me];if(!canRearm()||!p)return;
+    const has=p.own||p,none=[0,0,0,0];
+    if(key===(rearmed||JSON.stringify({guns:has.guns||window.IronholdArsenal.DEFAULT,kit:has.kit||none,gear:p.gear||0,skins:has.skins||none})))return;
+    rearmed=key;
+    if(inWorker)workerLink.post('ready',g);else if(isHost)match.setReady(g.guns,g.kit,g.gear,g.skins);
+    else{readyAcked=false;lastReadyRequest=performance.now();send('ready',{matchId,revision:readyRevision});}
+    const fresh=g.guns.find(n=>!GUNS[n].vm);if(fresh!==undefined)keepReady(fresh,savedSkin(fresh));
+    feedNote('NEW LOADOUT WITH YOUR NEXT LIFE');
+  }
   /** Load what the others carry before the match starts, and keep to the guns the host says this player has. */
   let gunsReady=false,borrowed=false; // borrowed: a gun from the ground is among this player's
   function noteGuns(world){
-    if(!world||world.state==='lobby'){gunsReady=false;return;}
+    if(!world||world.state==='lobby'){gunsReady=false;rearmed='';seenLooks={};return;}
     if(!gunsReady){gunsReady=true;if(gunGameOn)ruleSet.ladder.forEach(needSoldierGun);else{const g=world.players[me].guns||window.IronholdArsenal.DEFAULT;g.forEach(needSoldierGun);warmSkins(g,world.players[me].skins||[]);} // for when they lie on the ground
-      for(const o of others){const p=world.players[o.id];
+    }
+    for(const o of others){const p=world.players[o.id],look=p.guns+'|'+p.kit+'|'+p.skins;if(seenLooks[o.id]===look)continue;seenLooks[o.id]=look;
       for(const n of p.guns||window.IronholdArsenal.DEFAULT)needSoldierGun(n);
       if(p.skins)warmSkins(p.guns||window.IronholdArsenal.DEFAULT,p.skins);
-      if(p.kit){withAttachments(()=>{});p.kit.forEach((code,i)=>{if(window.IronholdArsenal.changes((p.guns||window.IronholdArsenal.DEFAULT)[i],code,GUNS[0].base).suppressed)SFX.useGun('q9');});}}}
+      if(p.kit){withAttachments(()=>{});p.kit.forEach((code,i)=>{if(window.IronholdArsenal.changes((p.guns||window.IronholdArsenal.DEFAULT)[i],code,GUNS[0].base).suppressed)SFX.useGun('q9');});}}
     const mine=world.players[me].guns||window.IronholdArsenal.DEFAULT;
     const fits=world.players[me].kit||[0,0,0,0];
-    const own=!!world.players[me].own,looks=own||borrowed?world.players[me].skins||[0,0,0,0]:undefined;
+    const own=!!world.players[me].own,looks=own||borrowed||rearmed?world.players[me].skins||[0,0,0,0]:undefined;
     if(WEAPONS.some((w,i)=>w.number!==mine[i]||w.kit!==fits[i]||looks&&w.skin!==looks[i])){
       const p=world.players[me],key=player.weapon,held=WEAPONS[key];chooseGuns(mine,fits,looks);
       // In gun game the next gun may go on the key that is in use. On another key syncLocal() sees the change.
@@ -10641,7 +10709,7 @@ const localMP = (() => {
   }
   let drawTaken=false;                     // a gun was just taken, and comes up into view
   /** After a match, the guns are the chosen ones again. */
-  function returnGuns(){if(borrowed){borrowed=false;const n=savedPick();chooseGuns(n);}}
+  function returnGuns(){if(borrowed||rearmed){borrowed=false;rearmed='';const n=savedPick();chooseGuns(n);}}
   const ruleSet=coreAPI.RULES[rules],winKills=survivalOn?0:mode==='pvp'||own?coreAPI.scoreLimitOf(rules,teams,count):10;
   /** Seconds played, from the ticks left on the clock. */
   const elapsedWith=(ticksLeft,overtime)=>own?ownElapsed():(ruleSet.matchTicks+(overtime?ruleSet.overtimeTicks:0)-ticksLeft)/60;
@@ -11444,7 +11512,7 @@ const localMP = (() => {
       if(G.started&&!G.over){match.reset({matchId,matchRevision,resume:taken});hostCore=match.core;if(survivalOn&&live)survival.adopt(snap,hostCore);}
       taken=null;
     }
-    if(localReady&&!live&&!G.over){const {guns,kit,gear,skins}=myGuns();if(inWorker)workerLink.post('ready',{guns,kit,gear,skins});else match.setReady(guns,kit,gear,skins);}
+    if(localReady&&!G.over){const {guns,kit,gear,skins}=myGuns();if(inWorker)workerLink.post('ready',{guns,kit,gear,skins});else match.setReady(guns,kit,gear,skins);}
     if(G.started&&!G.over)feedNote('YOU ARE NOW THE HOST');
   }
   /** Another player has taken over from the host this player had. */
@@ -11638,7 +11706,7 @@ const localMP = (() => {
     document.querySelector('#startScreen .hint').textContent=`A KILL WITH EACH OF ${ruleSet.ladder.length} GUNS, THEN ONE WITH THE KNIFE, WINS`;
     document.querySelector('.slug.br').textContent=`GUN GAME · 0${ruleSet.matchTicks/3600}:00 ON THE CLOCK`;
   }
-  return {get role(){return role;},life:()=>lifeNow,tellRest,fell:()=>world()?.players?.[me]?.alive===false,get hostId(){return hostId;},mode,solo,own,hud:()=>modeUI?.shown,using:()=>usingNow()||wantsUse(),gunGame:gunGameOn,winKills,scores,foes:foesNow,isDraw,group:many?(survivalOn?'survival':teams?'teams':'ffa'):null,standings,get isHost(){return isHost;},get isClient(){return isClient;},others,laserUsers,step,reset,showLobby,requestReload,requestThrow,requestTake,returnGuns,drops:()=>(isHost?hostCore:snap)?.drops||[],myState:()=>(prediction||hostCore)?.players[me],onClientFired:fire,
+  return {get role(){return role;},life:()=>lifeNow,tellRest,fell:()=>world()?.players?.[me]?.alive===false,get hostId(){return hostId;},mode,solo,own,hud:()=>modeUI?.shown,using:()=>usingNow()||wantsUse(),gunGame:gunGameOn,winKills,scores,foes:foesNow,isDraw,group:many?(survivalOn?'survival':teams?'teams':'ffa'):null,standings,get isHost(){return isHost;},get isClient(){return isClient;},others,laserUsers,step,reset,showLobby,requestReload,requestThrow,requestTake,returnGuns,canRearm,rearm,drops:()=>(isHost?hostCore:snap)?.drops||[],myState:()=>(prediction||hostCore)?.players[me],onClientFired:fire,
     onLocalFired:fire,requestStab,markHit,shown:()=>shown,requestJump,targetForEnemy,presentation,drawMarks,recordFrame:ms=>frameMs.add(ms),recordScript:ms=>scriptMs.add(ms),
     isPlaying,inMatch:()=>enteredMatch||isPlaying(),leave,deserted,viewPos:()=>localView.sample(fixedClock.alpha),
     remoteState:()=>(isHost?hostCore:snap)?.players[others[0]?.id],nameOf,me,core:()=>hostCore,
@@ -12178,6 +12246,7 @@ function frame(now){
   hudAccum += dt;
   if (hudAccum > 0.1){
     hudAccum = 0;
+    $('rearmBtn').hidden = $('deathGuns').hidden = !rearming.can;
     if (G.running){
       const t = survival.on ? survival.clock() : Math.max(0,G.time);
       UI.timer.textContent = Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
