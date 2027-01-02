@@ -26,7 +26,7 @@ test('the last one standing is called once a round, only when others have fallen
   const one=new Standing();one.update(0,['p1']);a.equal(one.update(0,['p1']),null,'alone from the start');
   const wave=new Standing();wave.update(0,['p1','p2']);a.ok(wave.update(0,['p2']));wave.update(0,['p1','p2']);a.deepEqual(wave.update(0,['p1']),{last:'p1'},'and again after a wave');
 });
-test('quick kills are counted for the sound, from one',()=>{
+test('quick kills are counted, from one',()=>{
   const r=new Runs();a.equal(r.quick('p1'),1);r.kill('p1','p2',0);a.equal(r.quick('p1'),1);
   r.kill('p1','p3',1000);r.kill('p1','p2',2000);a.equal(r.quick('p1'),3);r.kill('p1','p2',9000);a.equal(r.quick('p1'),1);
 });
