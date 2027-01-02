@@ -5,7 +5,7 @@
  */
 const {pack,unpack}=require('./compact-wire.cjs');
 const {IDS:GUN_IDS,validPick,validKit}=require('../multiplayer/arsenal.js'),{validSkins}=require('../multiplayer/gun-skins.js');
-const {validGear,MAX_ITEMS}=require('../multiplayer/items.js'),Drops=require('../multiplayer/drops.js'),Survival=require('../multiplayer/survival.js');
+const {validGear,MAX_ITEMS}=require('../multiplayer/items.js'),{validMask}=require('../multiplayer/breakables.js'),Drops=require('../multiplayer/drops.js'),Survival=require('../multiplayer/survival.js');
 // What a mode of its own remembers about the match: small, and plain values only.
 const goodPlay=p=>isObj(p)&&JSON.stringify(p).length<=600;
 const goodTraits=p=>(p.pace===undefined||goodNum(p.pace,3)&&p.pace>0)&&(p.most===undefined||goodInt(p.most)&&p.most<=1000)&&(p.only===undefined||goodInt(p.only)&&p.only<=3);
@@ -64,6 +64,7 @@ function validateMessage(m,source){
    if(!isObj(s)||!goodInt(s.tick)||!ID.test(s.matchId||'')||!['lobby','countdown','playing','finished'].includes(s.state)||!goodGroup(s)||!Array.isArray(s.ai)||s.ai.length>64)return false;
    if(s.shots!==undefined&&!(Array.isArray(s.shots)&&s.shots.length<=8&&s.shots.every(goodSeenShot)))return false;
    if(s.items!==undefined&&!(Array.isArray(s.items)&&s.items.length<=MAX_ITEMS&&s.items.every(goodItem)))return false;
+   if(s.broken!==undefined&&!validMask(s.broken))return false;
    if(s.play!==undefined&&!goodPlay(s.play))return false;
    if(s.drops!==undefined&&!(Array.isArray(s.drops)&&s.drops.length<=Drops.DROP.most&&s.drops.every(goodDrop)))return false;
    if(s.survival!==undefined&&!(m.mode==='coop'&&Survival.validState(s.survival)))return false;
@@ -74,7 +75,7 @@ function validateMessage(m,source){
     (m.you!==undefined&&!PLAYER.test(m.you))||(m.readyRevision!==undefined&&!goodInt(m.readyRevision))))return false;
  if(m.type==='snapshot'&&(!goodInt(m.snapshot.matchRevision)))return false;
  if(m.type==='match-end'&&!ID.test(m.matchId||''))return false;
- if(m.type==='hit-confirmed'&&(!goodInt(m.seq)||!PLAYER.test(m.shooter)||!ID.test(m.target||'')||m.gun!==undefined&&!ID.test(m.gun)||m.broke!==undefined&&m.broke!==true))return false;
+ if(m.type==='hit-confirmed'&&(!goodInt(m.seq)||!PLAYER.test(m.shooter)||!ID.test(m.target||'')||m.gun!==undefined&&!ID.test(m.gun)||m.broke!==undefined&&m.broke!==true||m.wall!==undefined&&m.wall!==true))return false;
  return true;
 }
 /** source: the role the sender must have, or null when it may be either. */

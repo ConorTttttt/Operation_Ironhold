@@ -28,9 +28,13 @@ Someone who leaves a match, or is out of contact for six seconds, is replaced by
 
 Every game is hosted from a lobby, 1v1 and co-op too. Whoever opened it can change the game, the map and a mission's level while people wait, and everyone sees it at once. Games without room for everyone there can't be picked. Going from a large game to 1v1 means someone has to leave first.
 
-The lobby can be used again after a match, with the same code. **Change game**, on the ready-up screen, the results and the pause screen (Esc), takes everyone back to it. Only whoever opened the lobby has that button. In the middle of a match it ends the match for all, so it has to be pressed twice. The others have **Back to lobby** on the ready-up screen and the results, and wait there up to 15 minutes until the lobby is open again.
+The lobby can be used again after a match, with the same code. **Change game or map**, on the ready-up screen, the results and the pause screen (Esc), takes everyone back to it. Only whoever opened the lobby has that button. In the middle of a match it ends the match for all, so it has to be pressed twice. The others have **Back to lobby** on the ready-up screen and the results, and wait there up to 15 minutes until the lobby is open again.
 
 The page goes to `/?lobby`, and `/api/again` opens or joins the same lobby. The others hear of it from a `leave` message with `lobby: true`, which counts only from p1. People are numbered again in the order they come back. `tests/change-game.cjs` goes through all of it.
+
+## Choosing a loadout
+
+Everyone in the lobby picks their own guns, attachments, skins and grenade (`multiplayer/loadout-picker.js`). The choice stays in that browser, where the game's armoury keeps it too, so nothing is sent until the match starts. **Change loadout** is also on the ready-up screen until you are ready, on the results, and on the pause screen during a match. Gun game gives everyone the same guns.
 
 ## Who is ready
 

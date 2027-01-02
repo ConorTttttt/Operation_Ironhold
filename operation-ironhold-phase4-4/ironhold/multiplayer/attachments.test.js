@@ -35,7 +35,7 @@ test('the host and the page get the same numbers',()=>{
     const page={...ALL[g],...A.changes(g,c,ALL[g])},p={weapon:A.slotOf(g),guns:[0,1,2,3],kit:[0,0,0,0]};p.guns[p.weapon]=g;p.kit[p.weapon]=c;
     const host=gunOf(p);
     assert.equal(host.magSize,page.magSize);assert.equal(host.reserve,page.reserve);
-    assert.ok(Math.abs(host.reloadTicks/60-page.reloadTime)<.04,`${A.IDS[g]} ${c}`);assert.ok(Math.abs(host.drawTicks/60-page.drawTime-.22)<.04,`${A.IDS[g]} ${c}`);
+    assert.ok(Math.abs(host.reloadTicks/60-page.reloadTime)<.04,`${A.IDS[g]} ${c}`);assert.ok(Math.abs(host.drawTicks/60-page.drawTime-A.STOW)<.04,`${A.IDS[g]} ${c}`);
   }
   assert.equal(ALL[0].magSize,30,'the gun itself is not changed');assert.equal(GUNS[0].magSize,30);
 });

@@ -30,6 +30,8 @@ function busy({m,core},worst=false){
   core.drops=Array.from({length:8},(_,i)=>({id:40+i,ammo:true,gun:5,kit:biggest(5),skin:1,mag:17,reserve:130,until:41500+i,x:cm(v(i,20)),y:0,z:cm(v(i,21))}));
   if(worst)for(let i=0;i<12;i++)m.items.items.push({id:90+i,kind:i%2,off:i%3===0,at:40700+i*7,x:cm(v(i,22)),y:1,z:cm(v(i,23))});
   Object.assign(core.play,{r:7,won:[3,3],ph:'set',bomb:[12.34,0,-18.22],on:1,do:['p6',211],out:['p2','p7','p8'],last:[1,'safe']});
+  // Half a map broken, about 13 bytes. On top of the fullest one it can cost that one its last repeated shot too.
+  if(!worst)m.broken.text='a7'.repeat(16);
   m.looks={};
 }
 

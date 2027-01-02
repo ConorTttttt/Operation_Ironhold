@@ -40,11 +40,24 @@ const args=['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftsha
     await h.click('#change summary');await h.check('#teams');await inLobby(two,2,'2v2');
     await h.check('#map-depot');await until(g,'the map',()=>/Freight depot/.test(lobbyGame.textContent)&&mapName.textContent==='Freight depot');await picture(h,'lobby-host');await picture(g,'lobby-guest');
     await h.check('#stealth');await h.selectOption('#level','hard');await until(g,'the mission',()=>/Railhead, hard/.test(lobbyGame.textContent));
+    // Each player's own loadout, in the lobby: a gun, an attachment and a grenade.
+    await g.click('#pieces [data-slot="0"]');await g.click('[data-key=gun9]');check(await g.evaluate(()=>document.activeElement.dataset.key)==='gun9','the focus was lost');
+    await g.click('[data-key=bit1]');await g.click('[data-key=skin4]');await picture(g,'loadout-guest');await g.click('#pieces [data-slot="4"]');await g.click('[data-key=gear1]');await picture(g,'loadout-grenade');await g.keyboard.press('Escape');
+    check(!await g.isVisible('#armoury')&&/MP5/.test(await g.textContent('#pieces')),'the loadout is not shown');
     await h.check('#pvp');await inLobby(two,2,'1v1');check(/Freight depot/.test(await g.textContent('#lobbyGame')),'the chosen map was forgotten');
 
     // From the ready-up screen.
-    await load(two);check(await h.textContent('#mpLobby [data-lobby]')==='CHANGE GAME'&&await g.textContent('#mpLobby [data-lobby]')==='BACK TO LOBBY','wrong buttons');
+    await load(two);check(await h.textContent('#mpLobby [data-lobby]')==='CHANGE GAME OR MAP'&&await g.textContent('#mpLobby [data-lobby]')==='BACK TO LOBBY','wrong buttons');
     check(await h.evaluate(()=>IronholdMaps.mapOf(new URLSearchParams(location.search).get('room')))==='depot','wrong map');await picture(h,'ready-up');
+    check(JSON.stringify(await g.evaluate(()=>[pickedGuns(),WEAPONS[0].kit,WEAPONS[0].skin,pickedGear()]))==='[[9,1,2,3],1,4,1]','the game has another loadout: '+await g.evaluate(()=>JSON.stringify([pickedGuns(),pickedKit(),pickedSkins(),pickedGear()])));
+    // And once more from the ready-up screen, which must not disturb the other player, who is ready.
+    await h.click('#mpReady');await until(g,'the host being ready',()=>/1 OF 2 READY/.test(mpLobbyText.textContent));await g.click('#lobbyGuns');await g.click('#armoury [data-gun="11"]');await picture(g,'ready-up-loadout');await g.click('#deployBtn');
+    await until(g,'the ready-up screen again',()=>getComputedStyle(mpLobby).visibility==='visible'&&/1 OF 2 READY/.test(mpLobbyText.textContent));check(!await h.isVisible('#lobbyGuns'),'the host can change guns after being ready');
+    await g.click('#mpReady');for(const p of two)await until(p,'the match',()=>localMP.isPlaying());await sleep(500);
+    check(JSON.stringify(await h.evaluate(()=>localMP.world().players.p2.guns))==='[11,1,2,3]','the match has other guns: '+await h.evaluate(()=>JSON.stringify(localMP.world().players.p2.guns)));
+    await h.click('#mpReady');await g.click('#mpReady');for(const p of two)await p.evaluate(()=>endGame(false));await until(h,'the results',()=>!endScreen.classList.contains('hide'));await picture(h,'results-two');
+    await h.click('#restartBtn');await g.click('#regunBtn');await g.click('#deployBtn');
+
     T=Date.now();await h.click('#mpLobby [data-lobby]');await until(g,'word of it',()=>/CHANGING THE GAME/.test(mpLobbyText.textContent));await picture(g,'taken-along');
     await home(two);await inLobby(two,2,'1v1');said.push(`from the ready-up screen, both in the lobby after ${Date.now()-T} ms`);
     check(await h.evaluate(()=>change.open),'the picker is closed');check(await h.textContent('#groupShow')===code,'another code');

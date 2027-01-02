@@ -122,6 +122,7 @@
     const block=(mat,x,y,z,w,h,d,ry,tint)=>put(BOX,mat,x,y+h/2,z,w,h,d,0,ry||0,0,tint);     // y is the bottom
     /* What bullets and footing meet in place of the small things: plain boxes nobody sees. */
     const unseen={}; for (const k of ['crate','steel','wood','cloth','concrete']){ unseen[k]=new THREE.MeshBasicMaterial({visible:false}); unseen[k].name=k; }
+    unseen.iron=unseen.steel.clone(); unseen.iron.userData.matter='thick-metal';   // machines and posts, which stop far more: see multiplayer/materials.js
     function hit(kind,x,y,z,w,h,d,{ground=false,ceiling=false}={}){
       const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),unseen[kind]); m.position.set(x,y+h/2,z); scene.add(m); worldSolid.push(m);
       if (ground) groundMesh.push(m); if (ceiling) ceilMesh.push(m); return m;
@@ -201,10 +202,8 @@
     /* the sheets' edge on top of the brick */
     for (const [x,z,w,d] of [[X0+.03,0,.1,56],[X1-.03,0,.1,56],[0,Z0+.03,44,.1],[0,Z1-.03,44,.1]]) block(M.dark,x,2.36,z,w,.1,d,0,1);
 
-    const glass=std('glass',{color:0xb9cdd2,transparent:true,opacity:.16,roughness:.2,side:THREE.DoubleSide});
-    const pane=(w,h,d,x,y,z)=>{ const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),glass); m.position.set(x,y,z); scene.add(m); worldSolid.push(m); };
-    for (const [a,b] of WEST) pane(.03,1.4,b-a,X0-.25,5.6,(a+b)/2);
-    for (const [a,b] of SOUTH) pane(b-a,1.4,.03,(a+b)/2,5.4,Z1+.25);
+    for (const [a,b] of WEST) kit.breaks.panes.push({along:'z',at:X0-.25,hole:[a,b,4.9,6.3],cols:3});
+    for (const [a,b] of SOUTH) kit.breaks.panes.push({along:'x',at:Z1+.25,hole:[a,b,4.7,6.1],cols:2});
 
     /* roof, with its glass */
     {
@@ -217,7 +216,7 @@
         }
       }
       for (const [a,b,c,d] of SKYLIGHTS){
-        pane(b-a,.03,d-c,(a+b)/2,ROOF+.15,(c+d)/2);
+        kit.breaks.panes.push({along:'y',at:ROOF+.15,hole:[a,b,c,d],cols:2});
         for (let z=c;z<=d+.01;z+=(d-c)/Math.round((d-c)/1.6)) block(M.dark,(a+b)/2,ROOF+.02,z,b-a,.12,.07);
         for (const x of [a,(a+b)/2,b]) block(M.dark,x,ROOF+.02,(c+d)/2,.07,.14,d-c);
       }
@@ -343,12 +342,12 @@
     for (const x of [-17,-7,7,17]){                           // shut doors
       for (let i=0;i<19;i++) block(M.steel,x,.06+i*.19,Z1-.06,3.6,.165,.09,0,.92);
       block(M.dark,x-1.9,0,Z1-.08,.2,3.8,.2,0,1); block(M.dark,x+1.9,0,Z1-.08,.2,3.8,.2,0,1); block(M.dark,x,3.66,Z1-.14,4.2,.5,.34,0,1); noWay('x',Z1-.13,[x-1.8,x+1.8,0,3.6],.05,[1.1]);
-      for (const s of [-2.35,2.35]){ put(CYL,M.yellow,x+s,.5,27.1,.11,1,.11,0,0,0,1); put(CYL,M.black,x+s,.62,27.1,.113,.16,.113); addCollider(x+s,0,27.1,.24,1,.24); hit('steel',x+s,0,27.1,.2,1,.2); }
+      for (const s of [-2.35,2.35]){ put(CYL,M.yellow,x+s,.5,27.1,.11,1,.11,0,0,0,1); put(CYL,M.black,x+s,.62,27.1,.113,.16,.113); addCollider(x+s,0,27.1,.24,1,.24); hit('iron',x+s,0,27.1,.2,1,.2); }
     }
     {                                                         // forklift: these boxes stand in for the model
       const g=mergeGeoms([[1,.7,1.7,.62,0],[1,.07,1.25,2.2,0],[.8,2.5,.14,1.3,1.02]].map(([w,h,d,y,z])=>{ const b=new THREE.BoxGeometry(w,h,d); b.translate(0,y,z); return b; }));
       g.rotateY(2.5); g.translate(11,0,15.9);
-      const m=new THREE.Mesh(g,MAT.metal); m.castShadow=m.receiveShadow=true; m.userData.standIn='forklift'; scene.add(m); worldSolid.push(m);
+      const m=new THREE.Mesh(g,MAT.metal); m.castShadow=m.receiveShadow=true; m.userData.standIn='forklift'; m.userData.matter='thick-metal'; scene.add(m); worldSolid.push(m);
       addTurned(11,15.9,2.5,-.65,.65,-.92,1.1,2.4); mapRects.push({x:11,z:15.9,w:1.9,d:2.3,c:'#5a6068'});
     }
 
@@ -361,7 +360,7 @@
       [18.9,DECK,-9.4,.06],[17.5,DECK,-9.3,-.05],[18.2,DECK,9.9,.04],[10.2,0,-15.1,.07],[10.2,0,-16.5,-.03]]);
     const drums=(list)=>kit.instancedByColor(new THREE.CylinderGeometry(.36,.36,.95,24,1),MAT.barrel,list.map(([x,y,z],i)=>{
       addCollider(x,y,z,.74,.95,.74); if (!y) mapRects.push({x,z,w:.72,d:.72,c:'#4a4a48'});
-      return {x,y:y+.475,z,rotY:i*1.7,color:[0xb8402c,0x6f7d64,0x7d8288,0x8a6a3c][i%4]}; }));
+      return {x,y:y+.475,z,rotY:i*1.7,color:[0xb8402c,0x6f7d64,0x7d8288,0x8a6a3c][i===10?0:i%4]}; }));
     drums([[1.2,0,-27.3],[2,0,-27.2],[1.6,0,-26.5],[1.5,.95,-27],[17.6,0,-27.3],[18.4,0,-27.2],[18,0,-26.5],[-20.9,0,14.6],[-20.2,0,14.3],[8,0,-13.1],[8.7,0,-13.3]]);
 
     /* ---- sorting floor ---- */
@@ -370,11 +369,11 @@
       block(M.black,1.5,.84,mid,.92,.06,len,0,1); for (const s of [-.53,.53]) block(M.green,1.5+s,.7,mid,.1,.24,len,0,1);
       for (let z=a+.3;z<b;z+=(len-.6)/4) for (const s of [-.48,.48]) block(M.dark,1.5+s,0,z,.1,.74,.1,0,1);
       block(M.steel,1.5,.24,mid,.7,.3,len-.8,0,.8);          // motors and trays beneath: no crawling under
-      stop('steel',1.5,0,mid,1.16,.9,len);
+      stop('iron',1.5,0,mid,1.16,.9,len);
     }
     for (const [z,w,h,d,m] of [[-8.2,.5,.34,.42,'card'],[-3.2,.44,.3,.6,'card'],[-2.1,.6,.42,.44,'card'],[2.2,.4,.26,.5,'tub'],[3.6,.56,.4,.5,'card'],[4.5,.36,.5,.36,'card'],[6.4,.6,.36,.44,'card']]) block(M[m],1.5+between(-.1,.1),.9,z,w,h,d,between(-.3,.3));
     block(M.green,.62,0,-5.4,.22,2.1,2.2,0,1); block(M.green,2.38,0,-5.4,.22,2.1,2.2,0,1); block(M.green,1.5,1.55,-5.4,1.98,.75,2.2,0,1); block(M.yellow,1.5,1.5,-4.28,1.98,.09,.05,0,1);
-    stop('steel',.62,0,-5.4,.22,2.3,2.2,{map:false}); stop('steel',2.38,0,-5.4,.22,2.3,2.2,{map:false}); hit('steel',1.5,1.55,-5.4,1.98,.75,2.2,{ground:true}); addCollider(1.5,1.55,-5.4,1.98,.75,2.2);
+    stop('iron',.62,0,-5.4,.22,2.3,2.2,{map:false}); stop('iron',2.38,0,-5.4,.22,2.3,2.2,{map:false}); hit('iron',1.5,1.55,-5.4,1.98,.75,2.2,{ground:true}); addCollider(1.5,1.55,-5.4,1.98,.75,2.2);
     stack(5.7,1.2,1.3,'wrap'); stack(-4.9,-3.2,1.1,'tub'); stack(-4.9,9.2,1.4,'card'); stack(7.6,-10.9,1.3,'card');
     for (const z of [-9.4,-1.6,5.8]){ solid(.36,ROOF,.36,-6.6,0,z,MAT.concrete,{map:'#59626a'}); block(M.yellow,-6.6,0,z,.42,1.1,.42,0,1); }
     /* air duct down the hall */
@@ -439,17 +438,17 @@
       block(M.dark,x,0,z,4.2,.18,1.9,0,1); block(M.green,x,.18,z,4,1.75,1.7,0,1); block(M.dark,x,1.93,z,3.8,.1,1.5,0,1);
       for (const s of [-.86,.86]){ for (const a of [-1.35,-.45,.45]) block(M.green,x+a,.4,z+s,.82,1.3,.03,0,.82); for (let y=.5;y<1.65;y+=.13) block(M.dark,x+1.42,y,z+s,.9,.06,.05,0,1); }
       block(M.yellow,x-2.02,.9,z,.05,.5,.7,0,1); put(CYL,M.rust,x+1.2,4.4,z,.14,5.1,.14); put(CYL,M.steel,x+1.2,2.5,z,.26,1,.26);
-      stop('steel',x,0,z,4.2,2,1.9);
+      stop('iron',x,0,z,4.2,2,1.9);
     }
     generator(4.2,-18.4); generator(4.2,-23.2); generator(13.4,-20.6);
     for (const [x,z] of [[-2.4,-26.2],[-2.4,-23.6],[8.6,-26.6],[11.2,-26.6]]){
       put(CYL,M.white,x,1.95,z,.98,3.3,.98,0,0,0,.8); put(CYL,M.steel,x,3.64,z,.8,.14,.8); put(CYL,M.steel,x,.15,z,1.02,.3,1.02); for (const y of [1.1,2.7]) put(CYL,M.blue,x,y,z,.995,.1,.995,0,0,0,1);
-      put(ROD,M.rust,x+.4,5.1,z,.09,3,.09); stop('steel',x,0,z,1.75,3.7,1.75);
+      put(ROD,M.rust,x+.4,5.1,z,.09,3,.09); stop('iron',x,0,z,1.75,3.7,1.75);
     }
     for (const [y,r,m] of [[4.6,.16,M.rust],[5.05,.11,M.steel],[5.4,.13,M.green]]){ put(CYL,m,9,y,-27.65,r,25.5,r,0,0,PI/2,1); for (let x=-2;x<22;x+=4) block(M.dark,x,y-r-.06,-27.8,.08,r*2+.12,.4,0,1); }
     for (const [x,m] of [[14.2,M.rust],[6,M.green]]){ put(CYL,m,x,3.9,-27.6,.11,2.6,.11); put(CYL,M.red,x,2.9,-27.35,.24,.05,.24,PI/2); }
     for (let i=0;i<5;i++){ block(M.steel,10.6+i*.82,0,-12.72,.8,2.05,.5,0,.95); block(M.dark,10.6+i*.82,1.35,-12.99,.4,.3,.03,0,1); } stop('steel',12.24,0,-12.72,4.1,2.05,.55);
-    { const x=-3.4,z=-14.6; for (let i=0;i<5;i++){ put(CYL,i%2?M.green:M.rust,x,.75,z+i*.34-.68,.145,1.4,.145); put(ROD,M.dark,x,1.52,z+i*.34-.68,.06,.16,.06); } block(M.steel,x,1.2,z,.1,.07,1.9); stop('steel',x,0,z,.5,1.5,1.9); }
+    { const x=-3.4,z=-14.6; for (let i=0;i<5;i++){ put(CYL,i%2?M.green:M.rust,x,.75,z+i*.34-.68,.145,1.4,.145); put(ROD,M.dark,x,1.52,z+i*.34-.68,.06,.16,.06); } block(M.steel,x,1.2,z,.1,.07,1.9); stop('iron',x,0,z,.5,1.5,1.9); }
     stack(18.2,-14.6,1.3,'wrap'); stack(-.6,-17.6,1.1,'card');
 
     /* ---- signs ---- */

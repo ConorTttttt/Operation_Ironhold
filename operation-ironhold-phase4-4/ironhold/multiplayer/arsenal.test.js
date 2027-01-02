@@ -23,7 +23,7 @@ test('every new gun is complete, and its files are there',()=>{
   for(const [i,g] of ALL.entries()){
     assert.equal(A.IDS[i],g.id);assert.ok(!names.has(g.name));names.add(g.name);assert.ok(g.blurb);
     assert.equal(GUNS[i].magSize,g.magSize);assert.equal(GUNS[i].reserve,g.reserve);
-    assert.ok(Math.abs(GUNS[i].reloadTicks/60-g.reloadTime)<.03);assert.ok(Math.abs(GUNS[i].drawTicks/60-g.drawTime-.22)<.03);
+    assert.ok(Math.abs(GUNS[i].reloadTicks/60-g.reloadTime)<.03);assert.ok(Math.abs(GUNS[i].drawTicks/60-g.drawTime-A.STOW)<.03);
     assert.ok(fs.existsSync(path.join(ROOT,'assets/weapons/pictures',g.id+'.png')));
     for(const k of Object.keys(WEAPONS[A.slotOf(i)]))if(!['build','pumpTime','boltTime','lowerMult'].includes(k))assert.ok(k in g,g.id+' has no '+k);
   }
@@ -48,6 +48,17 @@ test('guns cannot be changed during a life, or chosen badly',()=>{
   const c=new DuoHost({mode:'pvp',...env});
   assert.equal(c.setGuns('p2',[5,1,2,3]),false);assert.equal(c.setGuns('p9',[0,1,2,3]),false);
   assert.ok(c.setGuns('p2',[4,1,2,3]));assert.ok(c.setGuns('p2',[0,1,2,3]));assert.equal('guns' in c.players.p2,false,'nothing extra is sent for the standard guns');
+});
+test('a sidearm is out far quicker than a rifle, and a sniper takes the longest',()=>{
+  const secs=Object.fromEntries(GUNS.map(g=>[g.id,g.drawTicks/60])),by=slot=>ALL.filter((_,i)=>A.slotOf(i)===slot).map(g=>secs[g.id]);
+  assert.ok(Math.max(...by(2))<Math.min(...by(0),...by(1),...by(3)),JSON.stringify(secs));
+  assert.ok(Math.min(...by(3))>Math.max(...by(0),...by(1),...by(2)),JSON.stringify(secs));
+  assert.ok(secs.sniper>secs.pistol*4);
+});
+test('changing your mind while a slow gun comes up brings the quick one at once',()=>{
+  const {m,p1}=match('duel',{p1:[0,1,2,3],p2:[0,1,2,3]});m.tick(cmd());
+  for(let i=0;i<20;i++)m.tick(cmd({weapon:3}));assert.ok(p1.switchUntil>m.core.tick+40);
+  m.tick(cmd({weapon:2}));assert.equal(p1.weapon,2);assert.ok(p1.switchUntil<=m.core.tick+18);
 });
 test('a chosen gun shoots, reloads and hurts by its own numbers',()=>{
   const {m,p1,p2}=match();let seq=0;

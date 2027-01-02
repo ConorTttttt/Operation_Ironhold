@@ -3,24 +3,27 @@
  * of the five functions below. map-collision.test.js fails if the two differ.
  */
 (function(root,factory){
-  const api=factory();
+  const node=typeof require==='function'&&typeof module==='object',dep=(name,file)=>node?require(file):root[name]||root.window[name];
+  const api=factory(dep('IronholdMaterials','./materials.js'),dep('IronholdBreakables','./breakables.js'));
   if(typeof module==='object'&&module.exports)module.exports=api;
   if(typeof window!=='undefined')window.IronholdMapCollision=api;
-})(typeof globalThis!=='undefined'?globalThis:this,function(){
+})(typeof globalThis!=='undefined'?globalThis:this,function(Materials,Breakables){
 'use strict';
-/** Plain data for every mesh that shots, footing or headroom are checked against. */
-function describe({THREE,colliders,worldSolid,groundMesh,ceilMesh,half=30,sites=null}){
+/** Plain data for every mesh that shots, footing or headroom are checked against.
+ *  breakables: {things,parts}, see breakables.js. Call it while nothing is broken. */
+function describe({THREE,colliders,worldSolid,groundMesh,ceilMesh,half=30,sites=null,crawls=[],breakables=null}){
   const lists=[worldSolid,groundMesh,ceilMesh],index=new Map(),meshes=[];
   for(const m of lists.flat())if(!index.has(m)){
     index.set(m,meshes.length);m.updateMatrixWorld(true);
     const g=m.geometry,mats=[].concat(m.material);
     if(mats.some(x=>x.side!==mats[0].side))throw Error('mixed-side map mesh');
     meshes.push({position:new Float32Array(g.attributes.position.array),
-      index:g.index?new Uint32Array(g.index.array):null,matrix:m.matrixWorld.toArray(),side:mats[0].side,
+      index:g.index?new Uint32Array(g.index.array):null,matrix:m.matrixWorld.toArray(),side:mats[0].side,matter:Materials.of(m),
       instances:m.isInstancedMesh?{count:m.count,matrix:new Float32Array(m.instanceMatrix.array)}:null});
   }
   const [solid,ground,ceiling]=lists.map(l=>l.map(m=>index.get(m)));
-  return {colliders:colliders.map(c=>({...c})),meshes,solid,ground,ceiling,half,sites};
+  return {colliders:colliders.map(c=>({...c})),meshes,solid,ground,ceiling,half,sites,crawls,
+    breakables:breakables&&{things:breakables.things.map(t=>({...t})),parts:breakables.parts.map(list=>list.map(({box,mesh,at})=>({box:colliders.indexOf(box),mesh:index.get(mesh),at})))}};
 }
 function fromData(THREE,data){
   const meshes=data.meshes.map(d=>{
@@ -29,14 +32,58 @@ function fromData(THREE,data){
     const mat=new THREE.MeshBasicMaterial({side:d.side});
     const m=d.instances?new THREE.InstancedMesh(g,mat,d.instances.count):new THREE.Mesh(g,mat);
     if(d.instances)m.instanceMatrix.array.set(d.instances.matrix);
-    m.matrixAutoUpdate=false;m.matrixWorld.fromArray(d.matrix);return m;
+    m.userData.matter=d.matter;m.matrixAutoUpdate=false;m.matrixWorld.fromArray(d.matrix);return m;
   });
   const pick=list=>list.map(i=>meshes[i]);
-  return create({THREE,half:data.half,sites:data.sites,colliders:data.colliders,worldSolid:pick(data.solid),
+  const b=data.breakables,breakables=b?{things:b.things,parts:b.parts.map(list=>list.map(({box,mesh,at})=>({box:data.colliders[box],mesh:meshes[mesh],at})))}:null;
+  return create({THREE,half:data.half,sites:data.sites,crawls:data.crawls,breakables,colliders:data.colliders,worldSolid:pick(data.solid),
     groundMesh:pick(data.ground),ceilMesh:pick(data.ceiling)});
 }
-/** half: how far the map reaches from its middle, each way; sites: its chargeSites (see maps.js). */
-function create({THREE,colliders,worldSolid,groundMesh,ceilMesh,half=30,sites=null}){
+/** Finds everything a bullet would go into along a line, from the meshes in `solids` at that moment.
+ *  Returns look(origin,dir,range,pierce): a list of {object,matter,in,out,enter,leave}, nearest first.
+ *  in and out are metres from the origin; enter and leave are the raycast hits there. out is
+ *  Infinity where there is no far side, or when a bullet of that force can't get in anyway. */
+function bulletLook(THREE,solids){
+  const ray=new THREE.Raycaster(),from=new THREE.Vector3(),way=new THREE.Vector3(),BEYOND=20;
+  const a=new THREE.Vector3(),corners=hit=>{const p=hit.object.geometry.attributes.position;return [hit.face.a,hit.face.b,hit.face.c].map(i=>a.fromBufferAttribute(p,i).toArray().join());};
+  /* A line exactly along the edge between two triangles meets both, which is one surface, not two. */
+  const same=(h,k)=>Math.abs(h.distance-k.distance)<1e-6&&h.object===k.object&&h.instanceId===k.instanceId&&h.faceIndex!==k.faceIndex&&
+    (c=>corners(k).filter(p=>c.includes(p)).length>1)(corners(h));
+  const once=hits=>hits.filter((h,i)=>{for(let j=i-1;j>=0&&h.distance-hits[j].distance<1e-6;j--)if(same(h,hits[j]))return false;return true;});
+  return function look(origin,dir,range,pierce=0){
+    from.set(origin.x,origin.y,origin.z);way.set(dir.x,dir.y,dir.z);
+    ray.set(from,way);ray.far=range;
+    let hits=ray.intersectObjects(solids,false);
+    if(!hits.length)return [];
+    const first=hits[0],stops=Materials.of(first.object);
+    if(!Materials.enters(stops,pierce))return [{object:first.object,matter:stops,in:first.distance,out:Infinity,enter:first,leave:null}];
+    hits=once(hits);
+    // The far sides face away, so they are seen by looking back from the other end.
+    const far=range+BEYOND;
+    from.addScaledVector(way,far);ray.set(from,way.negate());ray.far=far;
+    const back=once(ray.intersectObjects([...new Set(hits.map(h=>h.object))],false));
+    const things=new Map();
+    for(const [list,into] of [[hits,1],[back,-1]])for(const hit of list){
+      const key=hit.object.uuid+(hit.instanceId??'');let t=things.get(key);if(!t)things.set(key,t=[]);
+      t.push({at:into>0?hit.distance:far-hit.distance,into,hit});
+    }
+    const out=[];
+    for(const sides of things.values()){
+      sides.sort((p,q)=>Math.abs(p.at-q.at)<1e-6?q.into-p.into:p.at-q.at);
+      // One mesh can be many shapes, some inside each other: it ends where the last of them does.
+      let depth=0,open=null,last=null;
+      const close=side=>{out.push({object:open.hit.object,matter:Materials.of(open.hit.object),in:open.at,out:side?side.at:Infinity,enter:open.hit,leave:side?side.hit:null});open=last=null;depth=0;};
+      for(const s of sides){
+        if(s.into>0){if(!depth++)open=s;}
+        else if(open){last=s;if(!--depth)close(s);}
+      }
+      if(open)close(last);
+    }
+    return out.sort((p,q)=>p.in-q.in);
+  };
+}
+/** half: how far the map reaches from its middle, each way; sites: its chargeSites, crawls: its low places (see maps.js). */
+function create({THREE,colliders,worldSolid,groundMesh,ceilMesh,half=30,sites=null,crawls=[],breakables=null}){
   const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
   const DOWN=new THREE.Vector3(0,-1,0),UPV=new THREE.Vector3(0,1,0),_tmpV=new THREE.Vector3();
   const _downRay=new THREE.Raycaster(new THREE.Vector3(),DOWN,0,90);
@@ -124,6 +171,7 @@ function create({THREE,colliders,worldSolid,groundMesh,ceilMesh,half=30,sites=nu
     shotRay.far=range;const hits=shotRay.intersectObjects(worldSolid,false);
     return hits.length?hits[0].distance:Infinity;
   }
+  const bulletThrough=bulletLook(THREE,worldSolid);
   /** The first solid thing a thrown item meets, and which way that surface faces. */
   function surfaceAt(origin,dir,range){
     shotRay.set(new THREE.Vector3(origin.x,origin.y,origin.z),new THREE.Vector3(dir.x,dir.y,dir.z));
@@ -134,11 +182,14 @@ function create({THREE,colliders,worldSolid,groundMesh,ceilMesh,half=30,sites=nu
     n.transformDirection(hit.object.matrixWorld);
     return {distance:hit.distance,normal:{x:n.x,y:n.y,z:n.z}};
   }
-  return {blocked,moveSlide,groundAt,ceilingAt,worldRayDistance,surfaceAt,half,sites};
+  return {blocked,moveSlide,groundAt,ceilingAt,worldRayDistance,bulletThrough,surfaceAt,half,sites,crawls,
+    breakables:breakables&&{things:breakables.things,setGone:breakables.setGone||Breakables.remover(breakables.parts)}};
 }
 /** What the shared player movement needs to know about the map. */
-function motorEnv({blocked,moveSlide,groundAt,ceilingAt,half},{radius,standHeight,crouchHeight=1.08}){
+function motorEnv({blocked,moveSlide,groundAt,ceilingAt,half,crawls=[]},{radius,standHeight,crouchHeight=1.08}){
   return {half,
+    /** Is this where one has to crawl? */
+    low:p=>crawls.some(([x0,z0,x1,z1])=>p.x>x0&&p.x<x1&&p.z>z0&&p.z<z1&&p.y<1),
     move:(p,dx,dz,height)=>{const v={x:p.x,y:p.y,z:p.z};moveSlide(v,dx,dz,radius,height);return v;},
     ground:groundAt,ceiling:ceilingAt,
     /** Is there room for someone this tall where they are? A hair thinner than what walls keep away. */
@@ -189,5 +240,5 @@ function motorEnv({blocked,moveSlide,groundAt,ceilingAt,half},{radius,standHeigh
     return null;
   }
 }
-return Object.freeze({describe,fromData,create,motorEnv});
+return Object.freeze({describe,fromData,create,bulletLook,motorEnv});
 });

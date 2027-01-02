@@ -88,9 +88,9 @@ test('the HUD and the news describe each step, and the state stays small',()=>{
 test('every mission is complete, on a map of its own, and has a line in the list of modes',()=>{
   for(const m of Missions.LIST){
     const mode=Modes.get(m.id);assert.equal(mode.map,m.map);assert.equal(mode.rules,m.id);assert.equal(mode.sides,'squad');assert.equal(!!mode.play.quiet,!!m.quiet);assert.ok(Maps.has(m.map));
-    assert.equal(m.guards.length,10);assert.ok(m.guards.filter(g=>g.from===1).length>=6);assert.equal(m.starts.length,4);assert.ok(m.brief&&m.title);
+    for(const step of new Set(m.guards.map(g=>g.step||0))){const list=m.guards.filter(g=>(g.step||0)===step);assert.ok(list.length<=10);assert.ok(list.filter(g=>g.from===1).length>=(step>5?4:6));}assert.equal(m.starts.length,4);assert.ok(m.brief&&m.title);
     const steps=m.targets.map(t=>t.step);assert.deepEqual([...new Set(steps)],[...Array(Math.max(...steps)+1).keys()],'no step is missing');
-    for(const t of m.targets){assert.equal(t.back.length,4);assert.ok(t.do==='hold'?t.secs>0:t.charge.length===3);}
+    for(const t of m.targets){assert.equal(t.back.length,4);assert.ok({hold:()=>t.secs>0,kill:()=>t.who.length,reach:()=>t.at,use:()=>t.words.task}[t.do]?.()??t.charge.length===3);}
     assert.ok(m.exit||m.targets.at(-1).do==='hold','it has to end somewhere');
   }
   assert.equal(Missions.next('raid').id,'stealth');assert.equal(Missions.next(Missions.LIST.at(-1).id),null);
@@ -120,6 +120,41 @@ test('the level is a word in the room, and doesn\u2019t change the map',()=>{
   assert.equal(Missions.levelOf('night-match-1a2b'),'normal');assert.equal(Missions.levelOf(null),'normal');
   const time=level=>{const g=guard(),m=T.fresh(MISSION.guards[0].round,0,Missions.LEVELS[level]);for(let t=0;t<900;t++){if(t%6===0)T.notice(g,m,[man(-5)],[],.1);if(T.next(g,m,1/60).raise)return t;}return 900;};
   assert.ok(time('easy')>time('normal')&&time('normal')>time('hard'));
+});
+/* ---- a mission one travels through ---- */
+const journey=()=>{
+  const g=start(IDS,'rescue'),{core,s,put,using}=g,m=Missions.get('rescue'),own=all.rescue,go=n=>{for(let i=0;i<n;i++){own.step(core);core.tick++;}};
+  const both=at=>{for(const id of IDS)put(id,at);},does=(i,n=215)=>{put('p1',m.targets[i].at);using.add('p1');go(n);using.delete('p1');};
+  const to=i=>{for(let k=0;k<i;k++){const t=m.targets[k];if(t.do==='kill'){s.dn='1100000000';go(1);}else if(t.do==='reach'){both(t.at);go(1);}else does(k);}};
+  return {...g,m,own,go,both,does,to,hud:()=>own.hud(s,{players:core.players,me:'p1',name:id=>id})};
+};
+test('a journey: each task opens the next, snipers have to be dead and everyone has to be there',()=>{
+  const {s,m,go,both,put,does,hud}=journey();does(2);assert.equal(s.c[2],0,'not yet');does(0);assert.equal(s.c[0],1);
+  s.dn='1000000000';go(5);assert.equal(s.c[1],0);assert.deepEqual(hud().marks.filter(k=>/^foe/.test(k.key)).map(k=>k.player),['ai-1']);
+  s.dn='1100000000';go(1);assert.equal(s.c[1],1);does(2);assert.equal(s.c[2],1);
+  put('p1',m.targets[3].at);put('p2',[0,13]);go(5);assert.equal(s.c[3],0,'one is still outside');both(m.targets[3].at);go(1);assert.equal(s.c[3],1);assert.match(hud().line,/KEY.*NORTH GATE.*0 OF 2/);
+});
+test('the hostages have to come too, and one who is hit waits until somebody helps them up',()=>{
+  const {core,s,m,own,go,both,put,using,hud,to}=journey();to(6);assert.equal(s.al,0);assert.equal(own.loud(core),false);
+  const was=JSON.parse(JSON.stringify(s));put('p1',m.targets[6].at);using.add('p1');go(125);using.delete('p1');assert.equal(s.c[6],1);assert.ok(s.al);assert.equal(s.n,0);
+  assert.ok(own.news(was,s).some(n=>n.sound==='boom'&&n.at[2]<-40),'the gate is blown in');
+  both(m.targets[7].at);go(5);assert.equal(s.c[7],0,'they are still in there');
+  s.hs=s.hs.map(([,,y,f])=>[-300,-5500,y,f,1,100]);s.hs[1][4]=2;go(5);assert.equal(s.c[7],0,'one is down');assert.equal(hud().use,'HELP THEM UP');
+  using.add('p1');go(160);using.delete('p1');assert.equal(s.hs[1][4],1);go(2);assert.equal(s.c[7],1);
+  both(m.targets[8].at);go(60*36);assert.equal(s.c[8],1);both(m.exit.at);go(5);assert.equal(s.end,0);
+  s.hs=s.hs.map(h=>[m.exit.at[0]*100,m.exit.at[1]*100,...h.slice(2)]);go(1);assert.ok(s.end);assert.ok(JSON.stringify(s).length<400);
+});
+test('the radio says each line once its moment comes, and leaves out what is out of date',()=>{
+  const {s,own,go,m,put,to}=journey(),said=[];let was=JSON.parse(JSON.stringify(s));const hear=n=>{for(let i=0;i<n;i++){go(1);for(const x of own.news(was,s))if(x.radio)said.push(m.radio.findIndex(l=>l.say===x.radio));was=JSON.parse(JSON.stringify(s));}};
+  hear(700);assert.deepEqual(said,[0],'the second waits until someone is near');put('p1',[0,60]);hear(5);assert.deepEqual(said,[0,1]);
+  to(4);hear(1200);assert.equal(said.at(-1),6);assert.ok(said.length<7,'some were out of date: '+said);
+});
+test('hostages follow whoever is nearest, hurry when behind, and can\u2019t be killed',()=>{
+  const H=require('./hostages.js'),at={x:0,y:0,z:0},a={id:'a',x:0,y:0,z:6},b={id:'b',x:0,y:0,z:-4};
+  assert.equal(H.leader(at,[a,b],null).id,'b');assert.equal(H.leader(at,[a,b],'a').id,'a','not for a small difference');assert.equal(H.leader(at,[],null),null);
+  assert.equal(H.pace(2,0),0);assert.ok(H.pace(12,0)>H.pace(6,0)&&H.pace(6,0)>H.pace(4,0));assert.ok(H.pace(2.5,0,true)>0&&H.pace(2.5,0)===0);
+  const gun={x:0,y:1.4,z:10},dir={x:0,y:0,z:-1};assert.equal(H.struck(at,gun,dir,40),true);assert.equal(H.struck(at,gun,dir,8),false,'a wall before them');assert.equal(H.struck({x:1,y:0,z:0},gun,dir,40),false);
+  const h=[0,0,0,0,H.FREE,100];assert.equal(H.hurt(h,60),false);let n=0;while(!H.hurt(h,60))n++;assert.equal(h[4],H.DOWN);assert.equal(H.hurt(h,60),false);assert.equal(H.hurt([0,0,0,0,H.HELD,100],999),false,'not in their cell');
 });
 test('only a better result replaces the best one, kept apart by mission, level, and alone or together',()=>{
   const box={},store={getItem:k=>box[k]??null,setItem:(k,v)=>{box[k]=v;}},save=(level,n,faults,secs)=>Missions.saveBest(store,'raid',level,n,{faults,secs});

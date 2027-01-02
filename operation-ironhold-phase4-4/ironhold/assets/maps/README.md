@@ -68,6 +68,18 @@ in `mesh.userData.hides` and they are drawn first, which took about a sixth off 
 - Keep what stands solid under stairs at least 0.5 m below them, and stairs no steeper than 0.8 m up for each metre along,
   or bots can't find the way up.
 
+## A map one travels through
+
+`valley.js` is 150 m long and 60 m across, and made for the mission `rescue` only (`mission:true` in the list keeps it out of
+the choice of maps). Settings that only such a map needs, each explained in `multiplayer/maps.js`: `across`, `see`, `minimap`, `crawls`,
+`grass`, `moon`, `skyline`.
+
+- It is cut into slices along z. Hand them to `kit.slices([[mesh, from z, to z], ...])`, and those more than `see` metres away
+  aren't drawn. The fog has to hide them by then, and they need `mesh.userData.slice`, or their shape is still drawn as a hole.
+- `kit.gate({id, collider, solid, leaves})` is a gate that a mission opens (`gates` in `missions.js`). Soldiers' ways are worked
+  out with all gates open, so a way round that only soldiers should know, like the main gate, is a gate nothing opens.
+- In `crawls` crouching means lying down, which fits under 0.7 m.
+
 ## The war around it, and weather
 
 What is heard and seen beyond a map, and how often, is in `PLACES` in `multiplayer/war-schedule.js`. It follows from the

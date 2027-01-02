@@ -99,7 +99,10 @@ with an empty gun and breaks off a reload, and the gun can't fire until your han
 use theirs up close; the hostiles in the mission, co-op and Survival have none. In gun game the knife is the last
 step: after two kills with each of the four guns, one kill with it wins.
 
-**Campaign.** Four missions for one to four players, on easy, normal or hard. Raid the container yard, sneak through
+**Campaign.** Five missions for one to four players, on easy, normal or hard. The first is a journey through Kessel valley:
+open the checkpoint, take out two snipers, crawl through a drain into a walled compound, free two hostages and lead them
+out to a lorry. They follow whoever is nearest. Nobody aims at them, but a stray bullet can knock them down; hold the use
+key beside them to help them up. They can't be killed. In the others you raid the container yard, sneak through
 Railhead at night, steal the papers from the freight depot, and sink the ship in the harbour. In the quiet ones everyone's
 guns are silenced. Guards see by light and distance, hear running and nearby shots, and raise the alarm when they are sure
 or find a body, unless they are stopped first. A guard who hasn't noticed you goes down to one stab, or to far fewer
@@ -157,6 +160,9 @@ headshots, accuracy and time survived.
 | 2 | KS-12 Pump | 8 | 48 | Nine pellets per shell, pump between shots |
 | 3 | P-9 Sidearm | 15 | 90 | 430 rpm semi automatic, fastest draw |
 | 4 | SR-7 Longbow | 5 | 25 | Bolt action, a body hit kills |
+
+Switching takes longer the heavier the gun you pull out: 0.3 s for the P-9, about 0.7 s for the M4 and 1.3 s for
+the SR-7. You can change your mind while a gun is still coming up.
 
 Each carries a viewmodel built from primitives with gloved hands, sways against mouse
 movement, bobs in time with footsteps, dips off screen to reload and ejects brass that

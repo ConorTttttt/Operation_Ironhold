@@ -188,7 +188,7 @@ test('an arm past the edge of a wall can be hit when the chest behind it is cove
 test('the sniper kills with one shot to the head or upper chest, but not lower down',()=>{
   for(const crouch of [false,true])for(const [part,kills] of [['head',1],['chest',1],['belly',2],['legs',2]]){
     const {m}=playing(),{p1,p2}=m.core.players;m.core.endProtection('p2');
-    for(let i=0;i<80;i++)m.tick(cmd({weapon:3,ads:true}));
+    for(let i=0;i<95;i++)m.tick(cmd({weapon:3,ads:true}));
     let n=0;while(p2.alive&&n<5){n++;Object.assign(p2,{x:p1.x,z:p1.z-20,vx:0,vz:0,yaw:0});
       const [y0,y1]={head:crouch?[.72,1.06]:[1.42,1.76],chest:crouch?[.45,.72]:[1.15,1.42],belly:crouch?[.30,.45]:[.85,1.15],legs:crouch?[0,.42]:[0,.85]}[part];
       m.receive({type:'input',matchId:'m1',input:cmd({seq:n*200,crouch})},0);p2.crouch=crouch;

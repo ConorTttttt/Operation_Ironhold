@@ -77,6 +77,7 @@ function build(kit){
     glass : std('glass', 0x2b3c46, .12, .10, {transparent:true, opacity:.46, side:THREE.DoubleSide})
   };
   M.plaster.color.multiplyScalar(2.6);
+  for (const k of ['iron','steel','crane','hull','deck','boot','rust']) M[k].userData.matter = 'thick-metal';   // beams, machines and the ship: see multiplayer/materials.js
   for (const [m, n] of [[M.brick,'brick'],[M.sheet,'sheet'],[M.ribbed,'wagon']]) relief.push([m, picture(n+'_n', false)]);
   const ribbed2 = M.ribbed2 = M.ribbed.clone(); ribbed2.name = 'container'; ribbed2.color = sRGB(0x4f7a8f); relief.push([ribbed2, relief.find(r => r[0]===M.ribbed)[1]]);
   const glow = (r,g,b) => new THREE.MeshBasicMaterial({color:new THREE.Color(r,g,b), toneMapped:false, userData:{glows:true}});
@@ -128,6 +129,7 @@ function build(kit){
     const b = (w,h,d,u,y) => along==='z' ? bit(d,h,w, at,y,u, mat) : bit(w,h,d, u,y,at, mat);
     b(.10,hi-lo,t,f+.03,lo); b(.10,hi-lo,t,e-.03,lo); b(e-f+.2,.12,t,(f+e)/2,hi-.03); if (lo>.3) b(e-f+.3,.10,t+.14,(f+e)/2,lo-.08);
     for (let i=1;i<=bars;i++) b(.05,hi-lo,.06,f+(e-f)*i/(bars+1),lo);
+    if (mat!==M.iron || bars===5) kit.breaks.panes.push({along, at, hole:[f,e,lo,hi], cols:(bars+1)>>1});      // not the ship's rail ports
   }
   /** Something to walk up, along 'x' or 'z' from a (at height y0) to b (at y1); c0..c1 is its width. look: 'steps', 'ramp' or none. */
   function climb(along, a, b, c0, c1, y0, y1, mat, {foot=0, rails=[], kind='steps', railMat=M.yellow}={}){
@@ -425,7 +427,7 @@ function build(kit){
     sign(['4'], 1.9,2.3, x0-.25,5.6,19, -PI/2, {wear:30}); sign(['IRONHOLD CARGO'], 8.5,1.1, 26,H+.55,z0-.15, PI, {wear:60}); sign(['IRONHOLD CARGO'], 8.5,1.1, 26,H+.55,z1+.15, 0, {wear:60});
     { /* these boxes stand in for the forklift's model */
       const g=mergeGeoms([[1,.7,1.7,.62,0],[1,.07,1.25,2.2,0],[.8,2.5,.14,1.3,1.02]].map(([w,h,d,y,z]) => { const b=new THREE.BoxGeometry(w,h,d); b.translate(0,y,z); return b; })); g.rotateY(-PI/2); g.translate(26.4,0,9.4);
-      const m=new THREE.Mesh(g,MAT.metal); m.castShadow=m.receiveShadow=true; m.userData.standIn='forklift'; scene.add(m); worldSolid.push(m); addCollider(26.28,0,9.4,2.0,2.4,1.1); mapRects.push({x:26.28,z:9.4,w:2,d:1.1,c:CARS}); }
+      const m=new THREE.Mesh(g,MAT.metal); m.castShadow=m.receiveShadow=true; m.userData.standIn='forklift'; m.userData.matter='thick-metal'; scene.add(m); worldSolid.push(m); addCollider(26.28,0,9.4,2.0,2.4,1.1); mapRects.push({x:26.28,z:9.4,w:2,d:1.1,c:CARS}); }
   }
 
   /* =========================================================================
