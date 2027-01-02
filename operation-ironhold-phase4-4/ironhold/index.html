@@ -27,6 +27,8 @@
 <meta name="twitter:creator" content="@Star_Knight12">
 <meta name="twitter:title" content="Operation Ironhold — a first-person shooter in one HTML file">
 <meta name="twitter:description" content="Ten hostiles hold a container yard. You have three minutes. The entire game — world, weapons, AI and audio — is one 290 KB HTML file with no build step and no asset files.">
+<!-- Filled in by the app, so that this page can keep progress there: see launcher/progress.cjs. -->
+<meta name="ironhold-app" content="">
 <meta name="twitter:image" content="https://starknightt.github.io/operation-ironhold/og.jpg">
 <meta name="twitter:image:alt" content="First-person view down a container yard, an M4 carbine firing at a hostile, with minimap, timer and ammo counter on the HUD.">
 <style>
@@ -272,7 +274,7 @@
   #deathBar span{display:block;height:100%;background:#fff;transform-origin:left;}
   #hud.dead #gunMsg{top:64%;}
   @keyframes died{from{opacity:0;transform:scale(1.25)}to{opacity:1;transform:none}}
-  #hud.dead :is(#cross,#dmgDirs,#killMsg,#vitals,#slots,#ammo,#healBar,#takeBar,#ammoGot,#fragWarn){visibility:hidden;}
+  #hud.dead :is(#cross,#points,#dmgDirs,#killMsg,#vitals,#slots,#ammo,#healBar,#takeBar,#ammoGot,#fragWarn){visibility:hidden;}
 
   /* the last kill of a match: see FINAL KILL */
   #finale{position:absolute;inset:0;z-index:18;pointer-events:none;visibility:hidden;}
@@ -815,19 +817,22 @@
   <div class="title" id="endTitle">MISSION FAILED</div>
   <div id="endSub" data-map-word="end">SECTOR 7 — CONTAINER YARD</div>
   <div class="rule"></div>
+  <div id="report"><div>
   <div id="stats">
     <div class="stat"><div class="v" id="sKills">0<span>/10</span></div><div class="k">ELIMINATIONS</div></div>
     <div class="stat"><div class="v" id="sHeads">0</div><div class="k">HEADSHOTS</div></div>
     <div class="stat"><div class="v" id="sAcc">0<span>%</span></div><div class="k">ACCURACY</div></div>
     <div class="stat"><div class="v" id="sTime">0:00</div><div class="k">TIME SURVIVED</div></div>
   </div>
-  <div id="gunTimes" role="group" aria-label="Time you spent on each gun"></div>
   <table id="standings" aria-label="Kills and deaths of each player"></table>
-  <button class="btn" id="restartBtn">REDEPLOY</button>
-  <a class="btn" href="/" id="nextMission" hidden>NEXT MISSION</a>
+  <div id="awards" role="group" aria-label="Awards"></div>
+  <div id="gunTimes" role="group" aria-label="Time you spent on each gun"></div>
+  </div></div>
   <div id="skinNews" role="status"></div>
+  <div class="end-buttons"><button class="btn" id="restartBtn">REDEPLOY</button>
+  <a class="btn" href="/" id="nextMission" hidden>NEXT MISSION</a>
   <button type="button" class="btn" id="regunBtn">CHANGE GUNS</button>
-  <div class="ways-out"><a class="btn" href="/?lobby" data-lobby hidden>CHANGE GAME</a><a class="btn" href="/" data-menu hidden>MAIN MENU</a></div>
+  <a class="btn" href="/?lobby" data-lobby hidden>CHANGE GAME</a><a class="btn" href="/" data-menu hidden>MAIN MENU</a></div>
 </div>
 
 <div id="mpLobby"><strong>MULTIPLAYER STAGING</strong><div id="mpLobbyText" role="status">Waiting for both players to connect.</div><div id="mpRoster"></div>
@@ -881,6 +886,8 @@
 <script src="multiplayer/danger.js"></script>
 <script src="multiplayer/finale.js"></script>
 <script src="multiplayer/callouts.js"></script>
+<script src="multiplayer/xp.js"></script>
+<script src="multiplayer/xp-view.js"></script>
 <script src="multiplayer/map-seed.js"></script>
 <script src="multiplayer/map-collision.js"></script>
 <script src="multiplayer/spawn-points.js"></script>
@@ -7468,6 +7475,66 @@ const callouts = (() => {
 })();
 
 /* =========================================================================
+   POINTS AND XP
+   Every kill and every thing done for the team gives points, shown to the right of the
+   crosshair. After the match they are added up and become XP. Each PC counts its own from
+   what it is told anyway: see xp.js. The app keeps the XP in a file, see launcher/progress.cjs.
+   ========================================================================= */
+const points = (() => {
+  const XP = window.IronholdXP, app = document.querySelector('meta[name="ironhold-app"]').content;
+  const view = window.IronholdXPView.create({XP, hud:UI.hud, report:$('report'), awards:$('awards'), chime:() => SFX.notice(true), calm:() => matchMedia('(prefers-reduced-motion: reduce)').matches});
+  const store = new XP.Store({local:localStorageOrNone(), ask:!app ? null : async r => {
+    const a = await fetch('/api/progress', {headers:{'x-ironhold':app}, ...(r && {method:'POST', body:JSON.stringify(r), keepalive:true})}); return a.ok ? a.json() : null; }});
+  store.load();
+  let tally = null, watch = null, lookAt = 0, end = null, kept = false;
+  const me = () => localMP ? localMP.me : 'me', newId = () => Date.now().toString(36)+'-'+Math.random().toString(36).slice(2, 12).padEnd(10, '0');
+  /** Where someone is drawn, for how far a shot went. */
+  const placeOf = id => localMP ? localMP.placeOf(id) : id==='me' ? player.pos : enemies[+String(id).slice(3)]?.obj.position;
+  function look(now, last){
+    if (!localMP || !tally || tally.over || !last && now<lookAt) return; lookAt = now+200;
+    const w = localMP.world(); if (!w?.players || !last && w.state!=='playing') return;
+    tally.did(watch.step({rules:localMP.own?.id, play:w.play, survival:localMP.survival && localMP.survivalState(), ids:localMP.ids, teams:localMP.teams, players:w.players}));
+  }
+  function keep(){ kept = true; const r = tally.receipt(newId()); return store.add(r); }
+  onCombat('kill', e => { if (e.revenge && tally && !tally.over) tally.give('revenge'); });
+  // Whoever leaves in the middle keeps what they earned, without the points for finishing.
+  addEventListener('pagehide', () => { if (!tally || kept) return; if (end) tally.finish(end); if (tally.total) keep(); });
+  return {
+    hit(target){ tally?.hit(target, performance.now()); },
+    /** Anyone killed anyone. part: where a bullet went in, 'back' for the knife or 'blast'. */
+    kill(by, target, {part, gun, call}){
+      if (!tally || tally.over) return;
+      const from = by && placeOf(by), to = placeOf(target), shot = part!=='blast' && part!=='back' && gun!=='knife';
+      tally.kill({by, target, call, now:performance.now(), head:part==='head', far:shot && from && to ? Math.hypot(from.x-to.x, from.y-to.y, from.z-to.z) : 0,
+        kind:String(target).startsWith('ai-') ? 'soldier' : localMP?.isBot(target) ? 'bot' : 'kill'});
+    },
+    died(id){ tally?.died(id); },
+    look,
+    /** The match is over, but word of the last kill may still come before the report. */
+    over({win, draw, result}){
+      look(0, true);
+      end = {win, draw, secs:G.elapsed, rivals:!!localMP && localMP.mode==='pvp' && localMP.rivals(), mission:stealth.on ? XP.FOR.mission.points : !localMP || localMP.mode==='coop' && !localMP.survival ? 300 : 0, best:!!localMP?.survival && !stealth.on && !!result?.record};
+    },
+    report(){
+      if (!tally || kept) return;
+      tally.finish(end || {}); const change = keep(), mine = tally.person(me()), best = change.after.best, many = localMP?.count>2;
+      const name = p => localMP ? localMP.nameOf(p.id) : 'YOU', a = tally.awards(localMP ? localMP.ids : ['me']), list = [];
+      if (many && a.best) list.push({title:'BEST PLAYER', text:name(a.best)});
+      if (a.far) list.push({title:'LONGEST KILL', text:`${name(a.far)} · ${a.far.far} M`});
+      if (many && a.heads) list.push({title:'MOST HEADSHOTS', text:`${name(a.heads)} · ${a.heads.heads}`});
+      const words = {kills:['MOST KILLS', ''], streak:['KILLS IN A ROW', ''], shot:['LONGEST KILL', ' M'], heads:['MOST HEADSHOTS', ''], score:['MATCH SCORE', ' XP']};
+      for (const k of change.records) list.push({title:'YOUR NEW BEST · '+words[k][0], text:best[k].toLocaleString('en-US')+words[k][1], record:true});
+      view.showAwards(list); view.show(tally.breakdown(), change);
+    },
+    clear(){
+      view.clear(); end = null; kept = false; lookAt = 0; watch = new XP.Watch(window.IronholdModes);
+      tally = new XP.Tally({me:me(), said:view.earned});
+    },
+    get tally(){ return tally; }, get progress(){ return store.progress; }
+  };
+})();
+
+/* =========================================================================
    Crosshair — marks around the circle that the next shot can land in: four lines
    that start on its edge, or the circle itself. The gap is the gun's real spread
    in every style; style, colour and size are the player's choice and never touch
@@ -8516,6 +8583,7 @@ function killEnemy(e, head, dir, by, gun){
   G.kills++;
   const c = callouts.kill(localMP ? by||localMP.me : 'me', 'ai-'+e.idx, true);
   finale.saw('ai-'+e.idx, localMP ? by||localMP.me : 'me', [localMP && by ? localMP.nameOf(by) : 'YOU', e.name]);
+  points.kill(localMP ? by||localMP.me : 'me', 'ai-'+e.idx, {part:head ? 'head' : '', gun, call:c});
   callouts.say(c, '');
   if (survival.on) return survival.fell(e, head, by, gun);
   if (missionGuns.on) missionGuns.fell(e);
@@ -10669,7 +10737,7 @@ const stealth = (() => {
    19. GAME FLOW
    ========================================================================= */
 function resetWorldState(){
-  ownDeath.clear(); finale.clear(); callouts.clear();
+  ownDeath.clear(); finale.clear(); callouts.clear(); points.clear();
   if (localMP) localMP.returnGuns(); else missionGuns.clear();
   ground.clear();
   for (const w of WEAPONS){ w.mag=w.magSize; w.res=w.reserve; w.spread=w.spreadBase; w.semi=false;
@@ -11037,7 +11105,8 @@ function endGame(win){
   $('sAcc').innerHTML = acc + '<span>%</span>';
   const secs = Math.floor(G.elapsed);
   $('sTime').textContent = Math.floor(secs/60)+':'+String(secs%60).padStart(2,'0');
-  const show = () => { UI.hud.classList.remove('on'); es.classList.remove('hide'); SFX.muffle(false); SFX.alarm(win); };
+  points.over({win, draw, result});
+  const show = () => { UI.hud.classList.remove('on'); es.classList.remove('hide'); SFX.muffle(false); SFX.alarm(win); points.report(); };
   if (finale.start(show, win)){ /* the report follows */ }
   else if (localMP) ownDeath.thenReport(show); else show();
   if(localMP?.isHost) localMP.broadcastEnd(win);
@@ -11361,6 +11430,7 @@ const localMP = (() => {
     const soldier=soldierOf(target);if(!soldier)toldLife[target]=lifeOf(target);
     finale.saw(target,by,[nameOf(by),soldier||nameOf(target)]);
     const c=callouts.kill(by,target,!!soldier);
+    points.kill(by,target,{part,gun,call:c});
     killFeed(soldier||nameOf(target),part==='head',nameOf(by),!soldier&&isFriend(target),part==='blast'?'blast':gun);
     return c;
   }
@@ -11371,7 +11441,7 @@ const localMP = (() => {
       const p=w.players[id];
       if(p.alive||missing(w).includes(id)||toldLife[id]===p.lifeId){delete deadSince[id];continue;}
       if(now-(deadSince[id]??=now)<250)continue; // word of a player's kill may still be on its way
-      delete deadSince[id];toldLife[id]=p.lifeId;callouts.died(id);
+      delete deadSince[id];toldLife[id]=p.lifeId;callouts.died(id);points.died(id);
       const e=shotBy[id],charge=own?.id==='charge',killer=charge?'THE CHARGE':mode==='coop'?e?.name||'A SOLDIER':'';if(!killer)continue;
       const gun=charge?'blast':GUNS[e?.gun]?.id;finale.saw(id,null,[killer,nameOf(id)]);
       killFeed(nameOf(id),false,killer,isFriend(id),gun);if(id===me)ownDeath.killedBy(killer,charge?undefined:gun);
@@ -11511,7 +11581,7 @@ const localMP = (() => {
     }
     if(inWorker)showOthers(o=>o.tickView.sample(now));
     else if(isHost)for(const o of others)o.drawShots(hostCore.tick);
-    if(G.started&&!G.over){tellRest(now);watchStanding();}
+    if(G.started&&!G.over){tellRest(now);watchStanding();points.look(now);}
     for(const o of others)o.showTag(now);
     showProtection();drawMode(now);refreshLifeNotice(now);updatePerf(now);
   }
@@ -11684,7 +11754,7 @@ const localMP = (() => {
     const o=other(target),e=!o&&enemies.find(e=>'ai-'+e.idx===target);player.shake=Math.min(1.4,player.shake+.35);
     if(o?.seen)fxStab(o.seen,o.seen.crouch?CROUCH_H:STAND_H);else if(e)fxStab(e.obj.position,STAND_H);
   }
-  const hostHit=m=>{markHit(m.part,m.seq);if(m.gun==='knife')knifeLanded(m.target);if(!Items.isBlast(m.seq))countHit(m);if(m.killed)killed(m);};
+  const hostHit=m=>{if(!m.killed)points.hit(m.target);markHit(m.part,m.seq);if(m.gun==='knife')knifeLanded(m.target);if(!Items.isBlast(m.seq))countHit(m);if(m.killed)killed(m);};
   function hostFinished(win){if(!ended){ended=true;endGame(win);}}
   /** Bring the host's screen up to the latest tick. */
   function showHost(me){
@@ -11905,7 +11975,7 @@ const localMP = (() => {
       if(m.type==='hit-confirmed'&&m.killed&&!G.started)finale.saw(m.target,m.shooter,[nameOf(m.shooter),soldierOf(m.target)||nameOf(m.target)]);
       if(m.type==='hit-confirmed'&&m.shooter===me&&m.target===me&&G.started)hurt({seq:m.seq,part:m.part,killed:m.killed,from:blast,by:me});
       else if(m.type==='hit-confirmed'&&m.shooter===me&&m.seq>0){
-        markHit(m.part,m.seq);if(m.gun==='knife')knifeLanded(m.target);if(!Items.isBlast(m.seq))countHit(m);if(m.killed)killed(m);
+        if(!m.killed)points.hit(m.target);markHit(m.part,m.seq);if(m.gun==='knife')knifeLanded(m.target);if(!Items.isBlast(m.seq))countHit(m);if(m.killed)killed(m);
       }
       if(m.type==='hit-confirmed'&&m.shooter!==me&&G.started&&other(m.shooter)){
         if(m.target===me)hurt({seq:m.seq,part:m.part,killed:m.killed,gun:m.gun,from:blast||snap?.players[m.shooter],by:m.shooter});
@@ -12216,7 +12286,7 @@ const localMP = (() => {
   return {get role(){return role;},life:()=>lifeNow,tellRest,fell:()=>world()?.players?.[me]?.alive===false,get hostId(){return hostId;},mode,solo,own,hud:()=>modeUI?.shown,using:()=>usingNow()||wantsUse(),gunGame:gunGameOn,winKills,scores,foes:foesNow,isDraw,group:many?(survivalOn?'survival':teams?'teams':'ffa'):null,standings,get isHost(){return isHost;},get isClient(){return isClient;},others,laserUsers,step,reset,showLobby,requestReload,requestThrow,requestTake,returnGuns,canRearm,rearm,drops:()=>(isHost?hostCore:snap)?.drops||[],myState:()=>(prediction||hostCore)?.players[me],onClientFired:fire,
     onLocalFired:fire,requestStab,markHit,shown:()=>shown,requestJump,targetForEnemy,presentation,coast,placeOf,drawMarks,recordFrame:ms=>frameMs.add(ms),recordScript:ms=>scriptMs.add(ms),
     isPlaying,inMatch:()=>enteredMatch||isPlaying(),leave,fromLobby,leads,deserted,viewPos:()=>localView.sample(fixedClock.alpha),
-    remoteState:()=>(isHost?hostCore:snap)?.players[others[0]?.id],nameOf,me,core:()=>hostCore,
+    remoteState:()=>(isHost?hostCore:snap)?.players[others[0]?.id],nameOf,me,ids,teams,isBot:id=>id!==me&&(solo||bots.includes(id)||kept.includes(id)),rivals:()=>ids.some(id=>!isFriend(id)&&!solo&&!bots.includes(id)),core:()=>hostCore,
     survival:survivalOn,world,count,survivalState:()=>isHost?survival.state(hostCore):snap?.survival,tick:()=>(isHost?hostCore:snap)?.tick||0,
     /** The soldier e just hit this player. */
     shotBy:(id,e)=>{shotBy[id]=e;},isMate:name=>others.some(o=>isFriend(o.id)&&nameOf(o.id)===name),
