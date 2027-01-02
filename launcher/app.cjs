@@ -64,7 +64,7 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
   const {Modes}=pairing,offered=Modes.LIST.filter(m=>!m.hidden).map(m=>({id:m.id,name:m.name,group:m.group,sides:m.sides,note:m.note,bots:m.bots!==false,map:m.map,most:Modes.mostOf(m),alone:Modes.alone(m.id)}));
   const page=fs.readFileSync(path.join(__dirname,'page.html'),'utf8')
     .replace('__MODES__',JSON.stringify(offered))
-    .replace('__MAPS__',JSON.stringify(maps.LIST.map(({id,name,note,about,views})=>({id,name,note,about,views}))));
+    .replace('__MAPS__',JSON.stringify(maps.LIST.map(({id,name,note,about,views,mission})=>({id,name,note,about,views,mission}))));
   const contentSha=sha256(fs.readFileSync(path.join(game,'index.html'))),driverSha=sha256(fs.readFileSync(driver));
   const apiToken=crypto.randomBytes(24).toString('base64url');
   const temp=fs.mkdtempSync(path.join(os.tmpdir(),'ironhold-')); // private to this user

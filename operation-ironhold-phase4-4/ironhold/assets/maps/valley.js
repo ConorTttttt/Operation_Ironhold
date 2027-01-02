@@ -301,8 +301,8 @@ function build(kit){
   for (const [x,z,r] of [[-12.6,67.8,1.1],[-6.4,62.8,1],[1.2,61.6,.9],[9.6,58.2,1.1],[-12.2,55.4,1]]) boulder(x,z,r);
   { const g=new THREE.CylinderGeometry(.32,.38,4.6,9); look(g,M.bark,-1.6,.34,57.4,0,.0,PI/2); hull(4.6,.7,.7,-1.6,0,57.4,M.bark,{map:LOW}); }     // a fallen trunk
   { /* the wall across the valley, the gate in it, and the hut whose switch opens it */
-    const H=3.2, run=(a,b) => { wall(b-a,H,.3,(a+b)/2,0,49,MAT.concrete,{map:WALLS,ground:false}); for (let k=a+.2;k<=b;k+=2.6) bar(.03,[k,H,49],[k,H+.55,49.25],M.iron); for (const v of [.2,.4,.55]) bar(.012,[a,H+v,49+v*.45],[b,H+v,49+v*.45],M.iron,4); };
-    run(-13,2.6); run(8.4,20.5); for (const x of [2.45,8.55]){ wall(.5,3.7,.6,x,0,49,MAT.concrete,{ground:false}); }
+    const H=4.5, run=(a,b) => { wall(b-a,H,.3,(a+b)/2,0,49,MAT.concrete,{map:WALLS,ground:false}); for (let k=a+.2;k<=b;k+=2.6) bar(.03,[k,H,49],[k,H+.55,49.25],M.iron); for (const v of [.2,.4,.55]) bar(.012,[a,H+v,49+v*.45],[b,H+v,49+v*.45],M.iron,4); };
+    run(-13,2.6); run(8.4,20.5); for (const x of [2.45,8.55]){ wall(.5,4.8,.6,x,0,49,MAT.concrete,{ground:false}); } wall(5.8,1.4,.3,5.5,3.1,49,MAT.concrete,{ground:false});   // all too high to climb
     gate('road','x',49,2.7,8.3,3.1,M.green); wayThrough('x',49,[2.7,8.3,0,3.1],.3,{top:false});
     bags('x',2.2,52.4,2.6); bags('z',1,53.4,1.6); barrier(8.8,55.4,0); bit(.35,1.05,.35, 9,0,51.2, M.yellow); for (let i=0;i<10;i++){ const P=k => [9-k*.34,1.05+k*.42,51.2]; bar(.06,P(i),P(i+1),i%2?M.red:M.white); }   // the barrier, left open hull(.4,1.1,.4,9,0,51.2,M.yellow);
     const x0=10.6,x1=14.2,z0=51.2,z1=54.8,T=.2; cut('x',z1,x0,x1,0,2.7,T,M.plaster,[[11.4,12.9,0,2.35]]); cut('x',z0,x0,x1,0,2.7,T,M.plaster,[]); cut('z',x0,z0+.1,z1-.1,0,2.7,T,M.plaster,[[52,53.6,1.05,2.1]]); cut('z',x1,z0+.1,z1-.1,0,2.7,T,M.plaster,[]);
@@ -364,8 +364,8 @@ function build(kit){
      ========================================================================= */
   {
     /* its other walls stand before the cliffs */
-    for (const s of [-1,1]){ wall(.4,4.2,44.4,s*27.6,0,-20,MAT.concrete,{map:WALLS,ground:false}); for (let z=1;z>-42;z-=3) bit(.6,4.3,.3,s*27.6,0,z,MAT.concrete); for (const v of [.25,.5]) bar(.013,[s*27.5,4.2+v,2],[s*27.5,4.2+v,-42],M.iron,4); }
-    const run=(a,b) => { wall(b-a,4.2,.4,(a+b)/2,0,-42,MAT.concrete,{map:WALLS,ground:false}); for (const v of [.25,.5]) bar(.013,[a,4.2+v,-42],[b,4.2+v,-42],M.iron,4); }; run(-28.6,-11.3); run(-4.7,28.6); for (const x of [-11.2,-4.8]) wall(.7,4.8,.8,x,0,-42,MAT.concrete,{ground:false});
+    for (const s of [-1,1]){ wall(.4,4.6,44.4,s*27.6,0,-20,MAT.concrete,{map:WALLS,ground:false}); for (let z=1;z>-42;z-=3) bit(.6,4.7,.3,s*27.6,0,z,MAT.concrete); for (const v of [.25,.5]) bar(.013,[s*27.5,4.6+v,2],[s*27.5,4.6+v,-42],M.iron,4); }
+    const run=(a,b) => { wall(b-a,4.6,.4,(a+b)/2,0,-42,MAT.concrete,{map:WALLS,ground:false}); for (const v of [.25,.5]) bar(.013,[a,4.6+v,-42],[b,4.6+v,-42],M.iron,4); }; run(-28.6,-11.3); run(-4.7,28.6); for (const x of [-11.2,-4.8]) wall(.7,4.9,.8,x,0,-42,MAT.concrete,{ground:false}); wall(6,.6,.4,-8,4,-42,MAT.concrete,{ground:false});
     gate('north','x',-42,-10.85,-5.15,4,M.iron,{kind:'blast',quick:true}); wayThrough('x',-42,[-10.85,-5.15,0,4],.4,{top:false});
     /* barracks, shut: light in some windows */
     const hut=(x0,x1,z0,z1,h,name) => { wall(x1-x0,h,z1-z0,(x0+x1)/2,0,(z0+z1)/2,M.plaster,{map:WALLS}); bit(x1-x0+.5,.2,z1-z0+.5,(x0+x1)/2,h,(z0+z1)/2,M.tar);

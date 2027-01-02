@@ -56,7 +56,7 @@
         {say:'You are inside. The key to the cells is in the guard office on the right. Put a charge on the north gate as well. That is your way out.',after:3},
         {say:'The cells are in the brick building at the back. The moment that door opens they will all know, so be ready to run.',after:4},
         {say:'The gate is down. Go north and keep those two close. There is a lorry waiting at the end of the road.',after:6},
-        {say:'You can see the lorry from there. One last push.',after:7}
+        {say:'The lorry is at the end of this road. Its engine is cold, so you will have to hold them off until it starts.',after:7}
       ],
       hostages:[{name:'VOSS',at:[17.2,-35.6],face:180},{name:'REYES',at:[18.8,-36.2],face:160}],
       targets:[
@@ -68,9 +68,10 @@
         {step:4,do:'set',name:'B',what:'THE NORTH GATE',at:[-9.6,-40.8],r:1.8,charge:[-9.9,0,-41.5],gate:6,back:[[-9.6,-39.6],[-11.2,-39],[-9.6,-38.2],[-8,-38.2]]},
         {step:5,do:'use',name:'C',what:'THE HOSTAGES',at:[17.9,-33.2],r:1.7,frees:true,alarm:true,words:{task:'FREE THE HOSTAGES FROM THE CELLS',use:'UNLOCK THE CELL',bar:'UNLOCKING THE CELL',done:'THE HOSTAGES ARE FREE'},
           back:[[14,-31.4],[15.4,-31.4],[14,-30],[15.4,-30]],people:[[17,-32.4],[18.6,-32.4]]},
-        {step:6,do:'reach',name:'D',what:'THE ROAD',at:[-3,-55.4],r:4,words:{task:'LEAD THE HOSTAGES OUT THROUGH THE NORTH GATE',done:'YOU ARE OUT OF THE COMPOUND'},back:[[-3,-55],[-4.4,-55],[-1.6,-55.6],[-5.8,-55]],people:[[-6.8,-53.6],[-7.8,-54.8]]}
+        {step:6,do:'reach',name:'D',what:'THE ROAD',at:[-3,-55.4],r:4,together:true,words:{task:'LEAD THE HOSTAGES OUT THROUGH THE NORTH GATE',done:'YOU ARE OUT OF THE COMPOUND'},back:[[-3,-55],[-4.4,-55],[-1.6,-55.6],[-5.8,-55]],people:[[-6.8,-53.6],[-7.8,-54.8]]},
+        {step:7,do:'hold',name:'E',what:'THE LORRY',at:[12.4,-65],r:6,secs:35,words:{done:'THE ENGINE IS RUNNING'},back:[[12.4,-65],[11,-65],[12.4,-63.6],[11,-63.6]],people:[[12.6,-67],[11.4,-67.4]]}
       ],
-      exit:{at:[12.6,-66],radius:4.5},
+      exit:{at:[12.4,-66],radius:4.5},
       gates:[{id:'road',after:0},{id:'grate',after:2},{id:'north',after:6},{id:'cells',after:6}],
       relief:[{step:0,at:[[24.5,14],[-21,28],[22,43.5],[-15,22],[23,24]]},{step:3,at:[[-25.6,-21],[25.6,-36],[25.8,-12],[-23,-40],[22.6,-6],[-14.6,.2]]},
         {step:6,at:[[-25.6,-21],[25.8,-12],[-23,-40],[-14.6,.2],[2,-62],[19,-58]]},{step:7,at:[[7,-72.5],[19.5,-59.5],[-10.6,-50],[24.6,-69]]}],

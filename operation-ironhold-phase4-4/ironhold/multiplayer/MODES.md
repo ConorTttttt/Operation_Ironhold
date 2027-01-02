@@ -88,6 +88,8 @@ block in `index.html` puts it all to work on the soldiers. To add one:
 
 1. Describe it in `missions.js`; the top of that file explains each setting. Every place has to be open floor that soldiers
    can walk to, in every room, as the yard's crates move. Where everyone starts again must be out of the guards' sight.
+   A mission one travels through, like `rescue`, has guards, reinforcements and gates for each stretch, a radio, and hostages
+   (`hostages.js`). Its end is written at the top of `missions.js` too.
 2. Give it a line in `modes.js` with `mission(...)` and the same id. `quiet:true` fits everyone's guns with suppressors.
 
 The launcher numbers them in the order of `missions.js`. The level, easy or hard, is a word in the room's name, and none

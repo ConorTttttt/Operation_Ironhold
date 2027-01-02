@@ -10590,7 +10590,8 @@ const stealth = (() => {
     const loud = logic().loud(core), held = logic().held(core), most = loud ? Infinity : 4+level.more, atOnce = Math.min(9, (held ? 4 : 3)+localMP.count+level.more);
     if (core.tick<helpAt || helped>=most || enemies.filter(e => !e.dead).length>=atOnce) return;
     helpAt = core.tick+(held ? level.every*.4 : loud ? level.every : 180);
-    const e = enemies.filter((e, i) => e.dead && (loud || i<guardsHere()) && (e.waiting || core.tick-e.diedAt>240)).sort((a,b) => (a.diedAt||0)-(b.diedAt||0))[0]; if (!e) return;
+    const marked = i => M.targets.some((t, k) => t.do==='kill' && !core.play.c[k] && t.who.includes(i));   // a man one has to take out isn't replaced
+    const e = enemies.filter((e, i) => e.dead && !marked(i) && (loud || i<guardsHere()) && (e.waiting || core.tick-e.diedAt>240)).sort((a,b) => (a.diedAt||0)-(b.diedAt||0))[0]; if (!e) return;
     const at = M.relief ? relief(core) : survival.entrance(core, e); if (!at) return;
     post(e, e.idx, at); fight(e, core); helped++; kept = kept.filter(i => i!==e.idx);
   }

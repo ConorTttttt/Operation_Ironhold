@@ -44,8 +44,8 @@
   function speak(core,s){
     const ready=l=>(l.after===undefined||s.c[l.after])&&(l.north===undefined||core.ids.some(id=>core.players[id].alive&&core.players[id].z<l.north));
     if(s.rd>=radio.length||core.tick<s.rt||s.h)return;
+    while(radio.slice(s.rd+1).some(l=>l.after!==undefined&&ready(l)))(s.sk||=[]).push(s.rd++);
     if(ready(radio[s.rd])){s.rt=core.tick+110+radio[s.rd].say.length*3;s.rd++;}
-    else if(radio.slice(s.rd+1).some(l=>l.after!==undefined&&ready(l))){(s.sk||=[]).push(s.rd);s.rd++;}
   }
   const still=core=>core.ids.filter(id=>core.players[id].alive);
   /** Nothing ends the alarm any more. */

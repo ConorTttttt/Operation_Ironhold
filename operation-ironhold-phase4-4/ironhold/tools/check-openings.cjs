@@ -1,9 +1,9 @@
 /* Tries every opening marked green with the game's own movement, and every boarded gap too.
-   Run it after moving a wall, a door or a window:  node tools/check-openings.cjs [yard depot night harbour]
+   Run it after moving a wall, a door or a window:  node tools/check-openings.cjs [yard depot night harbour valley]
    Needs Playwright and a Chrome; CHROME and THREE_JS can point at local copies. */
 let chromium; try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require('playwright-core')); }
 const http = require('http'), fs = require('fs'), path = require('path');
-const ROOT = path.join(__dirname, '..'), maps = process.argv.slice(2); if (!maps.length) maps.push('yard', 'depot', 'night', 'harbour');
+const ROOT = path.join(__dirname, '..'), maps = process.argv.slice(2); if (!maps.length) maps.push('yard', 'depot', 'night', 'harbour', 'valley');
 const TYPES = { '.html':'text/html', '.js':'text/javascript' };
 const server = http.createServer((q, r) => {
   const file = path.join(ROOT, decodeURIComponent(q.url.split('?')[0]));
@@ -16,11 +16,12 @@ async function check(browser, map){
   await page.addInitScript(() => { window.requestAnimationFrame = () => 1; });              // nothing needs drawing
   await page.goto(`http://127.0.0.1:${server.address().port}/index.html?map=${map}`);
   await page.waitForFunction(() => document.readyState==='complete' && typeof wayMarks!=='undefined' && typeof P_RADIUS!=='undefined', null, { timeout:90000 });
+  await page.evaluate(() => gates.list.forEach(g => gates.set(g.id, !/^main/.test(g.id))));                // what a mission opens
   const result = await page.evaluate(() => {
     const C = window.IronholdMapCollision, core = window.IronholdDuo;
-    const env = { ...C.motorEnv(C.fromData(THREE, C.describe({THREE, colliders, worldSolid, groundMesh, ceilMesh})), {radius:P_RADIUS, standHeight:STAND_H}), half:HALF };
+    const env = { ...C.motorEnv(C.fromData(THREE, C.describe({THREE, colliders, worldSolid, groundMesh, ceilMesh, crawls:MAP.crawls})), {radius:P_RADIUS, standHeight:STAND_H}), half:HALF };
     /* walking, then jumping, then jumping and ducking */
-    const WAYS = { walk:()=>({}), jump:t=>({jump:t%24>=6 && t%24<20, sprint:true}), 'jump and duck':t=>({jump:t%50>=6 && t%50<12, crouch:t%50>=14}) };
+    const WAYS = { walk:()=>({}), jump:t=>({jump:t%24>=6 && t%24<20, sprint:true}), 'jump and duck':t=>({jump:t%50>=6 && t%50<12, crouch:t%50>=14}), crawl:()=>({crouch:true}) };
     function across(m, from, how){
       const [a,b,lo,hi] = m.hole, room = (b-a)/2-P_RADIUS-.02;
       for (const off of room>0 ? [0,-room*.6,room*.6] : [0]){
