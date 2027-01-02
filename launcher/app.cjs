@@ -9,7 +9,7 @@ const http=require('node:http'),net=require('node:net'),dgram=require('node:dgra
 const {THREE,sourceFiles,fingerprint,sha256}=require('./files.cjs');
 const {createProgress}=require('./progress.cjs'),pairing=require('./pairing.cjs'),{createProber}=require('./quality.cjs'),{isLocal,whyNotHost,withoutAddresses}=require('./home-network.cjs');
 const HOURS=4,BACK_MS=15*60000;
-const TYPES={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.cjs':'text/javascript; charset=utf-8','.glb':'model/gltf-binary','.jpg':'image/jpeg','.png':'image/png','.flac':'audio/flac'};
+const TYPES={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.cjs':'text/javascript; charset=utf-8','.glb':'model/gltf-binary','.jpg':'image/jpeg','.png':'image/png','.flac':'audio/flac','.woff2':'font/woff2'};
 
 /* ---- the connection, in its own process ---------------------------------- */
 function runSidecar(){
