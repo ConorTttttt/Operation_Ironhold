@@ -557,8 +557,8 @@ window.IronholdMaps.define('harbour', {
   /* morning, from the south-east: behind you as you start, and on the ship's side */
   sun:{dir:[.55,.60,.46], color:0xffefd6, strength:2.3},
   hemi:{sky:0xa9c4de, ground:0x77736a, strength:.80}, bounce:{color:0xa89c86, strength:.34}, fill:{color:0x8db0d2, strength:.30},
-  sky:{zenith:'#3c6796', high:'#6b94ba', mid:'#9bb9d0', low:'#c3d3dd', haze:'#c4d0d8', ground:'#8a979e', cloudDark:'#a3b1bd', cloudLight:'#edf1f3'},
-  fog:{color:0xa8b8c3, density:.0046},
+  sky:{zenith:'#62829f', high:'#8ba6bb', mid:'#a9bdcb', low:'#bccad3', haze:'#bcc9d1', ground:'#8a979e', cloudDark:'#a3b0ba', cloudLight:'#dfe5e8', cover:.16},
+  fog:{color:0xa8b8c3, density:.0135},
   exposure:1.10, dust:.5, lamps:LAMPS, puddles:[], slab:false, fence:false, district:false,
   surfaces:['concrete','containers','crates','guns','rust','fence'],
   containers:CONTAINERS, props:[['forklift',26.4,9.4,-Math.PI/2],['truck',35.9,1.2,0],['skip',6.6,1.6,Math.PI/2]],

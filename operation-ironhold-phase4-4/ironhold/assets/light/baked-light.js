@@ -25,13 +25,13 @@
   probes.wrapS = probes.wrapT = probes.wrapR = THREE.ClampToEdgeWrapping;
   const ground = shared(new THREE.DataTexture(null, 1, 1, THREE.RGBAFormat));
   ground.magFilter = THREE.LinearFilter; ground.minFilter = THREE.LinearMipmapLinearFilter; ground.generateMipmaps = true;
-  Object.assign(THREE.ShaderLib.physical.uniforms, {bakedProbes:{value:probes}, bakedGround:{value:ground}});
+  Object.assign(THREE.ShaderLib.physical.uniforms, {bakedProbes:{value:probes}, bakedGround:{value:ground}, bakedPower:window.IronholdWar?.shown.power || {value:new Float32Array([1])}});
 
   const f = n => Number(n).toFixed(5), v3 = a => `vec3(${a.map(f)})`;
   const chunk = THREE.ShaderChunk;
   chunk.lights_physical_pars_fragment = `
     #if NUM_HEMI_LIGHTS == 2
-    uniform mediump sampler3D bakedProbes; uniform sampler2D bakedGround;
+    uniform mediump sampler3D bakedProbes; uniform sampler2D bakedGround; uniform float bakedPower[1];   // below 1 while the lamps dip, see assets/war
     float bakedSky = 1.0;                     // how much open sky wet ground has to mirror
     vec3 bakedAll = vec3( ${f(OPEN)} ), bakedLean = vec3( 0.0 );
     /* light arriving here from one direction, against that in the open: 1 is open sky. For mirror.js. */
@@ -74,7 +74,7 @@
     #endif`);
   chunk.lights_fragment_end = `
     #if NUM_HEMI_LIGHTS == 2 && defined( RE_IndirectDiffuse )
-      irradiance = mix( irradiance, baked.rgb * PI, baked.a );
+      irradiance = mix( irradiance, baked.rgb * bakedPower[0] * PI, baked.a );
     #endif\n` + chunk.lights_fragment_end;
 
   const flag = new THREE.HemisphereLight(0, 0, 1);

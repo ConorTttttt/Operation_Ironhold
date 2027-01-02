@@ -32,3 +32,27 @@ Made by `tools/build-case-sounds.py`. Every one of these is marked CC0 by the pe
 | [403635](https://freesound.org/s/403635/) | Shell Fall Hit Cardboard Plastic | LamaMakesMusic | the hollow plastic of shotgun shells |
 
 They were taken from the [freesound-laion-640k](https://huggingface.co/datasets/benjamin-paine/freesound-laion-640k) copy of Freesound, which records the licence of each.
+
+## War and weather
+
+In `war/`, made by `tools/build-war-sounds.py`; each map only loads its own. `guns_*` are the game's own distant shots, and `buzzer` is generated. Every other one is marked CC0 by the person who recorded it:
+
+| Freesound number | Recording | By | Used for |
+| --- | --- | --- | --- |
+| [486018](https://freesound.org/s/486018/) | R12-02-Large Explosions | craigsmith | `boom_*` |
+| [573942](https://freesound.org/s/573942/) | Helicopter good overhead pass | TRP | `heli` |
+| [581097](https://freesound.org/s/581097/) | High speed pass by US Navy FA/18 Super Hornet fighter jets | PostProdDog | `jet` |
+| [30303](https://freesound.org/s/30303/) | thunder1Long | deleted_user_229898 | `thunder_1` |
+| [570351](https://freesound.org/s/570351/) | Loud Thunderclap | JPBILLINGSLEYJR | `thunder_2` |
+| [559804](https://freesound.org/s/559804/) | Booming Thunder in Distance | Fugeni | `thunder_3` |
+| [616446](https://freesound.org/s/616446/) | Heavy rain pouring with water stream on concrete | AdrianoAnjos | `rain_open` |
+| [435513](https://freesound.org/s/435513/) | Heavy Rain - Metal Roof | gerainsan | `rain_roof` |
+| [607382](https://freesound.org/s/607382/) | Long Air Raid Siren | JalynCatbtg | `siren` |
+| [573826](https://freesound.org/s/573826/) | Cruise ship horn harbour Saint John | TRP | `ship` |
+| [438611](https://freesound.org/s/438611/) | G37-06-Fog Horn | craigsmith | `foghorn` |
+| [353233](https://freesound.org/s/353233/) | Ship Bell Single Ring | Sojan | `bell` |
+| [591821](https://freesound.org/s/591821/) | Train Horn 31 | FunWithSound | `train` |
+| [586831](https://freesound.org/s/586831/) | seagull | speakingmusic | `gulls_1`, `gulls_2` |
+| [468080](https://freesound.org/s/468080/) | Seagull Swarm at Port | Kinoton | `gulls_3` |
+
+They come from the same copy of Freesound as the cases above. How loud each is, and when it is heard, is in `assets/war/war.js` and `multiplayer/war-schedule.js`. Keep distant shots dull and quiet: nobody may take them for someone in the match.
