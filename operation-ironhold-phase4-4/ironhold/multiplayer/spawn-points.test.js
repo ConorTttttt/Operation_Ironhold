@@ -113,10 +113,10 @@ test('everyone for themselves, and Plant the charge, never use it',()=>{
   delete d.players.p1.shield;d.damage('p1',500,'p3');steps(d,400);assert.equal(d.players.p1.alive,false);d.matchTicks=1;steps(d,400);assert.equal(own.length,n);
 });
 test('a squad comes back beside each other too, away from the computer\'s soldiers',()=>{
-  const soldier={x:20,y:0,z:10},h=new DuoHost({mode:'coop',rules:'survival',ids:['p1','p2'],...flat,onThrow(){},...squadOptions(yard,BODY),threats:()=>[soldier]});
+  const soldier={x:20,y:0,z:10},soldiers=[soldier],h=new DuoHost({mode:'coop',rules:'survival',ids:['p1','p2'],...flat,onThrow(){},...squadOptions(yard,BODY),threats:()=>soldiers});
   h.startImmediately();put(h,'p2',-15,-10);h.damage('p1',500,'ai');h.waveCleared();h.step();
   const {p1,p2}=h.players;assert.ok(p1.alive);assert.ok(gap(p1,p2)<=12);assert.equal(h.canSee(soldier,p1),false);
-  h.damage('p1',500,'ai');Object.assign(soldier,{x:-15,z:-8});h.waveCleared();h.step();assert.ok(h.players.p1.alive);assert.ok(h.players.p1.z===24,'the start, when there is no safe place');
+  h.damage('p1',500,'ai');Object.assign(soldier,{x:-15,z:-8});soldiers.push({x:20,y:0,z:0});h.waveCleared();h.step();assert.ok(h.players.p1.alive);assert.ok(h.players.p1.z===24,'the start, when there is no safe place');
 });
 test('the floor below someone upstairs counts, and a sealed pen does not',()=>{
   const find=placesBeside(yard,BODY);assert.ok(find({x:-10,y:4,z:0,yaw:0}));
