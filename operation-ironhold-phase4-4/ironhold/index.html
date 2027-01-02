@@ -909,7 +909,7 @@ function mergeGeoms(list){
    for any that can't be loaded (for example when opened straight from disk)
    ========================================================================= */
 const SFX = (function(){
-  let ctx=null, master=null, output=null, ears=null, own=null, noiseBuf=null, ready=false, ambNodes=[];
+  let ctx=null, master=null, output=null, ears=null, own=null, guns=null, noiseBuf=null, ready=false, ambNodes=[];
   let verbSend=null, volume=1;
   const LOUDNESS = 0.85;
   const SOUNDS = {                          // name: how many recordings there are of it
@@ -972,7 +972,14 @@ const SFX = (function(){
       return a<.85 ? x : Math.sign(x)*(.85+.27*Math.tanh((a-.85)/.27));
     });
     own.connect(sum); ears.connect(sum); sum.connect(bend); bend.connect(output);
-    master.connect(comp); comp.connect(ears); output.connect(ctx.destination);
+    master.connect(comp); comp.connect(ears);
+    /* Shots have a compressor to themselves, so they don't push footsteps down with them, and
+       their weight is added after it, where it can't squash the rest of the shot. */
+    const hold = ctx.createDynamicsCompressor(), weight = ctx.createBiquadFilter();
+    for (const k of ['threshold','knee','ratio','attack','release']) hold[k].value = comp[k].value;
+    weight.type='lowshelf'; weight.frequency.value=190; weight.gain.value=3.5;
+    guns = ctx.createGain(); guns.connect(hold); hold.connect(weight); weight.connect(ears);
+    output.connect(ctx.destination);
 
     const len = ctx.sampleRate*2;
     noiseBuf = ctx.createBuffer(1,len,ctx.sampleRate);
@@ -1092,7 +1099,7 @@ const SFX = (function(){
     if (o.lp){ const f=ctx.createBiquadFilter(); f.type='lowpass'; f.frequency.value=o.lp; f.Q.value=0.4; next(f); }
     next(g);
     if (o.at) end = placed(end, o.at, o.precise);
-    end.connect(o.dry ? own : master);         // dry: this player's own voice stays clear while the world is dulled
+    end.connect(o.dry ? own : o.shot ? guns : master);         // dry: this player's own voice stays clear while the world is dulled
     if (o.verb && verbSend){ const s=ctx.createGain(); s.gain.value=o.verb; g.connect(s); s.connect(verbSend); }
     voices++; src.onended = ()=>{ voices--; end.disconnect(); };
     src.start(T() + (o.delay||0));
@@ -1190,13 +1197,13 @@ const SFX = (function(){
     const level = quiet ? quiet.gain : GUN[kind]*(fit.loud||1);
     if (quiet) kind = 'q9';
     if (!at){
-      if (!play(kind, {gain:level, rate, verb:.30})) madeUpShot(kind);
+      if (!play(kind, {gain:level, rate, verb:.30, shot:true})) madeUpShot(kind);
       return;
     }
     /* Close by you hear the crack; across the yard the air and the containers leave
        a duller report that arrives a moment later. Walls take the edge off both. */
     const d = away(at), far = clamp((d-8)/34, 0, 1), wall = behindWall(at);
-    const loud = level / (1 + d/(NEW[kind]?.suppressed ? 9 : 22)) * (wall?0.62:1), o = {at, precise:true, rate, delay:d/340};
+    const loud = level / (1 + d/(NEW[kind]?.suppressed ? 9 : 22)) * (wall?0.62:1), o = {at, precise:true, rate, delay:d/340, shot:true};
     const near = play(kind, {...o, gain:loud*Math.sqrt(1-far), verb:.18, lp:wall?1500:0});
     const distant = play(kind+'_far', {...o, gain:loud*1.6*Math.sqrt(far), verb:.25, lp:wall?1300:0});
     if (!near || !distant) madeUpShot(kind, at, loud/level);
