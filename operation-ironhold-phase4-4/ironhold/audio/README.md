@@ -68,3 +68,18 @@ They come from the same copy of Freesound as the cases above. How loud each is, 
 | [182429](https://freesound.org/s/182429/) | Explosion | qubodup | the weight under it |
 
 They come from the same copy of Freesound as the cases above.
+
+## The knife
+
+`stab_*` and `swing_*`, made by `tools/build-fight-sounds.py`, which can also make sounds for someone being killed. Each is marked CC0 by the person who shared it:
+
+| Freesound number | Recording | By | Used for |
+| --- | --- | --- | --- |
+| [187136](https://freesound.org/s/187136/) | BodyFall | 000600 | the thump in `stab_*` |
+| [411743](https://freesound.org/s/411743/) | Knife Stab | neilsher | the blade in `stab_*` |
+| [329358](https://freesound.org/s/329358/) | Knife on Jeans | bassoonrckr | the cloth in `stab_*` |
+| [522091](https://freesound.org/s/522091/), [528263](https://freesound.org/s/528263/) | Pound of Flesh 1 and 2 | magnuswaker | the wet end of `stab_*` |
+| [422512](https://freesound.org/s/422512/), [422513](https://freesound.org/s/422513/) | Swinging staff whoosh (strong) | Nightflame | `swing_1`, `swing_2` |
+| [181906](https://freesound.org/s/181906/) | Short Swooshes2 | CapsLok | `swing_3` |
+
+They come from the same copy of Freesound as the cases above.

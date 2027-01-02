@@ -1018,6 +1018,7 @@ const SFX = (function(){
     case_small_wet:3, case_rifle_wet:3, case_big_wet:3, hull_wet:3,                     // in a puddle,
     case_settle:3, hull_settle:2, case_eject:3, hull_eject:3,             // coming to rest, leaving the gun
     blast:3, blast_far:2,
+    stab:3, swing:3,                                                     // the knife
     dying:6                                                              // a man's last cry
   };
   const buffers = {}, lastPick = {};
@@ -1496,12 +1497,14 @@ const SFX = (function(){
   /** An arm and a blade through the air. at: whose, if not this player's. */
   function slash(at){
     const v = at ? .8/(1+away(at)/5) : 1;
+    if (play('swing', {at, gain:.36*v, vary:.06})) return;
     noise({type:'bandpass',freq:900,sweep:3200,q:1.1,gain:.30*v,dur:.15,atk:.05,at});
     noise({type:'highpass',freq:5200,gain:.055*v,dur:.09,atk:.03,at,delay:.03});
   }
-  /** The blade going in: a dull blow, cloth, and a wet end. */
+  /** The blade going in: a punch, cloth, and a wet end. */
   function stabbed(at){
     const v = 1/(1+away(at)/9);
+    if (play('stab', {at, gain:.95*v, vary:.05, verb:.06})) return;
     play('hit_flesh', {at, gain:.55*v, rate:.82, vary:.05});
     tone({type:'sine',f0:120,f1:48,dur:.12,gain:.26*v,at});
     noise({type:'bandpass',freq:1500,sweep:420,gain:.20*v,dur:.11,atk:.004,at,delay:.02});
