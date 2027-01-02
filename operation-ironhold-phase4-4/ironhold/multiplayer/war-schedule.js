@@ -18,7 +18,8 @@
     yard:{guns:15,boom:21,shell:70,heli:100,jet:170,siren:230},
     depot:{guns:26,boom:24,shell:42,heli:130,buzzer:150},
     night:{guns:19,boom:23,shell:75,bolt:26,train:130,heli:170},
-    harbour:{guns:19,boom:24,shell:95,heli:115,jet:210,foghorn:50,bell:66,gulls:19,ship:160}
+    harbour:{guns:19,boom:24,shell:95,heli:115,jet:210,foghorn:50,bell:66,gulls:19,ship:160},
+    valley:{guns:22,boom:19,shell:90,heli:140}
   });
   /* How far off, in metres, from and to. The light comes at once and the sound after it, at 340 m a second. */
   const FAR={guns:[700,1400],boom:[1200,2600],shell:[300,480],bolt:[500,1900],siren:[900,1400],buzzer:[150,250],train:[900,1500],foghorn:[700,1100],bell:[120,260],gulls:[45,120],ship:[500,900],heli:[0,0],jet:[0,0]};

@@ -13,7 +13,7 @@
 })(typeof globalThis!=='undefined'?globalThis:this,function(Duo,Hits,Accuracy,NetSnapshot,Repeat,Link,RemoteShots,Arsenal,Items,Melee,Breakables){
   'use strict';
   const LAG=Hits?.LAG_COMPENSATION;
-  function playerActor(id,p,team){const height=p.crouch?1.08:1.72;
+  function playerActor(id,p,team){const height=p.height<1?p.height:p.crouch?1.08:1.72; // crawling is lower still
     return {id,kind:'player',team,yaw:p.yaw,height,y:p.y,alive:p.alive,lifeId:p.lifeId,
       eye:{x:p.x,y:p.y+height*.92,z:p.z},hitboxes:p.alive?Hits.bodyBoxes(p):[]};
   }

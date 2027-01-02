@@ -11,7 +11,7 @@
 'use strict';
 /** Plain data for every mesh that shots, footing or headroom are checked against.
  *  breakables: {things,parts}, see breakables.js. Call it while nothing is broken. */
-function describe({THREE,colliders,worldSolid,groundMesh,ceilMesh,half=30,sites=null,breakables=null}){
+function describe({THREE,colliders,worldSolid,groundMesh,ceilMesh,half=30,sites=null,crawls=[],breakables=null}){
   const lists=[worldSolid,groundMesh,ceilMesh],index=new Map(),meshes=[];
   for(const m of lists.flat())if(!index.has(m)){
     index.set(m,meshes.length);m.updateMatrixWorld(true);
@@ -22,7 +22,7 @@ function describe({THREE,colliders,worldSolid,groundMesh,ceilMesh,half=30,sites=
       instances:m.isInstancedMesh?{count:m.count,matrix:new Float32Array(m.instanceMatrix.array)}:null});
   }
   const [solid,ground,ceiling]=lists.map(l=>l.map(m=>index.get(m)));
-  return {colliders:colliders.map(c=>({...c})),meshes,solid,ground,ceiling,half,sites,
+  return {colliders:colliders.map(c=>({...c})),meshes,solid,ground,ceiling,half,sites,crawls,
     breakables:breakables&&{things:breakables.things.map(t=>({...t})),parts:breakables.parts.map(list=>list.map(({box,mesh,at})=>({box:colliders.indexOf(box),mesh:index.get(mesh),at})))}};
 }
 function fromData(THREE,data){
@@ -36,7 +36,7 @@ function fromData(THREE,data){
   });
   const pick=list=>list.map(i=>meshes[i]);
   const b=data.breakables,breakables=b?{things:b.things,parts:b.parts.map(list=>list.map(({box,mesh,at})=>({box:data.colliders[box],mesh:meshes[mesh],at})))}:null;
-  return create({THREE,half:data.half,sites:data.sites,breakables,colliders:data.colliders,worldSolid:pick(data.solid),
+  return create({THREE,half:data.half,sites:data.sites,crawls:data.crawls,breakables,colliders:data.colliders,worldSolid:pick(data.solid),
     groundMesh:pick(data.ground),ceilMesh:pick(data.ceiling)});
 }
 /** Finds everything a bullet would go into along a line, from the meshes in `solids` at that moment.
@@ -82,8 +82,8 @@ function bulletLook(THREE,solids){
     return out.sort((p,q)=>p.in-q.in);
   };
 }
-/** half: how far the map reaches from its middle, each way; sites: its chargeSites (see maps.js). */
-function create({THREE,colliders,worldSolid,groundMesh,ceilMesh,half=30,sites=null,breakables=null}){
+/** half: how far the map reaches from its middle, each way; sites: its chargeSites, crawls: its low places (see maps.js). */
+function create({THREE,colliders,worldSolid,groundMesh,ceilMesh,half=30,sites=null,crawls=[],breakables=null}){
   const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
   const DOWN=new THREE.Vector3(0,-1,0),UPV=new THREE.Vector3(0,1,0),_tmpV=new THREE.Vector3();
   const _downRay=new THREE.Raycaster(new THREE.Vector3(),DOWN,0,90);
@@ -182,12 +182,14 @@ function create({THREE,colliders,worldSolid,groundMesh,ceilMesh,half=30,sites=nu
     n.transformDirection(hit.object.matrixWorld);
     return {distance:hit.distance,normal:{x:n.x,y:n.y,z:n.z}};
   }
-  return {blocked,moveSlide,groundAt,ceilingAt,worldRayDistance,bulletThrough,surfaceAt,half,sites,
+  return {blocked,moveSlide,groundAt,ceilingAt,worldRayDistance,bulletThrough,surfaceAt,half,sites,crawls,
     breakables:breakables&&{things:breakables.things,setGone:breakables.setGone||Breakables.remover(breakables.parts)}};
 }
 /** What the shared player movement needs to know about the map. */
-function motorEnv({blocked,moveSlide,groundAt,ceilingAt,half},{radius,standHeight,crouchHeight=1.08}){
+function motorEnv({blocked,moveSlide,groundAt,ceilingAt,half,crawls=[]},{radius,standHeight,crouchHeight=1.08}){
   return {half,
+    /** Is this where one has to crawl? */
+    low:p=>crawls.some(([x0,z0,x1,z1])=>p.x>x0&&p.x<x1&&p.z>z0&&p.z<z1&&p.y<1),
     move:(p,dx,dz,height)=>{const v={x:p.x,y:p.y,z:p.z};moveSlide(v,dx,dz,radius,height);return v;},
     ground:groundAt,ceiling:ceilingAt,
     /** Is there room for someone this tall where they are? A hair thinner than what walls keep away. */
