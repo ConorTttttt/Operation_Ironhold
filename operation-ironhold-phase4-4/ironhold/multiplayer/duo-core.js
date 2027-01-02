@@ -15,12 +15,16 @@
    * p.wind is what is left. Out of breath it counts up from -TIRED, so one number holds both. */
   const WIND=Object.freeze({MAX:1800,RUN:5,REST:6,TIRED:450});
   const windLeft=p=>(p.wind<0?p.wind+WIND.TIRED:p.wind)/WIND.MAX;
+  /* A slide: crouch while sprinting. A push past sprinting speed that dies down, a little slower
+   * than sprinting on average, so it is for getting low and getting away, not for travelling.
+   * p.slide counts down the steps left; -1 is asked for in the air, to start on landing. */
+  const SLIDE=Object.freeze({TICKS:42,WIND:300,FAST:10.4,END:4.4,START:.72,STEER:11,STOP:2});
   const finite=Number.isFinite, clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
   const PI=Math.PI;
   const cfg=Object.freeze({walk:4.9,sprint:7.9,crouch:2.35,aimSpeed:.6,accel:64,airAccel:11,
     brake:25,friction:11.5,gravity:-19.5,jump:6.95,doubleJump:6.05,
     radius:.36,standHeight:1.72,crouchHeight:1.08,crawlHeight:.62,crawl:1.5,edge:.8, // edge: how near the end of the map anyone gets
-    vault:1.4,stepDown:.4,landingPress:.15,
+    vault:1.4,reach:1.95,stepDown:.4,landingPress:.15,
     inputTimeout:15,respawnTicks:180,matchTicks:10800});
   const WEAPON_LOADOUT=Object.freeze([
     Object.freeze({id:'rifle',magSize:30,reserve:210,reloadTicks:129,drawTicks:47}),
@@ -68,7 +72,7 @@
   /** guns: the four this player chose, by number. Left out for the standard four.
    *  kit: what is fitted to each. Left out when nothing is. */
   function createPlayer(x,z,guns=null,kit=null){const four=(guns||Arsenal.DEFAULT).map((n,i)=>fit(n,kit?kit[i]:0));return {x,y:0,z,yaw:0,pitch:0,vx:0,vy:0,vz:0,grounded:true,
-    crouch:false,sprint:false,height:cfg.standHeight,jumpsLeft:1,prevJump:false,wind:WIND.MAX,
+    crouch:false,sprint:false,height:cfg.standHeight,jumpsLeft:1,prevJump:false,wind:WIND.MAX,slide:0,
     mantleT:0,mantleDur:0,mantleFrom:null,mantleTo:null,
     hp:100,armor:50,alive:true,lifeId:0,kills:0,deaths:0,weapon:0,
     inventory:four.map(w=>({mag:w.magSize,reserve:w.reserve})),
@@ -105,6 +109,7 @@
     const along=dir?Math.max(0,p.vx*dir.x+p.vz*dir.z):0;
     p.vx=dir?dir.x*along:0;p.vz=dir?dir.z*along:0;p.vy=0;
     p.mantleDur=clamp(.26+rise*.13,.28,.55)*(1-.25*clamp(along/cfg.sprint,0,1));
+    if(ledge.tuck){p.crouch=true;p.height=cfg.crouchHeight;}
     p.mantleT=Number.EPSILON;p.jumpsLeft=0;p.grounded=false;
     return true;
   }
@@ -126,13 +131,21 @@
     // turn here would throw away mouse movement on every fast flick.
     p.yaw+=angleDelta(c.yaw,p.yaw);
     p.pitch=clamp(c.pitch,-PI/2+.02,PI/2-.02);
-    const wantsCrouch=c.crouch;
-    // A pipe or another low place a map marks (see crawls in maps.js): whoever crouches there goes down on their belly.
+    const slowed=c.ads||c.heal; // hands on the sights, or on a medical kit
+    // A pipe or another low place a map marks (see crawls in maps.js): whoever crouches there goes down on their belly, and can't slide or climb.
     const low=!!env.low?.(p);
     const ceiling=env.ceiling?env.ceiling(p.x,p.z,p.y+(low?cfg.crawlHeight:cfg.crouchHeight)):Infinity;
-    p.crouch=wantsCrouch || (p.crouch && ceiling-p.y <=cfg.standHeight+.1);
+    const canStand=()=>ceiling-p.y>cfg.standHeight+.1&&(!env.fits||env.fits(p,cfg.standHeight));
+    if(p.slide>0)p.slide=low?0:p.slide-1;
+    else if(p.slide<0&&!c.crouch)p.slide=0;
+    else if(c.crouch&&(p.slide<0?p.grounded:p.sprint&&!p.crouch&&!p.mantleT)){
+      if(!p.grounded)p.slide=-1;
+      else if(c.forward>0&&!slowed&&!low&&p.wind>0&&Math.hypot(p.vx,p.vz)>cfg.sprint*SLIDE.START*(p.pace||1)){
+        p.slide=SLIDE.TICKS;p.wind-=SLIDE.WIND;if(p.wind<=0)p.wind=-WIND.TIRED;
+      }else p.slide=0;
+    }
+    p.crouch=c.crouch || p.slide>0 || (p.crouch && (p.mantleT>0 || !canStand()));
     p.height=p.crouch?low?cfg.crawlHeight:cfg.crouchHeight:cfg.standHeight;
-    const slowed=c.ads||c.heal; // hands on the sights, or on a medical kit
     p.sprint=!!(c.sprint&&!p.crouch&&!slowed&&c.forward>0&&p.wind>0);
     if(p.sprint){p.wind-=WIND.RUN;if(p.wind<=0)p.wind=-WIND.TIRED;}
     else if(p.wind<0){p.wind+=WIND.REST;if(p.wind>=0)p.wind=WIND.TIRED;}
@@ -146,11 +159,22 @@
     let speed=p.crouch?low?cfg.crawl:cfg.crouch:(p.sprint?cfg.sprint:cfg.walk);
     speed*=p.pace||1; // a mode can make someone faster or slower
     if(slowed)speed*=cfg.aimSpeed;
+    const sliding=p.slide>0;
+    if(p.slide<0)speed=cfg.sprint*(p.pace||1); // tucked in for a slide on landing
     // Brake into a slower pace, so letting go of sprint or raising the sights isn't a jolt.
-    speed=Math.max(speed,Math.hypot(p.vx,p.vz)-cfg.brake*dt);
+    // What a slide gave on top of that lasts longer in the air, so jumping out of one carries.
+    const before=Math.hypot(p.vx,p.vz);
+    speed=Math.max(speed,before-cfg.brake*dt*(!p.grounded&&before>cfg.sprint?.25:1));
     const accel=p.grounded?cfg.accel:cfg.airAccel;
-    if(len){p.vx+=wx*accel*dt;p.vz+=wz*accel*dt;}
-    if(p.grounded){const v=Math.hypot(p.vx,p.vz);if(v){
+    if(sliding){
+      // Steered a little by pushing sideways, and stopped sooner by pulling back.
+      if(len&&wx*p.vx+wz*p.vz<-.3*before)p.slide=Math.max(1,p.slide-SLIDE.STOP);
+      else if(len){p.vx+=wx*SLIDE.STEER*dt;p.vz+=wz*SLIDE.STEER*dt;}
+      const v=Math.hypot(p.vx,p.vz)||1;
+      speed=(SLIDE.END+(SLIDE.FAST-SLIDE.END)*p.slide/SLIDE.TICKS)*(p.pace||1);
+      const now=Math.min(speed,before+cfg.accel*dt);p.vx*=now/v;p.vz*=now/v;
+    }else if(len){p.vx+=wx*accel*dt;p.vz+=wz*accel*dt;}
+    if(p.grounded&&!sliding){const v=Math.hypot(p.vx,p.vz);if(v){
       const drop=v*cfg.friction*dt*(len?.55:1);
       p.vx*=Math.max(0,v-drop)/v;p.vz*=Math.max(0,v-drop)/v;
     }}
@@ -158,13 +182,14 @@
     const push=len?{x:wx,z:wz}:null,walked=p.grounded;
     let jumped=false;
     if(p.grounded){p.jumpsLeft=1;
-      if(pressed&&!p.crouch){
+      if(pressed&&(!p.crouch||sliding&&canStand())){
+        if(sliding){p.slide=0;p.crouch=c.crouch;p.height=p.crouch?cfg.crouchHeight:cfg.standHeight;}
         // Running at something low enough to clear: go straight over it instead of jumping into it.
-        if(push&&startClimb(p,env,push,cfg.vault))return climb(p,dt,true);
+        if(push&&!low&&startClimb(p,env,push,cfg.vault))return climb(p,dt,true);
         p.vy=cfg.jump;p.grounded=false;jumped=true;
       }
-    }else if(c.jump&&p.vy<2.6&&startClimb(p,env,push,1.95))return climb(p,dt,len>0);
-    else if(pressed&&p.jumpsLeft>0){p.jumpsLeft--;p.vy=cfg.doubleJump;}
+    }else if(c.jump&&p.vy<2.6&&!low&&startClimb(p,env,push,cfg.reach)){p.slide=0;return climb(p,dt,len>0);}
+    else if(pressed&&p.jumpsLeft>0){p.jumpsLeft--;p.vy=cfg.doubleJump;p.slide=0;}
     else if(pressed&&p.vy<0){
       // Pressed just before landing: keep the press, and the jump comes on the ground.
       const below=env.ground(p.x,p.z,p.y);
@@ -173,6 +198,7 @@
     p.vy=Math.max(-46,p.vy+cfg.gravity*dt);
     const m=env.move({x:p.x,y:p.y,z:p.z},p.vx*dt,p.vz*dt,p.height);
     if(!m||!finite(m.x)||!finite(m.z))throw Error('invalid map collision');
+    if(p.slide>0&&Math.hypot(m.x-p.x,m.z-p.z)<Math.hypot(p.vx,p.vz)*dt*.35)p.slide=0; // into something
     const most=(env.half||30)-cfg.edge;p.x=clamp(m.x,-most,most);p.z=clamp(m.z,-most,most);
     const oldY=p.y;
     p.y+=p.vy*dt;
@@ -610,5 +636,5 @@
       ...(this.teams?{teams:{...this.teams}}:{}),...(this.away.size?{away:this.ids.filter(id=>this.away.has(id))}:{}),
       ...(this.state==='finished'?{reason:this.reason||'complete'}:{})};}
   }
-  return Object.freeze({DuoHost,FixedClock,WIND,windLeft,movePlayer,createPlayer,validateInput,WEAPON_LOADOUT,GUNS,gunOf,RULES,scoreLimitOf,ladderGun,DT,RATE,MAX_PLAYERS,config:cfg});
+  return Object.freeze({DuoHost,FixedClock,WIND,SLIDE,windLeft,movePlayer,createPlayer,validateInput,WEAPON_LOADOUT,GUNS,gunOf,RULES,scoreLimitOf,ladderGun,DT,RATE,MAX_PLAYERS,config:cfg});
 });

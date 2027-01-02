@@ -116,7 +116,14 @@
   #hitmark i:nth-child(3){transform:rotate(135deg) translate(0,-7px);}
   #hitmark i:nth-child(4){transform:rotate(-135deg) translate(0,-7px);}
   #hitmark.show{animation:hm .22s ease-out;}
+  /* to the head: longer, thicker and in the colour of the headshot icon, with a ring around it */
+  #hitmark.head i{width:3px;height:16px;left:-1.5px;top:-8px;background:#ffb340;}
+  #hitmark.head::before{content:"";position:absolute;width:38px;height:38px;left:-21px;top:-21px;border:2px solid #ffb340;border-radius:50%;
+    box-shadow:0 0 4px rgba(0,0,0,.9),inset 0 0 4px rgba(0,0,0,.6);}
+  /* this one used up their armour: in the colour of the armour bar */
+  #hitmark.broke i{background:#8ecbff;height:14px;top:-7px;}
   #hitmark.kill i{background:var(--red);}
+  #hitmark.show:is(.head,.kill,.broke){animation-duration:.36s;}
   @keyframes hm{0%{opacity:1;transform:scale(.55)}100%{opacity:0;transform:scale(1.5)}}
 
   /* generic panel */
@@ -714,8 +721,8 @@
       <div class="key"><kbd data-key-name="fire">LMB</kbd> <span>FIRE</span></div>
       <div class="key"><kbd data-key-name="aim">RMB</kbd> <span>AIM DOWN SIGHTS</span></div>
       <div class="key"><kbd data-key-name="sprint">SHIFT</kbd> <span>SPRINT · HOLD BREATH</span></div>
-      <div class="key"><kbd data-key-name="jump">SPACE</kbd> <span>JUMP · DOUBLE · MANTLE</span></div>
-      <div class="key"><kbd data-key-name="crouch">CTRL</kbd> <span>CROUCH</span></div>
+      <div class="key"><kbd data-key-name="jump">SPACE</kbd> <span>JUMP · HOLD: CLIMB</span></div>
+      <div class="key"><kbd data-key-name="crouch">CTRL</kbd> <span>CROUCH · RUNNING: SLIDE</span></div>
       <div class="key"><kbd data-key-name="reload">R</kbd> <span>RELOAD</span></div>
       <div class="key"><kbd data-key-name="guns">1–4 / WHEEL</kbd> <span>WEAPONS</span></div>
       <div class="key"><kbd data-key-name="mode">V</kbd> <span>FIRE MODE</span></div>
@@ -1451,6 +1458,16 @@ const SFX = (function(){
   }
   function jumpSound(at, surface){ footstep(at?1:.8, surface, at, 18);
                                    noise({type:'bandpass',freq:900,q:.6,gain:.05*fade(at,18),dur:.12,atk:.02,at}); }
+  /** Boots and cloth scraping along the floor: quick to start, and running down with the slide. */
+  function slide(at, surface='concrete'){
+    const v = fade(at, 24)*(at?1.5:1)*(at && behindWall(at) ? .6 : 1);
+    if (v < .01) return;
+    const metal = surface==='metal', wood = surface==='wood';
+    footstep(at?.9:1, surface, at, 24);
+    noise({type:'bandpass',freq:metal?2300:wood?900:1500,q:.7,gain:.15*v,dur:.66,atk:.05,sweep:metal?900:420,at,precise:true});
+    noise({type:'lowpass',freq:420,gain:.12*v,dur:.5,atk:.03,sweep:160,at,precise:true});
+    noise({type:'highpass',freq:4200,gain:.035*v,dur:.38,atk:.04,at,precise:true});
+  }
   function landSound(f, at, surface){
     footstep(.7+.5*f, surface, at, 24);
     if (play('land', {at, precise:true, gain:(.22+.45*f)*fade(at,24)*(at?1.2:1)})) return;
@@ -1492,12 +1509,26 @@ const SFX = (function(){
     tone({type:'sine',f0:head?1900:1350,dur:.045,gain:.13});
     if (head) tone({type:'sine',f0:2550,dur:.05,gain:.11,delay:.045});
   }
-  /** This player's kill: a blow you feel and two rising notes, with a third for a headshot. */
-  function killChime(head){
-    play('kill', {gain:.40, vary:.01});
-    tone({type:'sine',f0:900,dur:.09,gain:.12,delay:.03});
-    tone({type:'sine',f0:1350,dur:.16,gain:.12,delay:.10});
-    if (head) tone({type:'triangle',f0:2025,dur:.24,gain:.11,delay:.17});
+  /** This player's kill: a sharp snap, a blow you feel and two bright notes, with a third for a headshot.
+      quick: how many in quick succession, which lifts all of it. run: a run worth calling out, which rings on below.
+      soft: for when everyone else is being quiet. Past the compressor, so the shot itself doesn't push it down. */
+  function killChime({head, quick=1, run, soft, delay=0}={}){
+    const k = Math.pow(2, [0,2,4,7,9][clamp(quick,1,5)-1]/12), v = soft ? .4 : 1, o = {dry:true};
+    play('kill', {gain:.42*v, rate:Math.sqrt(k), vary:.01, lp:600, delay:delay+.03});   // its bell would hide the notes
+    noise({...o,type:'highpass',freq:4300,gain:.26*v,dur:.028,atk:.0005,delay:delay+.03});
+    noise({...o,type:'bandpass',freq:2300*k,q:1.2,gain:.22*v,dur:.045,atk:.0008,delay:delay+.032});
+    tone({...o,type:'triangle',f0:1047*k,dur:.10,atk:.001,gain:.20*v,delay:delay+.035});
+    tone({...o,type:'triangle',f0:1568*k,dur:soft?.12:.20,atk:.001,gain:.23*v,delay:delay+.10});
+    if (soft) return;
+    if (head) tone({...o,type:'triangle',f0:2093*k,dur:.28,atk:.001,gain:.19,delay:delay+.165});
+    if (run) tone({...o,type:'triangle',f0:523*k,dur:.55,atk:.004,gain:.12,lp:2600,delay:delay+.165});
+  }
+  /** The plate of someone this player shot giving way: a dry crack, then splinters. */
+  function armourBreak(){
+    play('hit_metal', {gain:.24, rate:1.55, vary:.04, dry:true});
+    noise({type:'highpass',freq:3000,gain:.20,dur:.05,atk:.0006,dry:true});
+    tone({type:'triangle',f0:1900,f1:620,dur:.13,atk:.001,gain:.13,dry:true});
+    for (let i=0;i<4;i++) noise({type:'bandpass',freq:rand(3400,6200),q:5,gain:.10-.017*i,dur:.03,atk:.0006,delay:.045+i*.035+rand(0,.015),dry:true});
   }
   /** Someone else going down, enemy or friend: a cry from where he stands, then the fall. */
   function enemyDeath(at){
@@ -1561,8 +1592,8 @@ const SFX = (function(){
   function resume(){ if (ctx && ctx.state==='suspended') ctx.resume(); }
 
   return { init, setVolume, notice, siren, listen, useGun, gunshot, whizz, radio, dryFire, magOut, magIn, boltClick, draw, select,
-           pumpSound, boltCycle, caseLand, caseSettle, caseEject, gunDrop, footstep, jumpSound, landSound, impactWall, impactFlesh, slash, stabbed, hitBeep, pin, blast, bounce, hiss, kit, ammo,
-           killChime, enemyDeath, death, muffle, daze, grit, heartbeat, damageTaken, alarm, suspend, resume,
+           pumpSound, boltCycle, caseLand, caseSettle, caseEject, gunDrop, footstep, jumpSound, slide, landSound, impactWall, impactFlesh, slash, stabbed, hitBeep, pin, blast, bounce, hiss, kit, ammo,
+           killChime, armourBreak, enemyDeath, death, muffle, daze, grit, heartbeat, damageTaken, alarm, suspend, resume,
            get state(){ return {context:ctx&&ctx.state, voices, missing:Object.entries(SOUNDS)
              .filter(([n,c])=>(buffers[n]||[]).length!==(c||1)).map(([n])=>n)}; },
            scene(){ return ready ? {ctx, into:master, silent:silent()} : null; },       // for assets/war
@@ -1586,7 +1617,7 @@ onCombat('remote-shot', e => {
   if (!e.hitMe) bulletsPast(e.muzzle, e.bullets.map(b => b.end), e.friend);
 });
 onCombat('hurt', () => SFX.damageTaken());
-onCombat('kill', e => SFX.killChime(e.head));
+onCombat('kill', e => callouts.sound(e.head));
 
 /** The crack of the closest bullet, if any passed within 3 m of this player's head. */
 function bulletsPast(from, ends, friend){
@@ -1661,25 +1692,27 @@ const GAIT = { crouch:{vol:.35, reach:7}, walk:{vol:.85, reach:19}, run:{vol:1.1
 const walkers = new Map();
 function hearFootfalls(dt){
   if (!G.running || G.over) return;
-  const hear = (who, p, grounded, own) => {
+  const hear = (who, p, grounded, own, sliding) => {
     let f = walkers.get(who);
     if (!f) walkers.set(who, f = new window.IronholdFootfalls.Footfalls());
     const e = f.update({x:p.x, y:p.y, z:p.z, grounded}, dt);
-    if (!e || (own && e.type==='step')) return;
+    const began = sliding && !f.sliding; f.sliding = sliding;
+    if (!began && (!e || (e.type==='step' && (own || sliding)))) return;
     const at = own ? undefined : {x:p.x, y:p.y+0.1, z:p.z};
     if (at && camera.position.distanceTo(p) > 28) return;
     const surface = surfaceUnder(p);
+    if (began) return SFX.slide(at, surface);
     if (e.type==='step') SFX.footstep(GAIT[e.gait].vol, surface, at, GAIT[e.gait].reach);
     else if (e.type==='jump') SFX.jumpSound(at, surface);
     else SFX.landSound(e.force, at, surface);
   };
-  if (!player.dead) hear('me', player.pos, player.onGround, true);
+  if (!player.dead) hear('me', player.pos, player.onGround, true, player.sliding);
   else walkers.delete('me');
   if (localMP){
     for (const o of localMP.others){
       if (o.avatar.visible){
         const p = o.avatar.position, g = groundAt(p.x, p.z, p.y+0.3);
-        hear(o.id, p, g!==null && p.y-g < 0.12);
+        hear(o.id, p, g!==null && p.y-g < 0.12, false, !!o.seen?.pose?.sliding);
       } else walkers.delete(o.id);
     }
   }
@@ -6903,12 +6936,13 @@ function makeTag(name, side = TEAM.enemy, showHealth = true){
   spr.center.set(.5, 0);                // stands on the head, however large it is drawn
   spr.scale.set(TAG_W,TAG_H,1);
   const ctx = c.getContext('2d');
-  let shownHp = -1, shownAlert = null;
-  function draw(hp, alerted){
+  let shownHp = -1, shownAlert = null, shownRival = false;
+  /** rival: the one who last killed this player. */
+  function draw(hp, alerted, rival = false){
     hp = Math.ceil(hp); alerted = !!alerted;
-    if (hp===shownHp && alerted===shownAlert) return;
-    shownHp = hp; shownAlert = alerted;
-    const drop = showHealth ? 0 : 26;   // without a bar, the rest sits lower
+    if (hp===shownHp && alerted===shownAlert && rival===shownRival) return;
+    shownHp = hp; shownAlert = alerted; shownRival = rival;
+    const drop = showHealth || rival ? 0 : 26;   // without a bar, the rest sits lower
     ctx.clearRect(0,0,256,116);
     /* friend: arrowhead pointing at him. enemy: diamond, filled once he is on to you */
     ctx.beginPath();
@@ -6924,6 +6958,11 @@ function makeTag(name, side = TEAM.enemy, showHealth = true){
     ctx.strokeText(name,128,62+drop);
     ctx.fillStyle = side.css;
     ctx.fillText(name,128,62+drop);
+    if (rival){
+      ctx.font = '800 22px "Segoe UI", Arial, sans-serif';
+      ctx.strokeText('REVENGE',128,92); ctx.fillStyle='#ffb340'; ctx.fillText('REVENGE',128,92);
+      ctx.beginPath(); ctx.moveTo(128,13); ctx.lineTo(138,23); ctx.lineTo(128,33); ctx.lineTo(118,23); ctx.closePath(); ctx.fill();
+    }
     if (showHealth){
       /* the bar's colour is his side too: green on an enemy would read as a friend */
       const bx=40,bw=176,by=84,bh=13;
@@ -7070,7 +7109,7 @@ const player = {
   breath:0, breathHeld:false, breathLock:false, swayT:0,
   jumpsLeft:0, spaceEdge:false,
   gear:0, grenades:0, medkits:0,
-  mantleT:0, mantleTilt:0, climbK:0, climbRise:0, fell:0, wind:1, winded:false,
+  sliding:false, slideK:0, mantleT:0, mantleTilt:0, climbK:0, climbRise:0, fell:0, wind:1, winded:false,
   dead:false
 };
 const G = {
@@ -7129,11 +7168,12 @@ function updateAmmoUI(){
                             : (need && player.reloadT<=0 ? (keyNameOf('reload') ? `PRESS ${keyNameOf('reload')} TO RELOAD` : 'RELOAD') : '');
   UI.reloadHint.classList.toggle('blink', w.mag===0 && w.res>0);
 }
-function showHitmark(kill){
-  UI.hitmark.classList.remove('show','kill');
+function showHitmark(kill, head, broke){
+  const c = UI.hitmark.classList;
+  c.remove('show','kill','head','broke');
   void UI.hitmark.offsetWidth;
-  if (kill) UI.hitmark.classList.add('kill');
-  UI.hitmark.classList.add('show');
+  c.toggle('kill', !!kill); c.toggle('head', !!head); c.toggle('broke', !!broke);
+  c.add('show');
 }
 /* a skull in a sight: this one was to the head */
 const HEADSHOT_ICON = `<svg width="20" height="20" viewBox="0 0 24 24"><g fill="none" stroke="#ffb340" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 0v5M12 19v5M0 12h5M19 12h5"/></g><path d="M12 6.6c-2.8 0-4.7 1.9-4.7 4.4 0 1.5.7 2.6 1.7 3.3v1.9h6v-1.900c1-.7 1.700-1.800 1.700-3.300 0-2.500-1.900-4.400-4.700-4.400zM10.200 12.300a1.100 1.100 0 110-2.200 1.100 1.100 0 010 2.200zm3.600 0a1.100 1.100 0 110-2.200 1.100 1.100 0 010 2.200z" fill="#ffb340"/></svg>`;
@@ -7463,22 +7503,32 @@ const finale = (() => {
 })();
 /** Kills in a row and the last one standing: see callouts.js. */
 const callouts = (() => {
-  const {Runs, Standing} = window.IronholdCallouts, runs = new Runs(), standing = new Standing();
+  const {Runs, Standing, Rival} = window.IronholdCallouts, runs = new Runs(), standing = new Standing(), rival = new Rival();
+  let run = false, soundsAt = 0;
   const me = () => localMP ? localMP.me : 'me';
   return {
     /** A kill, by anyone. Tells the others about a long run. Returns what to say if it was this player's. */
     kill(by, target, soldiers){
       const c = runs.kill(by, target, performance.now(), soldiers);
-      if (c && by===me()) return c;
+      if (by===me()){ run = !!c?.run; return c; }
       if (c && c.run>=5 && !soldiers) feedNote(localMP.nameOf(by)+': '+c.run+' KILLS IN A ROW');
       return null;
     },
     died:id => runs.died(id),
+    /** How many this player has just killed in quick succession. */
+    get quick(){ return runs.quick(me()); },
+    /** The sound of this player's kill, which says what the large line says. Several at once follow each other. */
+    sound(head){
+      const now = performance.now(), at = Math.max(now, Math.min(soundsAt, now+360)); soundsAt = at+90;
+      SFX.killChime({head, quick:runs.quick(me()), run, soft:stealth.on, delay:(at-now)/1000});
+    },
+    /** Whoever last killed this player. Only players, and only if there is more than one enemy. */
+    rival,
     /** The large line for this player's kill. plain: what to say when there is nothing to call out. */
     say(c, detail, plain){
       if (!c && !plain) return;
       killMessage(c ? c.title : plain, [c?.detail, detail].filter(Boolean).join(' · '));
-      if (c){ $('killMsg').classList.add('big'); SFX.notice(true); }
+      if (c) $('killMsg').classList.add('big');
     },
     /** us, foes: the ids still up, in modes where the dead wait. */
     standing(round, us, foes){
@@ -7488,7 +7538,7 @@ const callouts = (() => {
       killMessage(mine ? 'LAST ONE STANDING' : localMP.nameOf(s.last)+' IS THE LAST ONE STANDING', !mine ? '' : foes ? foes.length+(foes.length>1 ? ' ENEMIES LEFT' : ' ENEMY LEFT') : 'STAY ALIVE', false, 'gunMsg');
       if (mine){ SFX.notice(false); SFX.heartbeat(1); }
     },
-    clear(){ runs.clear(); standing.clear(); }
+    clear(){ runs.clear(); standing.clear(); rival.clear(); run = false; }
   };
 })();
 
@@ -8104,7 +8154,7 @@ const controller = (() => {
       if (b===P.START) return leavePlay();
       const code = 'Pad'+b, action = padBinds.actionOf(code);
       if (action==='aim'){ items.stopHealing(); padState.aim = true; padState.sprint = false; }
-      else if (action==='crouch'){ padState.crouch = !padState.crouch; padState.sprint = false; }
+      else if (action==='crouch'){ padState.crouch = !padState.crouch; padState.sprint = padState.sprint && player.sprint; }   // both: a slide
       else if (action==='jump' && padState.crouch) padState.crouch = false;       // stand up first
       else {
         if (action==='sprint'){ padState.sprint = !player.ads; padState.crouch = false; }
@@ -8425,7 +8475,7 @@ function fireWeapon(shown){
   if (anyHit){
     G.hits++;
     SFX.hitBeep(headHit);
-    showHitmark(killedSomething);
+    showHitmark(killedSomething, headHit);
   }
 
   /* --- feedback --- */
@@ -8546,7 +8596,7 @@ function killEnemy(e, head, dir, by, gun){
   if (missionGuns.on) missionGuns.fell(e);
   if (head && !localMP) G.headshots++;   // multiplayer credits the shooter, see countHit
   killFeed(e.name, head, localMP && by && by!==localMP.me ? localMP.nameOf(by) : 'YOU', false, gun);
-  SFX.killChime(head);
+  if (!localMP || !by || by===localMP.me) callouts.sound(head);
   G.killFlash = 1;
   UI.killCount.textContent = G.kills;
   UI.edgeGlow.style.opacity = '0.9';
@@ -8572,6 +8622,18 @@ function fxStab(at, height){
   const p = new THREE.Vector3(at.x, at.y+height*.72, at.z), dir = new THREE.Vector3().subVectors(p, camera.position), far = dir.length();
   dir.normalize(); p.addScaledVector(dir, -.16);
   fxImpactFlesh(p, dir, far, false); SFX.stabbed(p);
+}
+
+/** Someone's plate giving way, standing at `at`: a glint and splinters of it, towards this player. */
+function fxArmourBreak(at, height){
+  const p = new THREE.Vector3(at.x, at.y+height*.72, at.z), to = new THREE.Vector3().subVectors(camera.position, p).normalize();
+  p.addScaledVector(to, .24);
+  FX.spawn(p.x,p.y,p.z, 0,0,0, {light:true, look:LOOK.star[Math.random()*4|0], color:[.9,1.6,2.6], size:.62, life:.07, grav:0, drag:0});
+  for (let i=0;i<14;i++){
+    const v = new THREE.Vector3(to.x+rand(-1,1), to.y+rand(-.3,1.1), to.z+rand(-1,1)).normalize().multiplyScalar(rand(1.8,5.2));
+    FX.spawn(p.x,p.y,p.z, v.x,v.y,v.z, {color:i%3?[.34,.46,.58]:[.72,.86,1], look:LOOK.chip[0], size:rand(.020,.048), life:rand(.45,.9), drag:.6, grav:-12, spin:rand(-18,18), bounce:.35});
+  }
+  for (let i=0;i<3;i++) FX.spawn(p.x,p.y,p.z, rand(-.6,.6),rand(0,.7),rand(-.6,.6), {color:[.55,.62,.70], size:.12, grow:.5, life:rand(.25,.45), drag:4, grav:-.2, alpha:.35});
 }
 
 /* viewmodel recoil impulse */
@@ -9421,6 +9483,9 @@ const soloMove = (() => {
 function noteBody(p){
   player.mantleT = p.mantleT; player.climbK = p.mantleT ? clamp(p.mantleT/p.mantleDur, 0, 1) : 0;
   player.climbRise = p.mantleT ? p.mantleTo.y-p.mantleFrom.y : 0;
+  /* On a gamepad crouching is a switch: once it has started a slide, he stands up at the end of it. */
+  if (p.slide>0 && !player.sliding) padState.crouch = false;
+  player.sliding = p.slide>0;
   player.wind = window.IronholdDuo.windLeft(p); player.winded = p.wind < 0;
 }
 
@@ -9509,7 +9574,8 @@ function updatePlayer(dt){
   player.mantleTilt = damp(player.mantleTilt, Math.sin(player.climbK*PI)*0.085*Math.min(1, player.climbRise), 22, dt);
   /* ---- head bob + footsteps ---- */
   const hSpeed = Math.hypot(player.vel.x, player.vel.z);
-  const moving = hSpeed>0.6 && player.onGround;
+  const moving = hSpeed>0.6 && player.onGround && !player.sliding;
+  player.slideK = damp(player.slideK, player.sliding?1:0, player.sliding?14:8, dt);
   player.bobAmp = damp(player.bobAmp, moving?clamp(hSpeed/WALK_SPEED,0,1.5):0, 9, dt);
   if (moving){
     const prev = player.stepPhase;
@@ -9536,6 +9602,7 @@ function updatePlayer(dt){
   const sX = (Math.sin(t*57.3+player.shakeSeed)+Math.sin(t*31.1))*0.5*shk*0.030;
   const sY = (Math.sin(t*43.7+player.shakeSeed*2)+Math.sin(t*67.3))*0.5*shk*0.030;
   const sR = Math.sin(t*39.9+player.shakeSeed*3)*shk*0.016;
+  const slideK = player.slideK, scrape = slideK*settings.shake*Math.sin(t*71)*Math.sin(t*43)*.006;
 
   /* ADS pins the camera down: bob, lean and shake all shrink toward zero */
   const steady = 1 - 0.82*player.adsEase;
@@ -9544,19 +9611,19 @@ function updatePlayer(dt){
   const viewPos = (localMP || soloMove).viewPos() || player.pos;
   camera.position.set(
     viewPos.x + (bobX*0.4 + sX)*steady,
-    viewPos.y + player.eye + (bobY + sY + danger.lift(t))*steady - player.landShake*0.16,
+    viewPos.y + player.eye + (bobY + sY + scrape + danger.lift(t))*steady - player.landShake*0.16,
     viewPos.z + sX*0.5*steady
   );
   camera.rotation.set(
     player.pitch + player.recoilPitch - player.landShake*0.10 - (player.mantleTilt||0)
       + sY*0.6*steady + scopeSwayY,
     player.yaw + player.recoilYaw + scopeSwayX,
-    (bobR + sR + danger.tilt(t))*steady + push.strafe*-0.014*steady
+    (bobR + sR + danger.tilt(t))*steady + push.strafe*-0.014*steady + slideK*0.050*steady
   );
   ownDeath.lay(viewPos);
 
   /* ---- fov ---- */
-  const hipFov = BASE_FOV + (player.sprint&&hSpeed>4.5 ? 7.5 : 0) + clamp(hSpeed-5,0,3)*0.6;
+  const hipFov = BASE_FOV + (player.sliding ? 10 : player.sprint&&hSpeed>4.5 ? 7.5 : 0) + clamp(hSpeed-5,0,3)*0.6;
   fovCur = damp(fovCur, hipFov, 7, dt);
   /* the ADS blend rides on top of the damped hipfire value so the 0.2s ramp
      is exact rather than doubly smoothed */
@@ -9740,6 +9807,11 @@ function updateViewmodel(dt, mdx, mdy){
   const crouchK = damp(vm._crouchK||0, player.crouch?1:0, 10, dt);
   vm._crouchK = crouchK;
   px -= crouchK*0.018; py += crouchK*0.012; pz += crouchK*0.020;
+
+  /* sliding: canted over and pulled in, still ready to fire */
+  const slideK = player.slideK*(1-player.adsEase);
+  px -= slideK*0.020; py -= slideK*0.018; pz += slideK*0.035;
+  rz += slideK*0.26; ry += slideK*0.05;
 
   /* a grenade or a medical kit in the left hand: the gun hangs low */
   const busyK = items.lift;
@@ -10376,7 +10448,7 @@ const survival = (() => {
     e.diedAt = core.tick; e.obj.visible = false;
     core.dropBody({x:e.obj.position.x, y:e.obj.position.y, z:e.obj.position.z, yaw:e.yaw}, e.gun, {mag:clamp(Math.round(e.rounds/style.rounds*gun.magSize),1,gun.magSize), reserve:gun.magSize});
     killFeed(e.name, head, mine ? 'YOU' : localMP.nameOf(by), false, killedWith);
-    if (mine){ SFX.killChime(head); G.killFlash = 1; UI.edgeGlow.style.opacity = '0.9'; setTimeout(() => UI.edgeGlow.style.opacity = '0', 130); }
+    if (mine){ callouts.sound(head); G.killFlash = 1; UI.edgeGlow.style.opacity = '0.9'; setTimeout(() => UI.edgeGlow.style.opacity = '0', 130); }
   }
 
   /* ---- on the host ---- */
@@ -10799,7 +10871,7 @@ function resetWorldState(){
   player.shake=0; player.landShake=0; player.crouch=false; player.height=STAND_H; player.eye=STAND_H;
   player.ads=false; player.adsK=0; player.adsEase=0; player.swayAmp=1;
   player.breath=0; player.breathHeld=false; player.breathLock=false;
-  player.mantleT=0; player.mantleTilt=0; player.climbK=0; player.fell=0; player.wind=1; player.winded=false; player.jumpsLeft=1; player.spaceEdge=false; player.onGround=true;
+  player.sliding=false; player.slideK=0; player.mantleT=0; player.mantleTilt=0; player.climbK=0; player.fell=0; player.wind=1; player.winded=false; player.jumpsLeft=1; player.spaceEdge=false; player.onGround=true;
   soloMove.reset();
   sensScale=1; fovCur=BASE_FOV; vmRoot.visible=true;
   vmCamera.position.z=0; vmCamera.fov=VM_FOV; vmCamera.updateProjectionMatrix();
@@ -11352,7 +11424,8 @@ const localMP = (() => {
         inView=!tagRay.intersectObjects(worldSolid,false).length;
       }
       tag.sprite.visible=friend||inView;tag.sprite.material.opacity=inView?1:.55;
-      if(friend)tag.draw((isHost?hostCore:snap)?.players?.[id]?.hp??100,true);
+      if(!friend)tag.draw(100,true,callouts.rival.id===id);
+      else tag.draw((isHost?hostCore:snap)?.players?.[id]?.hp??100,true);
       tag.size(avatar.position.distanceTo(camera.position),true); // a real person matters most
     }
     function drawShots(view){for(const s of incoming.due(view))drawShot(s);}
@@ -11463,13 +11536,26 @@ const localMP = (() => {
   function killed({part,target,gun}){
     const head=part==='head',victim=mode==='pvp'?nameOf(target):ENEMY_NAMES[Number(String(target).slice(3))]||'HOSTILE';
     if(mode==='coop'&&isHost)return;           // killEnemy() has already said so
-    const c=tell(target,me,part,gun);showHitmark(true);
-    callouts.say(c,part==='blast'?'GRENADE':part==='back'?'KNIFE, FROM BEHIND':gun==='knife'?'KNIFE':head?'HEADSHOT':'',mode==='pvp'&&'ENEMY DOWN');
-    emitCombat('kill',{victim,head});
+    const revenge=callouts.rival.id===target,c=tell(target,me,part,gun);showHitmark(true,head);
+    clearTimeout(breaking.get(target));breaking.delete(target); // the kill says it all
+    const how=part==='blast'?'GRENADE':part==='back'?'KNIFE, FROM BEHIND':gun==='knife'?'KNIFE':head?'HEADSHOT':'';
+    callouts.say(c,[c&&revenge&&'REVENGE',how].filter(Boolean).join(' · '),revenge?'REVENGE':mode==='pvp'&&'ENEMY DOWN');
+    emitCombat('kill',{victim,head,quick:callouts.quick,revenge});
+  }
+  /** This player's shot used up someone's armour, as confirmed by the host. Waits a moment, in case the same shot killed. */
+  const breaking=new Map();
+  function armourBroke({target,part}){
+    clearTimeout(breaking.get(target));
+    breaking.set(target,setTimeout(()=>{
+      breaking.delete(target);const o=other(target);if(!G.started||G.over||!o?.seen?.alive)return;
+      SFX.armourBreak();showHitmark(false,part==='head',true);
+      if(o.avatar.visible)fxArmourBreak(o.seen,o.seen.crouch?CROUCH_H:STAND_H);
+    },30));
   }
   /** A kill between two other players. */
   const news=({shooter,target,part,gun})=>tell(target,shooter,part,gun);
   /* ---- the list of kills ---- */
+  const enemyCount=mode==='pvp'?ids.filter(id=>!isFriend(id)).length:0;
   const toldLife={},deadSince={},shotBy={}; // by player: the life whose end is in the list, when it ended, the last soldier to hit them
   const soldierOf=target=>/^ai-/.test(target)?ENEMY_NAMES[Number(target.slice(3))]||'HOSTILE':'';
   const lifeOf=id=>world()?.players?.[id]?.lifeId;
@@ -11477,6 +11563,7 @@ const localMP = (() => {
     const soldier=soldierOf(target);if(!soldier)toldLife[target]=lifeOf(target);
     finale.saw(target,by,[nameOf(by),soldier||nameOf(target)]);
     const c=callouts.kill(by,target,!!soldier);
+    if(!soldier&&enemyCount>1)callouts.rival.kill(me,by,target,isFriend);
     killFeed(soldier||nameOf(target),part==='head',nameOf(by),!soldier&&isFriend(target),part==='blast'?'blast':gun);
     return c;
   }
@@ -11787,7 +11874,7 @@ const localMP = (() => {
   function markHit(part,seq){
     if(markedHits.has(seq))return;
     markedHits.add(seq);if(markedHits.size>64)markedHits.delete(markedHits.values().next().value);
-    SFX.hitBeep(part==='head');showHitmark(false);
+    SFX.hitBeep(part==='head');showHitmark(false,part==='head');
   }
   /** Score this player's own shots, once the host has confirmed them. Pellets of one
       shot are one hit, and as in single player only a killing headshot counts. */
@@ -11800,7 +11887,7 @@ const localMP = (() => {
     const o=other(target),e=!o&&enemies.find(e=>'ai-'+e.idx===target);player.shake=Math.min(1.4,player.shake+.35);
     if(o?.seen)fxStab(o.seen,o.seen.crouch?CROUCH_H:STAND_H);else if(e)fxStab(e.obj.position,STAND_H);
   }
-  const hostHit=m=>{markHit(m.part,m.seq);if(m.gun==='knife')knifeLanded(m.target);if(!Items.isBlast(m.seq))countHit(m);if(m.killed)killed(m);};
+  const hostHit=m=>{markHit(m.part,m.seq);if(m.gun==='knife')knifeLanded(m.target);if(!Items.isBlast(m.seq))countHit(m);if(m.killed)killed(m);else if(m.broke)armourBroke(m);};
   function hostFinished(win){if(!ended){ended=true;endGame(win);}}
   /** Bring the host's screen up to the latest tick. */
   function showHost(me){
@@ -12021,7 +12108,7 @@ const localMP = (() => {
       if(m.type==='hit-confirmed'&&m.killed&&!G.started)finale.saw(m.target,m.shooter,[nameOf(m.shooter),soldierOf(m.target)||nameOf(m.target)]);
       if(m.type==='hit-confirmed'&&m.shooter===me&&m.target===me&&G.started)hurt({seq:m.seq,part:m.part,killed:m.killed,from:blast,by:me});
       else if(m.type==='hit-confirmed'&&m.shooter===me&&m.seq>0){
-        markHit(m.part,m.seq);if(m.gun==='knife')knifeLanded(m.target);if(!Items.isBlast(m.seq))countHit(m);if(m.killed)killed(m);
+        markHit(m.part,m.seq);if(m.gun==='knife')knifeLanded(m.target);if(!Items.isBlast(m.seq))countHit(m);if(m.killed)killed(m);else if(m.broke)armourBroke(m);
       }
       if(m.type==='hit-confirmed'&&m.shooter!==me&&G.started&&other(m.shooter)){
         if(m.target===me)hurt({seq:m.seq,part:m.part,killed:m.killed,gun:m.gun,from:blast||snap?.players[m.shooter],by:m.shooter});

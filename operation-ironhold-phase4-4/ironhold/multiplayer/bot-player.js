@@ -19,12 +19,13 @@
    * where it goes for the head, and aimAt how far below the top of it it aims otherwise:
    * the chest, or for the easy bot the belly, where a sniper round doesn't kill. sprint: whether it runs between fights.
    * items: how often it throws a grenade after someone who got away; 0 means it uses none.
+   * slide: how often it slides when it meets someone at a run, and when it is hit while running.
    * knife: how often it stabs someone within reach while its gun still works: seldom,
    * as one stab kills, and never before it has had its time to react. */
   const SKILLS=Object.freeze({
-    easy:Object.freeze({react:.75,lag:15,error:.06,settle:2.4,turnRate:3.2,burst:[2,4],rest:[.6,1.1],tap:.42,head:0,aimAt:.66,strafe:.45,sprint:false,items:0,knife:.08}),
-    regular:Object.freeze({react:.42,lag:10,error:.048,settle:1.3,turnRate:5.5,burst:[3,6],rest:[.3,.6],tap:.27,head:.12,aimAt:.44,strafe:.8,sprint:true,items:.35,knife:.22}),
-    hard:Object.freeze({react:.24,lag:6,error:.028,settle:.7,turnRate:9,burst:[5,10],rest:[.14,.32],tap:.19,head:.35,aimAt:.44,strafe:1,sprint:true,items:.6,knife:.45})
+    easy:Object.freeze({react:.75,lag:15,error:.06,settle:2.4,turnRate:3.2,burst:[2,4],rest:[.6,1.1],tap:.42,head:0,aimAt:.66,strafe:.45,sprint:false,slide:0,items:0,knife:.08}),
+    regular:Object.freeze({react:.42,lag:10,error:.048,settle:1.3,turnRate:5.5,burst:[3,6],rest:[.3,.6],tap:.27,head:.12,aimAt:.44,strafe:.8,sprint:true,slide:.3,items:.35,knife:.22}),
+    hard:Object.freeze({react:.24,lag:6,error:.028,settle:.7,turnRate:9,burst:[5,10],rest:[.14,.32],tap:.19,head:.35,aimAt:.44,strafe:1,sprint:true,slide:.5,items:.6,knife:.45})
   });
   /* How it likes to use each gun: the distance it tries to keep, and how often it picks it. */
   const KINDS=['rifle','shotgun','pistol','sniper']; // what is on each of the four keys
@@ -125,7 +126,7 @@
       this.lifeId=p?p.lifeId:null;this.yaw=p?.shield?.yaw??p?.yaw??0;this.pitch=0;this.hp=p?p.hp+p.armor:0;
       this.sees=false;this.onTarget=0;this.unseen=Infinity;this.known=null;this.way=[];this.goal=null;this.thinkAt=0;
       this.trail=[];this.off={x:0,y:0,goalX:0,goalY:0,until:0};
-      this.side=this.random()<.5?1:-1;this.sideFor=0;this.pause=0;this.left=0;this.nextShot=0;this.stuck=0;this.was=null;this.stale=0;this.foeHealth=0;this.duck=false;this.wishFor=0;this.heal=false;this.tossUntil=0;this.stabAt=0;
+      this.side=this.random()<.5?1:-1;this.sideFor=0;this.pause=0;this.left=0;this.nextShot=0;this.stuck=0;this.was=null;this.stale=0;this.foeHealth=0;this.duck=false;this.slideFor=0;this.ran=false;this.saw=false;this.wishFor=0;this.heal=false;this.tossUntil=0;this.stabAt=0;
       if(p)this.weapons=(p.guns||[0,1,2,3]).map(n=>this.all[n]);
       const guns=this.weapons.map((w,i)=>[i,GUNS[KINDS[i]].pick]);
       let n=this.random()*guns.reduce((t,g)=>t+g[1],0);
@@ -256,6 +257,13 @@
 
       if(run){const a=turn(run.yaw,this.yaw);forward=Math.cos(a);strafe=-Math.sin(a);sprint=forward>.9;}
 
+      /* Running, and now someone is there, not far off, or shooting: sometimes down into a slide, straight on. */
+      const news=(this.sees&&!this.saw)||this.faceUntil===tick+45;this.saw=this.sees;
+      if(news&&this.ran&&me.sprint&&!me.slide&&this.slideFor<=0&&dist>5&&dist<16&&(tick*37+this.turnOf*23)%100<s.slide*100&&this.open(me,1,0))this.slideFor=6;
+      const slide=this.slideFor>0&&!using&&!throwing;if(this.slideFor>0)this.slideFor--;
+      if(slide){forward=1;strafe=0;sprint=true;}
+      this.ran=sprint;
+
       /* ---- the gun ---- */
       const busy=throwing||this.heal||me.healT>0||me.reloadUntil>tick||tick<me.switchUntil||me.weapon!==this.gun;
       if(!busy&&me.reserve>0&&(me.mag===0||(this.unseen>1.5&&me.mag<gun.magSize*.5)))this.reload++;
@@ -263,7 +271,7 @@
       if(this.gun<0)this.gun=me.weapon;
       this.stab({me,foe,dist,tick,out:!!me.blade||me.mag===0||me.reloadUntil>tick});
       const ads=this.sees&&!busy&&!me.blade&&(kind==='sniper'||(kind!=='shotgun'&&dist>9));
-      const input={...idle,forward,strafe,sprint,yaw:this.yaw,pitch:this.pitch,crouch:engaged&&this.duck&&!forward,ads,
+      const input={...idle,forward,strafe,sprint,yaw:this.yaw,pitch:this.pitch,crouch:slide||engaged&&this.duck&&!forward,ads:ads&&!slide,
         weapon:this.gun,reloadPress:this.reload,jumpPress:this.jump,throwPress:this.toss,knifePress:this.stabs,heal:this.heal&&!using,use:using};
       let shot=null;
       if(engaged&&aimed&&!busy&&!using&&!me.blade&&me.mag>0&&!foe.shield&&foe.alive&&tick>=this.nextShot&&dist<gun.range*.8){
