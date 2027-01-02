@@ -25,6 +25,9 @@
   /* the left hand goes from the magazine straight to the cocking handle */
   const LEFT_HAND={Reload:[['mag',.06,.32,1.60,1.77],['bolt',1.77,1.94,2.18,2.45]]};
   /* handling: whose magazine and bolt sounds it uses, and how fast they are played: below 1 is heavier. */
+  /* Seconds to put any gun away. drawTime is how long the next one then takes to come up: a sidearm far
+   * less than a rifle, and a sniper the longest. */
+  const STOW=.14;
   const NEW_GUNS=[
     {id:'wr62',slot:0,name:'WR-62 WALNUT',blurb:'Hits harder, kicks harder, 20 rounds',
       sound:'wr62',volume:.8,handling:'rifle',handlingRate:.88,
@@ -32,7 +35,7 @@
       magSize:20,reserve:140,maxReserve:140,damage:43,pierce:2.6,flesh:.45,headMult:1.7,rpm:540,auto:true,semiToggle:true,pellets:1,
       spreadBase:.0050,spreadMax:.058,spreadShot:.0086,spreadRecover:.075,moveSpread:.012,airSpread:.024,crouchMult:.60,
       recoilKick:.044,recoilRot:.066,camPitch:.0150,camYaw:.0050,fovKick:.80,
-      reloadTime:2.35,drawTime:.62,shakeAmt:.24,range:150,falloffStart:42,falloffRange:60,falloffMin:.70,
+      reloadTime:2.35,drawTime:.68,shakeAmt:.24,range:150,falloffStart:42,falloffRange:60,falloffMin:.70,
       adsFov:42,adsSpread:.36,adsTime:.24,noise:40,casing:'battle',
       model:{...LONG,file:'wr62_rifle',grips:'wr62',far:.50}},
     {id:'ds12',slot:1,name:'DS-12 DRUM',blurb:'No pump and 12 shells, but two shots to kill',
@@ -41,7 +44,7 @@
       magSize:12,reserve:48,maxReserve:48,damage:14,pierce:.6,flesh:0,headMult:1.15,rpm:170,auto:false,semiToggle:false,pellets:9,
       spreadBase:.078,spreadMax:.128,spreadShot:.012,spreadRecover:.10,moveSpread:.012,airSpread:.022,crouchMult:.80,
       recoilKick:.085,recoilRot:.120,camPitch:.030,camYaw:.010,fovKick:1.8,
-      reloadTime:2.90,drawTime:.78,shakeAmt:.50,range:60,falloffStart:10,falloffRange:20,falloffMin:.20,
+      reloadTime:2.90,drawTime:.86,shakeAmt:.50,range:60,falloffStart:10,falloffRange:20,falloffMin:.20,
       adsFov:60,adsSpread:.75,adsTime:.24,noise:40,casing:'shell',flash:1.5,
       model:{...LONG,file:'ds12_shotgun',grips:'ds12',far:.50}},
     {id:'h50',slot:2,name:'H-50 HAMMER',blurb:'Three hits to kill, 7 rounds, big kick',
@@ -49,7 +52,7 @@
       magSize:7,reserve:42,maxReserve:42,damage:60,pierce:1.6,flesh:0,headMult:1.8,rpm:185,auto:false,semiToggle:false,pellets:1,
       spreadBase:.0026,spreadMax:.044,spreadShot:.0190,spreadRecover:.070,moveSpread:.012,airSpread:.024,crouchMult:.55,
       recoilKick:.090,recoilRot:.170,camPitch:.044,camYaw:.010,fovKick:1.7,
-      reloadTime:1.80,drawTime:.42,shakeAmt:.42,range:130,falloffStart:30,falloffRange:50,falloffMin:.60,
+      reloadTime:1.80,drawTime:.30,shakeAmt:.42,range:130,falloffStart:30,falloffRange:50,falloffMin:.60,
       adsFov:48,adsSpread:.34,adsTime:.24,noise:38,casing:'magnum',flash:1.3,
       model:{...SHORT,file:'h50_pistol',grips:'h50',far:.46}},
     {id:'q9',slot:2,name:'Q-9 WHISPER',blurb:'Quiet and steady, weaker at long range',
@@ -57,7 +60,7 @@
       magSize:17,reserve:102,maxReserve:102,damage:31,pierce:.9,flesh:0,headMult:2.0,rpm:430,auto:false,semiToggle:false,pellets:1,
       spreadBase:.0018,spreadMax:.022,spreadShot:.0040,spreadRecover:.095,moveSpread:.007,airSpread:.016,crouchMult:.55,
       recoilKick:.032,recoilRot:.055,camPitch:.013,camYaw:.004,fovKick:.50,
-      reloadTime:1.55,drawTime:.36,shakeAmt:.14,range:90,falloffStart:18,falloffRange:34,falloffMin:.45,
+      reloadTime:1.55,drawTime:.20,shakeAmt:.14,range:90,falloffStart:18,falloffRange:34,falloffMin:.45,
       adsFov:46,adsSpread:.30,adsTime:.20,noise:9,casing:'pistol',flash:.18,
       model:{...SHORT,file:'q9_pistol',grips:'q9',far:.44}},
     {id:'sa8',slot:3,name:'SA-8 HUSH',blurb:'Fires as you click, two body shots to kill',
@@ -65,7 +68,7 @@
       magSize:10,reserve:40,maxReserve:40,damage:80,pierce:3.6,flesh:.85,headMult:2.0,lowerMult:.75,rpm:140,auto:false,semiToggle:false,pellets:1,
       spreadBase:.100,spreadMax:.150,spreadShot:.030,spreadRecover:.30,moveSpread:.080,airSpread:.170,crouchMult:.55,
       recoilKick:.100,recoilRot:.120,camPitch:.034,camYaw:.008,fovKick:1.3,
-      reloadTime:2.70,drawTime:.78,shakeAmt:.40,range:200,falloffStart:200,falloffRange:1,falloffMin:1,
+      reloadTime:2.70,drawTime:.96,shakeAmt:.40,range:200,falloffStart:200,falloffRange:1,falloffMin:1,
       adsFov:19,adsSpread:.004,adsTime:.22,scope:true,noise:14,casing:'sniper',flash:.25,
       model:{...LONG,file:'sa8_sniper',grips:'sa8',far:.42,hip:[.155,-.185,-.580],rot:[-.028,.150,.060]}},
     /* The two submachine guns beat the rifles up close and lose to them from about 20 m. They are on the rifle's key. */
@@ -75,7 +78,7 @@
       /* rates are a hair over a whole number of pictures at 60 a second, or the game would lose one each shot */
       spreadBase:.0044,spreadMax:.040,spreadShot:.0036,spreadRecover:.085,moveSpread:.006,airSpread:.014,crouchMult:.62,
       recoilKick:.024,recoilRot:.038,camPitch:.0088,camYaw:.0036,fovKick:.40,
-      reloadTime:2.00,drawTime:.42,shakeAmt:.11,range:100,falloffStart:13,falloffRange:24,falloffMin:.45,
+      reloadTime:2.00,drawTime:.40,shakeAmt:.11,range:100,falloffStart:13,falloffRange:24,falloffMin:.45,
       adsFov:48,adsSpread:.42,adsTime:.16,noise:28,casing:'pistol',flash:.7,
       model:{...LONG,file:'mp5_smg',grips:'mp5',far:.30,cues:[.14,.55,.76],left:LEFT_HAND,right:undefined}},
     {id:'uzi',slot:0,name:'UZI',blurb:'Fastest of all, for close fights',
@@ -83,7 +86,7 @@
       magSize:32,reserve:224,maxReserve:224,damage:26,pierce:.9,flesh:0,headMult:1.7,rpm:1210,auto:true,semiToggle:true,pellets:1,
       spreadBase:.0070,spreadMax:.062,spreadShot:.0050,spreadRecover:.090,moveSpread:.005,airSpread:.012,crouchMult:.70,
       recoilKick:.030,recoilRot:.050,camPitch:.0104,camYaw:.0062,fovKick:.45,
-      reloadTime:1.85,drawTime:.36,shakeAmt:.14,range:80,falloffStart:9,falloffRange:20,falloffMin:.40,
+      reloadTime:1.85,drawTime:.34,shakeAmt:.14,range:80,falloffStart:9,falloffRange:20,falloffMin:.40,
       adsFov:54,adsSpread:.55,adsTime:.14,noise:30,casing:'pistol',flash:.9,
       model:{...LONG,file:'uzi_smg',grips:'uzi',far:.34,hip:[.145,-.155,-.500],cues:[.14,.55,.76],left:LEFT_HAND,right:undefined}},
     {id:'ar10',slot:0,name:'AR-10',blurb:'One shot a click, strong far away',
@@ -91,7 +94,7 @@
       magSize:20,reserve:100,maxReserve:100,damage:54,pierce:2.8,flesh:.45,headMult:1.95,rpm:320,auto:false,semiToggle:false,pellets:1,
       spreadBase:.0060,spreadMax:.060,spreadShot:.0130,spreadRecover:.090,moveSpread:.016,airSpread:.030,crouchMult:.58,
       recoilKick:.058,recoilRot:.085,camPitch:.0205,camYaw:.0052,fovKick:1.0,
-      reloadTime:2.40,drawTime:.64,shakeAmt:.28,range:180,falloffStart:52,falloffRange:60,falloffMin:.70,
+      reloadTime:2.40,drawTime:.72,shakeAmt:.28,range:180,falloffStart:52,falloffRange:60,falloffMin:.70,
       adsFov:36,adsSpread:.22,adsTime:.24,noise:42,casing:'battle',flash:1.1,
       model:{...LONG,file:'ar10_rifle',grips:'ar10',far:.32}}
   ];
@@ -120,9 +123,9 @@
       to:{falloffStart:times(.75),noise:times(.3),flashScale:()=>.15,suppressed:()=>true}},
     {id:'brake',spot:1,name:'Muzzle brake',up:'Less kick',down:'Louder, bigger flash',
       to:{recoilKick:times(.72),recoilRot:times(.72),camPitch:times(.72),camYaw:times(.72),noise:times(1.25),flashScale:()=>1.4,loud:()=>1.15}},
-    /* drawTicks holds the time the last gun takes to go away, 13 ticks, which stays as it is */
+    /* drawTicks holds the time the last gun takes to go away (STOW), which stays as it is */
     {id:'foregrip',spot:2,name:'Angled grip',up:'Steadier in long bursts',down:'Slower to draw',
-      to:{spreadShot:times(.75),drawTime:times(1.15),drawTicks:v=>v+Math.round((v-13)*.15)}},
+      to:{spreadShot:times(.75),drawTime:times(1.15),drawTicks:v=>v+Math.round((v-STOW*60)*.15)}},
     /* aiming down the sight is as exact as before */
     {id:'laser',spot:2,name:'Laser',up:'Tighter from the hip',down:'Others can see the dot',
       to:{spreadBase:times(LASER),spreadMax:times(LASER),moveSpread:times(LASER),airSpread:times(LASER),adsSpread:times(1/LASER),laser:()=>true}},
@@ -181,6 +184,6 @@
   const fitInHand=(p,weapon=p.weapon)=>p.kit?p.kit[weapon]:0;
   /** The number of the gun this player has in hand. Only players who changed a gun carry a list. */
   const inHand=p=>p.guns?p.guns[p.weapon]:p.weapon;
-  return Object.freeze({NEW_GUNS,IDS,SLOTS,DEFAULT,slotOf,validPick,isDefault,others,inHand,
+  return Object.freeze({STOW,NEW_GUNS,IDS,SLOTS,DEFAULT,slotOf,validPick,isDefault,others,inHand,
     LIMIT,SPOTS,ATTACHMENTS,attachmentsFor,fittedTo,validFit,validKit,changes,quiet,silenced,fitter,fitInHand});
 });

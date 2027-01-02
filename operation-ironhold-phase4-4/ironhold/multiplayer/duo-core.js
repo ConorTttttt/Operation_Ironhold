@@ -27,14 +27,14 @@
     vault:1.4,reach:1.95,stepDown:.4,landingPress:.15,
     inputTimeout:15,respawnTicks:180,matchTicks:10800});
   const WEAPON_LOADOUT=Object.freeze([
-    Object.freeze({id:'rifle',magSize:30,reserve:210,reloadTicks:129,drawTicks:47}),
-    Object.freeze({id:'shotgun',magSize:8,reserve:48,reloadTicks:165,drawTicks:57}),
-    Object.freeze({id:'pistol',magSize:15,reserve:90,reloadTicks:93,drawTicks:32}),
-    Object.freeze({id:'sniper',magSize:5,reserve:25,reloadTicks:186,drawTicks:65})
+    Object.freeze({id:'rifle',magSize:30,reserve:210,reloadTicks:129,drawTicks:40}),
+    Object.freeze({id:'shotgun',magSize:8,reserve:48,reloadTicks:165,drawTicks:53}),
+    Object.freeze({id:'pistol',magSize:15,reserve:90,reloadTicks:93,drawTicks:18}),
+    Object.freeze({id:'sniper',magSize:5,reserve:25,reloadTicks:186,drawTicks:78})
   ]);
   /* Every gun by its number: the standard four, then the ones in arsenal.js. */
   const GUNS=Object.freeze([...WEAPON_LOADOUT,...Arsenal.NEW_GUNS.map(g=>Object.freeze({id:g.id,magSize:g.magSize,reserve:g.reserve,
-    reloadTicks:Math.ceil(g.reloadTime*RATE-1e-6),drawTicks:Math.ceil((g.drawTime+.22)*RATE-1e-6)}))]);
+    reloadTicks:Math.ceil(g.reloadTime*RATE-1e-6),drawTicks:Math.ceil((g.drawTime+Arsenal.STOW)*RATE-1e-6)}))]);
   /** The gun a player has in hand, or has on another key. `weapon` is always the key, 0 to 3. */
   const fit=Arsenal.fitter(GUNS);
   const gunOf=(p,weapon=p.weapon)=>fit(p.guns?p.guns[weapon]:weapon,Arsenal.fitInHand(p,weapon));
