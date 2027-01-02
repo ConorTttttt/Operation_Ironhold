@@ -187,13 +187,15 @@
   .slot.act{color:#fff;border-right-color:var(--amber);background:rgba(255,179,64,.10);}
 
   /* killfeed */
-  #feed{position:absolute;right:26px;top:26px;display:flex;flex-direction:column;gap:4px;align-items:flex-end;}
-  .kf{display:flex;align-items:center;gap:9px;padding:5px 11px;font-size:12px;font-weight:700;letter-spacing:.07em;min-height:30px;box-sizing:border-box;
-    background:rgba(6,9,12,.74);border-right:2px solid var(--amber);animation:kfin .22s ease-out;}
+  #feed{position:absolute;right:26px;top:26px;z-index:1;display:flex;flex-direction:column;gap:5px;align-items:flex-end;
+    font-size:clamp(14px,min(2.2vh,1.25vw),34px);}   /* everything in a line grows with the window */
+  .kf{display:flex;align-items:center;gap:.65em;padding:.3em .8em;font-weight:800;letter-spacing:.04em;min-height:2.3em;box-sizing:border-box;white-space:nowrap;text-shadow:0 1px 3px #000;
+    background:rgba(6,9,12,.84);border-right:2px solid var(--amber);animation:kfin .22s ease-out;}
   .kf .me{color:var(--amber);}
   .kf .vic{color:#ff7a70;} .kf .mate{color:#4bb4ff;}
-  .kf .ic{opacity:.95;display:flex;}
-  .kf .gun{width:64px;height:20px;background:#eef2f5;-webkit-mask:center/contain no-repeat;mask:center/contain no-repeat;}
+  .kf .ic{display:flex;} .kf .ic svg{height:1.6em;width:auto;}
+  .kf.mine{box-shadow:inset 0 0 0 2px rgba(255,179,64,.75);} .kf.mine.lost{box-shadow:inset 0 0 0 2px rgba(255,122,112,.85);}
+  .kf .gun{width:5em;height:1.6em;background:#eef2f5;-webkit-mask:center/contain no-repeat;mask:center/contain no-repeat;}
   .kf.lost{border-right-color:#ff7a70;}
   @keyframes kfin{from{opacity:0;transform:translateX(24px)}to{opacity:1;transform:none}}
   .kf.out{opacity:0;transform:translateX(24px);transition:all .3s ease-in;}
@@ -6845,7 +6847,7 @@ function killFeed(victim, head, killer='YOU', lost=killer!=='YOU', gun){
   const el = document.createElement('div'), w = GUNS.find(g => g.id===gun);
   const name = who => `<span class="${who==='YOU'?'me':localMP?.isMate(who)?'mate':'vic'}">${who}</span>`;
   const mask = w && `url(${gunPicture(w)})`;
-  el.className = lost ? 'kf lost' : 'kf';
+  el.className = 'kf' + (lost ? ' lost' : '') + (killer==='YOU' || victim==='YOU' ? ' mine' : '');
   el.innerHTML = name(killer) +
     (gun==='knife' ? `<span class="ic" role="img" aria-label="KNIFE">${KNIFE_ICON}</span>` : w ? `<i class="gun" role="img" aria-label="${w.name}" style="-webkit-mask-image:${mask};mask-image:${mask}"></i>` : `<span class="ic">${gun==='blast'?BLAST_ICON:head?'':SKULL_ICON}</span>`) +
     (head ? `<span class="ic" role="img" aria-label="HEADSHOT">${HEADSHOT_ICON}</span>` : '') + name(victim);
@@ -6855,8 +6857,10 @@ function killFeed(victim, head, killer='YOU', lost=killer!=='YOU', gun){
 function feedNote(text){const el = document.createElement('div'); el.className='kf lost'; el.textContent=text; feedLine(el);}
 function feedLine(el){
   UI.feed.appendChild(el);
-  setTimeout(()=>{ el.classList.add('out'); setTimeout(()=>el.remove(),320); }, 4200);
-  while (UI.feed.children.length>5) UI.feed.firstChild.remove();
+  setTimeout(()=>{ el.classList.add('out'); setTimeout(()=>el.remove(),320); }, 6000);
+  /* six at most, and fewer in a low window, where they would reach the guns */
+  const most = $('slots').getBoundingClientRect().top-8;
+  while (UI.feed.children.length>6 || UI.feed.children.length>2 && UI.feed.getBoundingClientRect().bottom>most) UI.feed.firstChild.remove();
 }
 /** The large line under the crosshair when a duel kill lands, either way. */
 function killMessage(text, detail, lost, at='killMsg'){
