@@ -181,13 +181,19 @@ function build(kit){
     if (MIRROR){ mirror.water(zones); ground.defines.OWN_MIRROR = ''; }
     const SHINE = LAMPS.filter(l => !['pendant','tube','signal'].includes(l.kind));      // those out in the open
     ground.onBeforeCompile = sh => {
-      Object.assign(sh.uniforms, MIRROR ? mirror.uniforms : {}, {tZones:{value:zones}, tStone:{value:gravel}, tLines:{value:paint},
+      Object.assign(sh.uniforms, MIRROR ? mirror.uniforms : {}, {rainTime:window.IronholdWar.shown.time, tZones:{value:zones}, tStone:{value:gravel}, tLines:{value:paint},
         lampAt:{value:SHINE.map(l => V3(...l.at))}, lampLight:{value:SHINE.map(l => V3(...l.color).multiplyScalar(l.strength))}});
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = position;');
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>
-          varying vec3 vAt; uniform sampler2D tZones, tStone, tLines; uniform vec3 lampAt[${SHINE.length}], lampLight[${SHINE.length}];
-          float pool, damp, stone;`)
+          varying vec3 vAt; uniform sampler2D tZones, tStone, tLines; uniform float rainTime; uniform vec3 lampAt[${SHINE.length}], lampLight[${SHINE.length}];
+          float pool, damp, stone;
+          /* rings where drops land in a pool: one at a time in each cell of a grid */
+          vec2 rings(vec2 at){
+            vec2 cell = floor(at), h = fract(sin(vec2(dot(cell, vec2(127.1,311.7)), dot(cell, vec2(269.5,183.3))))*43758.5), d = at-cell-0.3-0.4*h;
+            float age = fract(rainTime*1.7+h.x*7.0+h.y), r = length(d)+1e-4, off = r-age*0.5;
+            return d/r*sin(off*42.0)*exp(-off*off*220.0)*(1.0-age);
+          }`)
         .replace('void main() {', MIRROR ? `#if NUM_HEMI_LIGHTS == 2\n${mirror.GLSL}\n#endif\nvoid main() {` : 'void main() {')
         .replace('#include <map_fragment>', `
           vec2 spot = vec2( vAt.x, -vAt.z )/${SPAN.toFixed(1)}+0.5;
@@ -204,7 +210,8 @@ function build(kit){
           #ifdef USE_NORMALMAP
             vec3 bump = (texture2D(normalMap, vAt.xz/3.0).xyz*2.0-1.0)*(1.0-stone);
             bump.xy += (vec2(dFdx(lump), dFdy(lump))*-3.0)*stone;
-            normal = normalize((viewMatrix*vec4(normalize(vec3(bump.x*0.9, 1.0, -bump.y*0.9)*vec3(1.0-pool,1.0,1.0-pool)), 0.0)).xyz);
+            vec2 ring = pool > 0.01 && distance(vAt, cameraPosition) < 22.0 ? (rings(vAt.xz*3.1)+rings(vAt.zx*4.3+7.0))*pool*0.30 : vec2(0.0);
+            normal = normalize((viewMatrix*vec4(normalize(vec3(bump.x*0.9, 1.0, -bump.y*0.9)*vec3(1.0-pool,1.0,1.0-pool)+vec3(ring.x,0.0,ring.y)), 0.0)).xyz);
           #endif`)
         /* wet ground draws lamps out into long streaks towards you */
         .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
@@ -736,7 +743,7 @@ window.IronholdMaps.define('night', {
   sun:{dir:[.50,.66,.40], color:0x9fb9ea, strength:.85},
   hemi:{sky:0x5c6f92, ground:0x3a3c40, strength:.30},          // only where the lamps' light can't be loaded
   bounce:{color:0x58647c, strength:.10}, fill:{color:0x5f7396, strength:.10},
-  sky:{zenith:'#0d1015', high:'#12151b', mid:'#181c23', low:'#21252d', haze:'#2b2f36', ground:'#14171b', cloudDark:'#14171b', cloudLight:'#30343b', night:1},
+  sky:{zenith:'#0d1015', high:'#12151b', mid:'#181c23', low:'#21252d', haze:'#2b2f36', ground:'#14171b', cloudDark:'#14171b', cloudLight:'#30343b', night:1, cover:.30},
   fog:{color:0x07090e, density:.0085},
   exposure:1.35,
   lamps:LAMPS, puddles:POOLS.map(([x,z,r]) => [x-r*2.2, z-r*2.2, x+r*2.2, z+r*2.2].map(Math.round)), slab:false, fence:false, surfaces:['concrete','crates','guns','fence','far','rust'],

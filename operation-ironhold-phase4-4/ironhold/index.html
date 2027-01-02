@@ -657,6 +657,8 @@
     <label>STICK UP LOOKS <input type="range" data-set="invert"><output></output></label>
     <label>FIELD OF VIEW <input type="range" data-set="fov"><output></output></label>
     <label>VOLUME <input type="range" data-set="volume"><output></output></label>
+    <label>DISTANT WAR AND RAIN <input type="range" data-set="war"><output></output></label>
+    <label>LIGHTNING AND FLICKER <input type="range" data-set="flashes"><output></output></label>
     <details class="cross-set" name="pauseMore"><summary>CROSSHAIR</summary>
       <canvas data-cross-preview aria-hidden="true"></canvas>
       <label>STYLE <input type="range" data-set="crossStyle"><output></output></label>
@@ -721,6 +723,8 @@
     <label>STICK UP LOOKS <input type="range" data-set="invert"><output></output></label>
     <label>FIELD OF VIEW <input type="range" data-set="fov"><output></output></label>
     <label>VOLUME <input type="range" data-set="volume"><output></output></label>
+    <label>DISTANT WAR AND RAIN <input type="range" data-set="war"><output></output></label>
+    <label>LIGHTNING AND FLICKER <input type="range" data-set="flashes"><output></output></label>
     <details class="cross-set"><summary>CROSSHAIR</summary>
       <canvas data-cross-preview aria-hidden="true"></canvas>
       <label>STYLE <input type="range" data-set="crossStyle"><output></output></label>
@@ -806,6 +810,9 @@
 <script src="assets/maps/depot.js"></script>
 <script src="assets/maps/night.js"></script>
 <script src="assets/maps/harbour.js"></script>
+<script src="multiplayer/war-schedule.js"></script>
+<script src="assets/war/war.js"></script>
+<script src="assets/war/rain.js"></script>
 <script src="assets/light/baked-light.js"></script>
 <script src="assets/light/mirror.js"></script>
 <script src="assets/characters/soldier.js"></script>
@@ -1502,6 +1509,7 @@ const SFX = (function(){
            killChime, enemyDeath, death, muffle, heartbeat, damageTaken, alarm, suspend, resume,
            get state(){ return {context:ctx&&ctx.state, voices, missing:Object.entries(SOUNDS)
              .filter(([n,c])=>(buffers[n]||[]).length!==(c||1)).map(([n])=>n)}; },
+           scene(){ return ready ? {ctx, into:master, silent:silent()} : null; },       // for assets/war
            get tap(){ return {ctx, master:output}; } };
 })();
 
@@ -2522,6 +2530,7 @@ const skyUniforms = {
   uCloudD: { value: SKY_C(MAP.sky.cloudDark) },
   uCloudL: { value: SKY_C(MAP.sky.cloudLight) },
   uNight:  { value: MAP.sky.night },
+  uCover:  { value: MAP.sky.cover||0 }, uFlash: IronholdWar.shown.flash, uGlow: IronholdWar.shown.glow,      // see assets/war
   ...SMOKE.uniforms()
 };
 
@@ -2542,7 +2551,8 @@ const skyMat = new THREE.ShaderMaterial({
   fragmentShader: `
   precision highp float;
   varying vec3 vDir, vSmoke;
-  uniform float uTime, uNight;
+  uniform float uTime, uNight, uCover, uFlash;
+  uniform vec3  uGlow;
   uniform vec3  uSun, uZen, uHigh, uMid, uLow, uHaze, uGround, uCloudD, uCloudL;
   uniform vec2  uSunXZ;
 
@@ -2621,7 +2631,7 @@ const skyMat = new THREE.ShaderMaterial({
          edged blob and the sky reads as a mackerel pattern; letting the ramp
          span most of the field's range keeps the deck continuous and puts the
          detail in its shading instead of its outline. */
-      float cov = smoothstep(0.30, 0.80, n);
+      float cov = smoothstep(0.30-uCover, 0.80-uCover, n);
 
       /* one sample displaced towards the sun stands in for a light march:
          where the deck is thickening in that direction the fragment is in
@@ -2648,7 +2658,7 @@ const skyMat = new THREE.ShaderMaterial({
           vec3 side = normalize(cross(uSun, vec3(0.0,1.0,0.0))), up = cross(side, uSun);
           vec2 m = vec2(dot(d, side), dot(d, up))/0.021;
           float seas = smoothstep(0.35, 0.70, fbm3(m*1.3+7.0, fwidth(m.x)*1.3));
-          col = mix(col, vec3(1.06,1.07,1.02)*(1.0-0.24*seas)*(1.0-0.22*off*off), (1.0-smoothstep(1.0-fwidth(off)*1.5, 1.0, off))*(1.0-cov*0.45));
+          col = mix(col, vec3(1.06,1.07,1.02)*(1.0-0.24*seas)*(1.0-0.22*off*off), (1.0-smoothstep(1.0-fwidth(off)*1.5, 1.0, off))*(1.0-cov*(0.45+uCover)));
         }
         /* stars: one in some of the cells of a grid laid on a cube round you */
         vec3 a = abs(d); vec2 g = (a.x>a.y && a.x>a.z ? d.yz/a.x : a.y>a.z ? d.xz/a.y : d.xy/a.z)*70.0;
@@ -2667,6 +2677,11 @@ const skyMat = new THREE.ShaderMaterial({
     float hz = 1.0 - smoothstep(0.0, 0.42, d.y);
     col = mix(col, uHaze, pow(hz, 1.5)*0.85);
     col = mix(col, uGround, smoothstep(0.0, -0.055, d.y));
+
+    /* lightning behind the clouds, and guns beyond the horizon */
+    if (uFlash > 0.0) col += vec3(0.30,0.34,0.46)*uFlash*(0.35+0.9*smoothstep(0.0,0.5,d.y))*smoothstep(-0.06,0.02,d.y);
+    if (uGlow.z > 0.0){ float off = dot(normalize(d.xz+vec2(1e-5)), uGlow.xy);
+      col += vec3(1.0,0.52,0.20)*uGlow.z*mix(0.10,0.42,uNight)*smoothstep(0.90,1.0,off)*exp(-max(d.y,0.0)*11.0)*smoothstep(-0.05,0.0,d.y); }
 
     /* a shade under one 8 bit level, which is enough to scatter the contour
        lines the tone map would otherwise pull out of a gradient this broad */
@@ -4659,6 +4674,10 @@ function grainNow(){
   }
 }
 function fineNow(on){ fineOn=on; IronholdMirror.pools=on; grainNow(); return IronholdLight.use(isGL2 && (on || !!MAP.light?.always)); }
+/* The war around the map and its weather: assets/war, and multiplayer/war-schedule.js for what happens when. */
+const war=IronholdWar.create({MAP, scene, camera, sfx:SFX, sun, graphics, indoors:MAP.id==='depot',
+  get settings(){ return settings; }, room:()=>new URLSearchParams(location.search).get('room')||'alone',
+  match:()=>G.started && !G.over && (G.running || localMP) ? G.elapsed : null, sneaking:()=>stealth.on});
 let chooseSurfaces=()=>fineNow(graphics.pictures===2);           // see HIGH
 /** Puts the current choices into effect. Costs nothing where nothing changed. */
 function applyGraphics(){
@@ -4752,6 +4771,8 @@ const SETTINGS=Object.freeze({
   fov:{base:75, min:60, max:90, step:1, show:v=>Math.round(Math.atan(Math.tan(v*PI/360)*16/9)*360/PI)+'°',
     apply:v=>{BASE_FOV=v;if(G.paused){fovCur=v;camera.fov=v;camera.updateProjectionMatrix();}}},
   volume:{base:1, min:0, max:1, step:.05, show:v=>Math.round(v*100)+'%', apply:v=>SFX.setVolume(v)},
+  war:{base:1, min:0, max:1, step:.05, show:v=>Math.round(v*100)+'%', apply:()=>{}},
+  flashes:{base:2, min:0, max:2, step:1, show:v=>['OFF','SOFT','FULL'][v], apply:()=>{}},
   crossStyle:{base:1, min:0, max:3, step:1, show:v=>CROSS_STYLES[v].name, apply:()=>styleCrosshair()},
   crossColour:{base:0, min:0, max:5, step:1, show:v=>CROSS_COLOURS[v][0], apply:()=>styleCrosshair()},
   crossSize:{base:1, min:.5, max:2, step:.25, show:v=>Math.round(v*100)+'%', apply:()=>styleCrosshair()}
@@ -12459,7 +12480,7 @@ function frame(now){
   dustField.time.value = now*0.001;
   dustField.camPos.value.copy(camera.position);
   skyUniforms.uTime.value = now*0.001;
-  updateSunShafts();
+  updateSunShafts(); war.frame(dt, now);
   if (!localMP && G.running && !G.over) { items.stepMission(dt); missionGuns.step(); }
   items.frame(dt, now); ground.frame(dt); survival.frame(); stealth.frame(now);
   if (!G.paused || localMP) updateSoldiers(dt);
@@ -12591,6 +12612,7 @@ Promise.race([Promise.all(modelLoads), new Promise(r => setTimeout(r, 10000))]).
   renderer.setRenderTarget(sceneRT);
   renderer.render(scene, camera); renderer.render(vmScene, vmCamera);
   for (const [o, k, v] of was.reverse()) o[k] = v;
+  war.ready(renderer, [...enemies.map(e => e.obj), ...(localMP?.others||[]).map(o => o.avatar)]);
   if (localMP?.mode!=='pvp') squad.ways();
   warmed = true;
 }
