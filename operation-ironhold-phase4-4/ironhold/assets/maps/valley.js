@@ -83,6 +83,7 @@ function build(kit){
     drain : std('metal', 0x6d655a, .82, .10, {map:TEX.paint, side:THREE.BackSide}),
     glass : std('glass', 0x26323a, .12, .10, {transparent:true, opacity:.46, side:THREE.DoubleSide})
   };
+  M.bag.userData.matter = 'sand';                // or bullets would go through as if it were only cloth
   M.net = M.sheetd; M.board = M.card;
   M.plaster.color.multiplyScalar(1.7); M.rock.color.multiplyScalar(3.4); M.dark.color.multiplyScalar(1.9); M.drain.color.multiplyScalar(2.2); M.brick.color.multiplyScalar(1.4);
   for (const [m, n] of [[M.brick,'brick'],[M.sheet,'sheet']]) relief.push([m, picture(n+'_n', false)]);

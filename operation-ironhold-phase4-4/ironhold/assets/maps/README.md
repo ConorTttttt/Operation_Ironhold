@@ -34,6 +34,10 @@ they are worked out from the floor. `build(kit)` puts the map together, once, as
   which tries them all with the game's own movement.
 - Give every large part of the map at least two ways in, better three, that one player can't watch at once. Bots only use
   ways at least 1.4 m wide that need no jump, so a crate in a walkway closes it for them.
+- **Cover.** Bullets go through crates, containers and thin brick (see `multiplayer/materials.js`), so each bomb site, each of the
+  map's `holdZones` and each place teams start needs something beside it that not even a sniper rifle gets through: 0.5 m of concrete or
+  sandbags, about 1 m high, one can crouch behind and shoot over. Keep it 1.7 m from the middle and 1.3 m from anything else, so that
+  bots can still walk round. Name the zones in `holdZones`, or the cover itself will push them elsewhere.
 - Use `kit.rng()`, `kit.rand()` and `kit.pick()`, never `Math.random()`, for anything solid. They give everyone in a room
   the same numbers.
 - Add `{x, z, w, d, c}` to `kit.mapRects` for what belongs on the minimap. Soldiers and bots also take cover behind these.
