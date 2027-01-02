@@ -1206,11 +1206,23 @@ const SFX = (function(){
     if (o.lp){ const f=ctx.createBiquadFilter(); f.type='lowpass'; f.frequency.value=o.lp; f.Q.value=0.4; next(f); }
     next(g);
     if (o.at) end = placed(end, o.at, o.precise);
-    end.connect(o.dry ? own : master);         // dry: this player's own voice stays clear while the world is dulled
+    end.connect(o.rough ? dirt() : o.dry ? own : master);         // dry: this player's own voice stays clear while the world is dulled
     if (o.verb && verbSend){ const s=ctx.createGain(); s.gain.value=o.verb; g.connect(s); s.connect(verbSend); }
     voices++; src.onended = ()=>{ voices--; end.disconnect(); };
     src.start(T() + (o.delay||0));
     return true;
+  }
+
+  let grime = null;
+  /** Where sounds go to be overdriven, until they growl. */
+  function dirt(){
+    if (grime) return grime;
+    grime = ctx.createGain(); grime.gain.value = 5;
+    const bend = ctx.createWaveShaper(), dc = ctx.createBiquadFilter(), top = ctx.createBiquadFilter(), out = ctx.createGain();
+    bend.curve = Float32Array.from({length:2049}, (_,i) => Math.tanh((i/1024-1)*2.6+.35)); bend.oversample = '2x';
+    dc.type = 'highpass'; dc.frequency.value = 45; top.type = 'lowpass'; top.frequency.value = 5200; out.gain.value = .50;
+    grime.connect(bend); bend.connect(dc); dc.connect(top); top.connect(out); out.connect(own);
+    return grime;
   }
 
   /* ------------------------------ generated ---------------------------- */
@@ -1218,7 +1230,7 @@ const SFX = (function(){
     let prev=null;
     for (const n of nodes){ if (prev) prev.connect(n); prev=n; }
     if (o.at) prev = placed(prev, o.at, o.precise);
-    prev.connect(o.dry ? own : master);
+    prev.connect(o.rough ? dirt() : o.dry ? own : master);
     if (o.verb && verbSend){
       const s = ctx.createGain(); s.gain.value = o.verb;
       prev.connect(s); s.connect(verbSend);
@@ -1579,8 +1591,37 @@ const SFX = (function(){
     blow(d, .95*v); clang([740,1190,1980,3130], {gain:.20*v,dur:.45,delay:d+.006,verb}); // a punch on steel
     if (head) clang([2640,4010,5480], {gain:.14*v,dur:.5,delay:d+.05,verb});
   }
-  /** A kill that gets a pop-up of its own. kind: a name in SPECIAL. Still to be chosen: until then it is any other kill. */
-  function specialKill(kind, how){ killChime(how); }
+  /** A kill that gets a pop-up of its own. kind: a name in SPECIAL. Rough and heavy, and never a tune: the user turned
+      down climbing notes, chords and bells. style: which of four, while the user chooses. */
+  function specialKill(kind, {soft, delay=0, style=SPECIAL_KILL}={}){
+    if (silent()) return;
+    const v = soft ? .36 : 1, o = {dry:true}, z = {rough:true}, d = delay+.07, grave = kind==='late', low = grave ? .78 : 1;
+    const gap = {knife:.07, one:.15, wall:.12, late:.02}[kind], at = d+gap;
+    if (!soft) makeRoom(d-.01, .22, gap+.38);
+    /* how each one opens */
+    if (kind==='knife'){ noise({...o,type:'bandpass',freq:5200,sweep:1500,q:1.6,gain:.55*v,dur:.10,atk:.02,delay:d-.03}); play('hit_flesh', {gain:.7*v,rate:.7,delay:d+.02,dry:true}); }
+    else if (kind==='one') blow(d, 1.1*v, 150);
+    else if (kind==='wall'){ play('hit_concrete', {gain:.9*v,rate:.62,delay:d,dry:true}); play('hit_concrete', {gain:.7*v,rate:.85,delay:d+.05,dry:true}); noise({...o,type:'bandpass',freq:1100,sweep:300,q:.7,gain:.5*v,dur:.14,atk:.002,delay:d}); }
+    /* and then the hit */
+    const growl = (when, f, dur, g) => { tone({...z,type:'sawtooth',f0:f*2.2,f1:f*.5,dur,atk:.002,gain:.20*g*v,lp:900,delay:when}); tone({...z,type:'square',f0:f*1.03,f1:f*.36,dur:dur*.9,atk:.002,gain:.12*g*v,lp:600,delay:when}); };
+    const iron = (when, f, dur, g) => clang([f,f*1.47,f*2.09,f*2.93,f*4.17,f*5.43].map(x => x*low), {gain:.17*g*v,dur,delay:when});
+    const wreck = (when, n) => { for (let i=0;i<n;i++) play('hit_metal', {gain:(.5-.34*i/n)*v,rate:rand(.45,.8)*low,delay:when+.05+i*.055+rand(0,.03),dry:true}); };
+    if (style===1){                            // steel wreck: a girder comes down
+      blow(at, 1.25*v, 140*low, 2400); iron(at, 310, .34, 1.1); play('hit_metal', {gain:1.1*v,rate:.42*low,delay:at,dry:true}); wreck(at, soft?2:6);
+      noise({...z,type:'bandpass',freq:1500,sweep:380,q:3.5,gain:.10*v,dur:.38,atk:.01,delay:at+.02});        // it grinds
+    } else if (style===2){                     // overdrive: the blow torn up into a growl
+      blow(at, 1.1*v, 150*low, 2400); growl(at, 88*low, .62, 1.3); noise({...z,type:'bandpass',freq:900,sweep:180,q:.7,gain:.22*v,dur:.42,atk:.001,delay:at});
+    } else if (style===3){                     // slam and lock: a bolt thrown home, then the shot
+      play('shotgun_back', {gain:1.1*v,rate:.72*low,vary:0,delay:at-.045,dry:true}); blow(at+.01, 1.0*v, 160*low, 2400);
+      play('shotgun_forward', {gain:1.3*v,rate:.66*low,vary:0,delay:at+.13,dry:true}); blow(at+.19, 1.2*v, 135*low, 2400); iron(at+.19, 420, .22, .8); growl(at+.19, 80*low, .26, .7);
+    } else {                                   // adrenaline: the world drops out, the heart hits twice, and it all comes back
+      if (!soft) makeRoom(at-.01, .10, .62);
+      blow(at, 1.25*v, 145*low, 2400); growl(at, 76*low, .30, .8);
+      for (const [w, g] of [[.24,1],[.40,.8]]){ tone({...o,type:'sine',f0:92*low,f1:40,dur:.17,atk:.002,gain:.72*g*v,delay:at+w}); tone({...z,type:'triangle',f0:150*low,f1:62,dur:.11,atk:.002,gain:.12*g*v,delay:at+w}); }
+      noise({...o,type:'bandpass',freq:280,sweep:3000,q:.9,gain:.34*v,dur:.24,atk:.21,delay:at+.42}); blow(at+.66, .8*v, 150*low, 2000);
+    }
+  }
+  const SPECIAL_KILL = 1;
   /** The plate of someone this player shot giving way: a dry crack, then splinters. */
   function armourBreak(){
     play('hit_metal', {gain:.24, rate:1.55, vary:.04, dry:true});
