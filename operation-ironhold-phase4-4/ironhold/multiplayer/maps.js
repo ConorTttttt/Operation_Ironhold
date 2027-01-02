@@ -70,10 +70,10 @@
     dust:1,                                       // how brightly dust in the air shows against the sun
     /* the ten soldiers' rounds in single player and co-op; `upper` lists those on the upper floor */
     routes:[
-      [[16,-22],[16,-6],[16,8],[16,20],[16,4]],                 // corridor north/south
+      [[16,-22],[16,-6],[16,6],[16,20],[16,4]],                 // corridor north/south
       [[-22,-10],[-18,0],[-22,3],[-26,-6]],                     // second floor (upper)
       [[-4,7],[6,-4],[2.5,-10],[-5,-1]],                          // centre / vehicle
-      [[16,20],[8,22],[2,16],[10,10]],                          // south-east
+      [[16,20],[8,22],[2,16],[8.5,6]],                          // south-east
       [[-14,-22],[-4,-25],[4,-20],[-6,-16]],                    // north strip
       [[24,-8],[24,-18],[18,-22],[20,-10]],                     // guard shack
       [[-20,-6],[-24,2],[-18,4],[-16,-4]],                      // second floor (upper) 2

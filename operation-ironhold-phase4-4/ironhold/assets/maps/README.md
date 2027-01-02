@@ -32,6 +32,8 @@ they are worked out from the floor. `build(kit)` puts the map together, once, as
   green line on the minimap. `sill` is for a window one climbs through. Anything that looks like a way through but isn't gets
   red and white boards from `kit.noWay`. A window nobody can use gets bars or glass. Then run `tools/check-openings.cjs`,
   which tries them all with the game's own movement.
+- Give every large part of the map at least two ways in, better three, that one player can't watch at once. Bots only use
+  ways at least 1.4 m wide that need no jump, so a crate in a walkway closes it for them.
 - Use `kit.rng()`, `kit.rand()` and `kit.pick()`, never `Math.random()`, for anything solid. They give everyone in a room
   the same numbers.
 - Add `{x, z, w, d, c}` to `kit.mapRects` for what belongs on the minimap. Soldiers and bots also take cover behind these.
