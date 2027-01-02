@@ -57,7 +57,7 @@
       brief:'SET THREE CHARGES AND GET OUT. CROUCH, KEEP TO THE DARK, AND SHOOT WHEN NO ONE ELSE IS LOOKING',
       starts:starts(-.7,[-27.5,26.5],[-28.5,28],[-28.5,25],[-26.5,28]),
       targets:[
-        {step:0,do:'set',name:'A',what:'THE FUEL WAGON',at:[-3.5,12],r:1.9,charge:[-4.55,1.0,12],back:[[-3.5,14],[-3.5,10],[-3.5,16],[-3.5,8]]},
+        {step:0,do:'set',name:'A',what:'THE FUEL WAGON',at:[-3.5,12],r:1.9,charge:[-4.55,1.0,12],back:[[-2,-2],[-2,-3],[3,-1],[3,-2]]},
         {step:0,do:'set',name:'B',what:'THE ENGINE SHED',at:[22.5,12],r:1.9,charge:[21.6,0,12],back:[[28.6,11],[28.6,9.5],[28.6,8],[28.6,12.5]]},
         {step:0,do:'set',name:'C',what:'THE SIGNAL BOX',at:[20,-21],r:1.9,charge:[20,0,-22],back:[[27.5,-27.5],[26,-28],[28,-26],[26,-26.5]]}
       ],exit:{at:[-25,-28],radius:3},
@@ -78,7 +78,7 @@
       brief:'FIND THE SHIPPING PAPERS WITHOUT BEING SEEN. BLOWING UP THE PLANT ROOM WAKES EVERYONE, SO BE READY TO FIGHT YOUR WAY OUT',
       starts:starts(-.8,[-20.5,20],[-20.5,21.5],[-19,22],[-19,20.5]),
       targets:[
-        {step:0,do:'take',name:'A',what:'THE SHIPPING LIST',at:[18.6,7.2],r:1.9,charge:[18.7,.78,8.9],back:[[19,5],[17,5],[20,6],[18,6]]},
+        {step:0,do:'take',name:'A',what:'THE SHIPPING LIST',at:[18.6,7.2],r:1.9,charge:[18.7,.78,8.9],back:[[17,1],[13,1],[15,0],[17,-1]]},
         {step:0,do:'take',name:'B',what:'THE SAMPLE CASE',at:[-11,-21],r:1.9,charge:[-11,0,-20.4],back:[[-19,-21],[-17,-21],[-19,-20],[-17,-20]]},
         {step:1,do:'set',name:'C',what:'THE PLANT ROOM',at:[4.3,-20.4],r:2,charge:[4.3,0,-21.2],alarm:true,back:[[0,-14.5],[-1.5,-14.5],[1.5,-14.5],[0,-16]]},
         {step:2,do:'hold',name:'D',what:'DOCK 3',at:[7,22],r:5,secs:45,back:[[7,22],[9,22],[7,20],[9,20]]}
@@ -88,7 +88,7 @@
         {from:1,gun:PISTOL,round:[stop(16,-11,4,S),stop(13,-4,4,E),stop(19,-4,3,N)]},             // the canteen
         {from:1,gun:M4,round:[stop(-3.5,8,4,E),stop(-3.5,-9.5,4,S),stop(4.4,-9.8,3,S),stop(4,8.6,4,W)]}, // round the conveyor
         {from:1,gun:PUMP,round:[stop(8,14.4,4,S),stop(18.5,14.4,3,S),stop(18.5,18,3,W)]},         // the dock, east
-        {from:1,gun:M4,round:[stop(-19,-14,3,N),stop(-7.4,-14,4,N),stop(-7.4,-25.8,4,W),stop(-19,-25.6,3,E)]}, // the cold store
+        {from:1,gun:M4,round:[stop(-7.4,-14,5,E),stop(-7.4,-25.8,4,W),stop(-19,-25.6,3,E),stop(-19,-14,3,N)]}, // the cold store
         {from:1,gun:WR62,round:[stop(0,-14.4,4,N),stop(8.6,-14.4,3,N),stop(8.8,-21,4,W)]},        // the plant room
         {from:1,gun:PISTOL,round:[stop(11,5,4,N),stop(11,7.4,2,E),stop(16.4,6.8,5,S)]},           // dispatch
         {from:2,gun:M4,round:[stop(-7,14.4,5,W),stop(-7.4,21.5,4,W)]},                            // the dock, west

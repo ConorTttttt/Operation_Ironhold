@@ -42,6 +42,7 @@ fieldset{border:0;margin:0;padding:0;min-width:0}legend{padding:0;margin-bottom:
 <div id="idle">
 <section><h2>Play</h2>
 <div id="modes"></div><p id="modeNote" aria-live="polite"></p>
+<p id="levelRow" hidden><label>Difficulty: <select id="level"><option value="easy">Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select></label> <span id="best"></span></p>
 <p id="skillRow"><label><span id="skillFor"></span>: <select id="skill"><option value="easy">Easy</option><option value="regular">Regular</option><option value="hard">Hard</option></select></label></p>
 <div class="row" id="ways"><button id="aloneGo">Play alone</button><button id="hostGo" class="plain">Host for others</button></div><p id="aloneNote"></p></section>
 <section><h2>Join with the host's code</h2>
@@ -60,6 +61,7 @@ fieldset{border:0;margin:0;padding:0;min-width:0}legend{padding:0;margin-bottom:
 <p id="lobbyNote" role="status"></p><div class="row"><button id="go">Start match</button><button class="plain stop">Leave</button></div></section>
 <section id="busy" hidden><h2 id="busyText"></h2><p>If your firewall asks, allow Ironhold on private networks.</p><button class="plain stop">Cancel</button></section>
 <small>Version __BUILD__. Both PCs need the same one. Log: __LOG__</small></div></main>
+<script src="/multiplayer/missions.js"></script>
 <script>
 const $=id=>document.getElementById(id),headers={'x-ironhold':'__TOKEN__'};let codes='',leaving=false;
 const call=(path,body)=>fetch('/api/'+path,{method:'POST',headers,body:JSON.stringify(body||{})}).then(r=>r.json()).then(draw).catch(lost);
@@ -77,22 +79,31 @@ function draw(s){
 $('net').onchange=()=>$('show').textContent=$('net').value;
 /* The modes, from multiplayer/modes.js. The one chosen last is offered again. */
 const MODES=__MODES__,modeOf=id=>MODES.find(m=>m.id===id);let mode=MODES[0];
+/* The campaign's missions have a level, kept for next time. It travels as a word in the room's name. */
+const Missions=window.IronholdMissions,level=()=>Missions.get(mode.id)?$('level').value:'normal';
+function drawLevel(){
+  const m=Missions.get(mode.id),clock=n=>Math.floor(n/60)+':'+String(n%60).padStart(2,'0');$('levelRow').hidden=!m;if(!m)return;
+  const say=(who,b)=>b&&`Best ${who}: ${m.quiet?b.faults?b.faults+(b.faults>1?' alarms':' alarm'):'never found out':b.faults?b.faults+1+' tries':'first try'}, ${clock(b.secs)}.`;
+  $('best').textContent=[say('alone',Missions.readBest(localStorage,m.id,level(),1)),say('together',Missions.readBest(localStorage,m.id,level(),2))].filter(Boolean).join(' ');
+}
+try{$('level').value=localStorage.getItem('ironhold-level')||'normal';}catch{}if(!$('level').value)$('level').value='normal';
+$('level').onchange=()=>{try{localStorage.setItem('ironhold-level',$('level').value);}catch{}drawLevel();};
 function pick(id){
   mode=modeOf(id)||MODES[0];$(mode.id).checked=true;
   $('modeNote').textContent=mode.note+(mode.sides==='pair'?'':mode.sides==='squad'?' One to four players.':mode.bots?' Up to four players, and bots can fill in.':' Up to four players.');
   const {bots}=mode.alone;$('skillRow').hidden=!bots;$('skillFor').textContent=bots>1?'Bots when you play alone':'Bot when you play alone';
   $('aloneNote').textContent='Alone: '+(mode.sides==='teams'?'you and a bot against two bots.':mode.sides==='ffa'?'you against three bots.':mode.sides==='squad'?'just you, with the same rules.':bots?'you against a bot.':'you against all 10 soldiers, with one life and three minutes.');
-  drawMap({phase:'idle'});
+  drawLevel();drawMap({phase:'idle'});
 }
 for(const group of new Set(MODES.map(m=>m.group))){
   const set=document.createElement('fieldset'),legend=document.createElement('legend'),row=document.createElement('div');legend.textContent=group;row.className='picks';
   for(const m of MODES.filter(m=>m.group===group)){
     const label=document.createElement('label'),input=document.createElement('input'),name=document.createElement('span');label.className='pick';
-    Object.assign(input,{type:'radio',name:'mode',id:m.id,value:m.id});input.onchange=()=>{pick(m.id);try{localStorage.setItem('ironhold-mode',m.id);}catch{}};name.textContent=m.name;label.append(input,name);row.append(label);
+    Object.assign(input,{type:'radio',name:'mode',id:m.id,value:m.id});input.onchange=()=>{pick(m.id);try{localStorage.setItem('ironhold-mode',m.id);}catch{}};const n=Missions.LIST.findIndex(x=>x.id===m.id);name.textContent=n<0?m.name:`${n+1}. ${m.name}${Missions.finished(localStorage,m.id)?' \u2713':''}`;label.append(input,name);row.append(label);
   }
   set.append(legend,row);$('modes').append(set);
 }
-$('hostGo').onclick=()=>mode.sides==='pair'?call('host',{mode:mode.id,map:map()}):call('lobby',{game:mode.id,bots:mode.bots&&fill||null,map:map()});
+$('hostGo').onclick=()=>mode.sides==='pair'?call('host',{mode:mode.id,map:map()}):call('lobby',{game:mode.id,bots:mode.bots&&fill||null,map:map(),level:level()});
 /* The maps, from multiplayer/maps.js, each with its pictures. The one chosen last is offered again, and hosting and practice share the choice. */
 const MAPS=__MAPS__,picture=(m,n)=>`/assets/maps/pictures/${m.id}-${n}.jpg`,loaded={};let chosen=MAPS[0],on=null,shown=null;
 const here=()=>MAPS.find(m=>m.id===mode.map)||chosen,map=()=>here().id; // some modes are made for one map
@@ -117,7 +128,7 @@ $('map-'+chosen.id).checked=true;{let was='';try{was=localStorage.getItem('ironh
 try{$('skill').value=localStorage.getItem('ironhold-bot')||'easy';}catch{}
 $('skill').onchange=()=>{try{localStorage.setItem('ironhold-bot',$('skill').value);}catch{}};
 $('aloneGo').onclick=()=>{const {bots,query}=mode.alone,match=!!query.localmp;
-  location.href='/index.html?'+new URLSearchParams({...query,...(bots&&{bot:$('skill').value}),...(match?{room:[map()==='yard'?'':map(),'practice',Math.random().toString(36).slice(2,10)].filter(Boolean).join('-')}:{map:map()}),menu:1});};
+  location.href='/index.html?'+new URLSearchParams({...query,...(bots&&{bot:$('skill').value}),...(match?{room:[map()==='yard'?'':map(),Missions.word(level()).slice(0,-1),'practice',Math.random().toString(36).slice(2,10)].filter(Boolean).join('-')}:{map:map()}),menu:1});};
 $('join').onsubmit=e=>{e.preventDefault();call('join',{code:$('code').value});};
 document.querySelectorAll('.stop').forEach(b=>b.onclick=()=>call('stop'));
 // Coming back here from a match ends that match's connection.

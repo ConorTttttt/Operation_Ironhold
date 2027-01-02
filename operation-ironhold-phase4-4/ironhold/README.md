@@ -99,10 +99,11 @@ with an empty gun and breaks off a reload, and the gun can't fire until your han
 use theirs up close; the hostiles in the mission, co-op and Survival have none. In gun game the knife is the last
 step: after two kills with each of the four guns, one kill with it wins.
 
-**Stealth mission.** One to four players cross Railhead at night, set a charge on three targets and leave by the gate.
-Everyone's guns are silenced. Guards see by light and distance, hear running and nearby shots, and raise the alarm when
-they are sure or find a body, unless they are stopped first. A guard who hasn't noticed you goes down to one stab, or to
-far fewer bullets. Getting caught sends you back to the last charge you set.
+**Campaign.** Four missions for one to four players, on easy, normal or hard. Raid the container yard, sneak through
+Railhead at night, steal the papers from the freight depot, and sink the ship in the harbour. In the quiet ones everyone's
+guns are silenced. Guards see by light and distance, hear running and nearby shots, and raise the alarm when they are sure
+or find a body, unless they are stopped first. A guard who hasn't noticed you goes down to one stab, or to far fewer
+bullets. When everyone is down you start again from the last target you finished.
 
 The rules are in `multiplayer/melee.js`.
 

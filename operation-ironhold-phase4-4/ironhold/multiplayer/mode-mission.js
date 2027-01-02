@@ -88,7 +88,7 @@
         if(at>=0){const t=targets[at];return p?.alive&&!Modes.inside(p,place(t),t.r)&&!s.hd?'GET TO '+t.what:'HOLD '+t.what;}
         const all=targets.filter(t=>t.step===n),c=all.length-now.length;
         if(all.length===1)return (all[0].do==='take'?'TAKE ':'SET A CHARGE ON ')+all[0].what;
-        return (all.every(t=>t.do==='take')?'TAKE ':'SET A CHARGE ON ')+now.map(i=>targets[i].what).join(' AND ')+` · ${c} OF ${all.length}`;
+        return (all.every(t=>t.do==='take')?'TAKE ':'SET A CHARGE ON ')+now.map(i=>targets[i].what).join(', ').replace(/, ([^,]*)$/,' AND $1')+` · ${c} OF ${all.length}`;
       };
       out.tone=s.end?'us':s.al&&quiet&&!loud(s)?'them':'';
       out.line=s.end?'YOU MADE IT':s.al&&quiet&&!loud(s)?'ALARM — GET OUT OF SIGHT UNTIL THEY GIVE UP':task();
@@ -100,7 +100,7 @@
       return out;
     },
     news(was,now){
-      const first=()=>{const s=step(now),t=targets.find(t=>t.step===s);return t.do==='hold'?'NOW HOLD '+t.what:'NOW '+targets.filter(t=>t.step===s).map(t=>t.what).join(' AND ');};
+      const first=()=>{const s=step(now),t=targets.find(t=>t.step===s);return t.do==='hold'?'NOW HOLD '+t.what:'NOW '+targets.filter(t=>t.step===s).map(t=>t.what).join(', ').replace(/, ([^,]*)$/,' AND $1');};
       if(!was)return [{text:mission.title,detail:quiet?'STAY OUT OF SIGHT':'THE FIRST SHOT WAKES THEM ALL'}];
       const out=[];
       now.c.forEach((c,i)=>{if(c&&!was.c[i]){const t=targets[i];out.push({text:DO[t.do].done+t.what,detail:done(now)?exit?'NOW GET TO THE GATE':'YOUR WAY OUT IS HERE':step(now)!==step(was)?first():'CHECKPOINT',sound:'set'});
