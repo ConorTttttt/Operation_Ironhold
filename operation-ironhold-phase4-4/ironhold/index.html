@@ -11501,8 +11501,8 @@ const localMP = (() => {
     }
   }
   if(solo){
-    lobby.classList.add('solo');lobby.querySelector('strong').textContent=own?own.name.toUpperCase():(many?teams?'2V2':'FREE-FOR-ALL':'1V1')+' PRACTICE';
-    if(!many&&!survivalOn)document.querySelector('.slug.br').textContent='1V1 AGAINST A BOT · 03:00 ON THE CLOCK';
+    lobby.classList.add('solo');lobby.querySelector('strong').textContent=own?own.name.toUpperCase():(gunGameOn?'GUN GAME':many?teams?'2V2':'FREE-FOR-ALL':'1V1')+' PRACTICE';
+    if(!many&&!survivalOn)document.querySelector('.slug.br').textContent=gunGameOn?'GUN GAME AGAINST A BOT · 05:00 ON THE CLOCK':'1V1 AGAINST A BOT · 03:00 ON THE CLOCK';
     if(!many&&!survivalOn)document.querySelector('#startScreen .hint').textContent='FIRST TO 10 KILLS WINS';
     if(!many)$('duel').querySelector('.them:last-child').textContent='BOT';
   }
