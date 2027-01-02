@@ -14,7 +14,7 @@
    * sides  'pair' two players, 'teams' two against two, 'ffa' everyone alone, 'squad' all together against the computer
    * least  how many people it takes without bots
    * rules  whose rules the match is played by: a name in RULES of duo-core.js, or this mode's own (see below)
-   * bots   false when bots can't take empty places
+   * bots   false when bots can't take empty places in the lobby. Every mode can be played alone: see alone()
    * map    the one map it is played on, when it can't be just any
    * file   the mode's own rules are in mode-<file>.js, when that isn't its id
    * hidden not offered yet
@@ -67,6 +67,17 @@
   const has=id=>typeof id==='string'&&Object.hasOwn(BY_ID,id);
   /** The mode whose own rules these are, or null for plain kills. */
   const withRules=rules=>has(rules)&&BY_ID[rules].play?BY_ID[rules]:null;
+  /** How one person plays a mode with nobody else: {bots, query}. `bots` is how many they meet, and `query`
+   *  what goes in the page's address for it. Add `bot` for how good those are, and `room` for the map. Co-op for
+   *  one is the soldier mission, which is not a match: its query is empty, and it takes `map` instead of `room`. */
+  function alone(id){
+    const m=has(id)?BY_ID[id]:null;if(!m)return null;
+    if(m.id==='coop')return {bots:0,query:{}};
+    const query={localmp:'host',transport:'bot',mode:m.sides==='squad'?'coop':'pvp',...(m.rules!=='duel'&&{rules:m.rules})};
+    if(m.sides==='pair')return {bots:1,query};
+    if(m.sides==='squad')return {bots:0,query:{...query,players:1,you:'p1',order:'p1'}};
+    return {bots:3,query:{...query,players:4,you:'p1',order:'p1',bots:'234',...(m.sides==='teams'&&{teams:'0011'})}};
+  }
   /** Every name a match's rules can have. */
   const RULE_NAMES=Object.freeze(['duel','gungame',...PLAY.map(m=>m.id)]);
 
@@ -98,5 +109,5 @@
   /** The n places closest to one. */
   const nearest=(list,at,n)=>[...list].sort((a,b)=>flat(a,at)-flat(b,at)).slice(0,n);
   const cm=v=>Math.round(v*100)/100||0;
-  return Object.freeze({inside,flat,walk,nearest,cm,LIST,RULE_NAMES,get:id=>has(id)?BY_ID[id]:null,has,withRules,define,logic,points});
+  return Object.freeze({inside,flat,walk,nearest,cm,LIST,RULE_NAMES,alone,get:id=>has(id)?BY_ID[id]:null,has,withRules,define,logic,points});
 });

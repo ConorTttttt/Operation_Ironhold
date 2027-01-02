@@ -12,7 +12,7 @@ bots should do. Nothing else needs to know the mode's name.
    of `mode-hold.js`, the shortest one.
 3. Load it in `index.html` beside the others. The worker and the launcher find it by its name.
 
-Try it alone with bots: `index.html?localmp=host&transport=bot&mode=pvp&players=4&you=p1&bots=234&bot=regular&rules=tag&menu=1`,
+Every mode also gets a **Play alone** button, from `alone(id)` in `modes.js`. To try it alone with bots before that: `index.html?localmp=host&transport=bot&mode=pvp&players=4&you=p1&bots=234&bot=regular&rules=tag&menu=1`,
 with `&teams=0011` for two teams, and `&room=depot-x` for another map.
 
 ## What the mode remembers

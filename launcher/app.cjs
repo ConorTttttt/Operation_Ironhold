@@ -60,7 +60,7 @@ function openBrowser(url){
 /* ---- the app ------------------------------------------------------------- */
 async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairing.PORT}){
   const maps=require(path.join(game,'multiplayer/maps.js'));
-  const {Modes}=pairing,offered=Modes.LIST.filter(m=>!m.hidden).map(({id,name,group,sides,note,bots,map})=>({id,name,group,sides,note,bots:bots!==false,map}));
+  const {Modes}=pairing,offered=Modes.LIST.filter(m=>!m.hidden).map(({id,name,group,sides,note,bots,map})=>({id,name,group,sides,note,bots:bots!==false,map,alone:Modes.alone(id)}));
   const page=fs.readFileSync(path.join(__dirname,'page.html'),'utf8')
     .replace('__MODES__',JSON.stringify(offered))
     .replace('__MAPS__',JSON.stringify(maps.LIST.map(({id,name,note,about,views})=>({id,name,note,about,views}))));
