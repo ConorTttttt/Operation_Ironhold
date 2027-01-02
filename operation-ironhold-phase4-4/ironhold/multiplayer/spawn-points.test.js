@@ -1,7 +1,7 @@
 /* Where duelists appear, and how long they can't be hurt. */
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict');
-const {DuoHost}=require('./duo-core.js'),{HostMatch}=require('./host-match.js'),{findSpawnPoints}=require('./spawn-points.js');
+const {DuoHost}=require('./duo-core.js'),{HostMatch}=require('./host-match.js'),{findSpawnPoints,placesBeside,squadOptions}=require('./spawn-points.js');
 const html=require('node:fs').readFileSync(require('node:path').join(__dirname,'../index.html'),'utf8');
 const WEAPONS=new Function('return '+html.match(/const WEAPONS = (\[[\s\S]*?\n\]);/)[1].replace(/build:\w+/g,'build:null'))();
 const cmd=o=>({seq:0,forward:0,strafe:0,yaw:0,pitch:0,sprint:false,crouch:false,jump:false,reload:false,weapon:0,ads:false,...o});
@@ -59,4 +59,67 @@ test('places are clear of props, on the ground and never in a sealed pen',()=>{
   assert.ok(list.length>=10);
   for(const p of list){assert.equal(blocked(p.x,p.z,0,2,.89),false);assert.ok(!(p.x<-14&&p.x>-26&&p.z<-14&&p.z>-26));}
   for(const a of list)for(const b of list)if(a!==b)assert.ok(Math.hypot(a.x-b.x,a.z-b.z)>=7);
+});
+
+/* ---- coming back beside a teammate ---- */
+// Open floor with one long wall along x=4 from z=-20 to the far end.
+const inWall=(x,z,r)=>Math.abs(x-4)<.5+r&&z>-20-r;
+const yard={half:30,blocked:(x,z,_a,_b,r)=>inWall(x,z,r),groundAt:()=>0,ceilingAt:()=>Infinity,
+  worldRayDistance(o,d,range){if(!d.x)return Infinity;const t=(4-o.x)/d.x;return t>0&&t<range&&o.z+d.z*t>-20?t:Infinity;}};
+const BODY={radius:.36,standHeight:1.72},TEAMS={p1:0,p2:0,p3:1,p4:1};
+const squad=o=>{const h=new DuoHost({mode:'pvp',ids:['p1','p2','p3','p4'],teams:TEAMS,...flat,spawnPoints:POINTS,protectTicks:120,random:seeded(),onThrow(){},...squadOptions(yard,BODY),...o});
+  h.startImmediately();return h;};
+const put=(h,id,x,z)=>Object.assign(h.players[id],{x,z,y:0}),gap=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+/** p1 dies and comes back with everyone else standing where they were put. */
+const back=(h,at)=>{delete h.players.p1.shield;h.damage('p1',500,'p3');for(let i=0;i<179;i++)h.step();for(const [id,[x,z]] of Object.entries(at))put(h,id,x,z);h.step();assert.ok(h.players.p1.alive);return h.players.p1;};
+
+test('a team starts together, and the other team somewhere else',()=>{
+  for(const teams of [TEAMS,{p1:0,p2:1,p3:0,p4:1}]){const {players:p}=squad({teams}),ids=Object.keys(teams);
+    for(const a of ids)for(const b of ids)if(a<b)assert.ok(teams[a]===teams[b]?gap(p[a],p[b])<20.5:gap(p[a],p[b])>=15,a+b);}
+});
+test('a new life starts a short walk from a teammate, on their side of a wall and out of every enemy\'s sight',()=>{
+  const places=new Set();
+  for(const rules of ['duel','hold'])for(let i=0;i<20;i++){
+    const h=squad({rules,random:Math.random});if(h.play)h.play.at=[-25,-25];
+    const p=back(h,{p2:[-8,10],p3:[20,10],p4:[20,-5]});
+    assert.ok(gap(p,h.players.p2)<=12&&gap(p,h.players.p2)>=2);assert.ok(p.x<4,'not through the wall');places.add(p.x+','+p.z);
+    for(const id of ['p3','p4'])assert.equal(h.canSee(h.players[id],p),false);
+    assert.equal(p.yaw,h.spawns.p1.yaw);assert.ok(p.shield);
+  }
+  assert.ok(places.size>10,'not the same place every time');
+});
+test('with a choice it is the teammate who is furthest from trouble',()=>{
+  const ids=['p1','p2','p3','p4','p5','p6'],h=squad({ids,teams:{p1:0,p2:0,p3:1,p4:1,p5:0,p6:1}});
+  const p=back(h,{p2:[-8,10],p5:[20,10],p3:[-6,16],p4:[-20,0],p6:[-20,10]});assert.ok(gap(p,h.players.p5)<=20);assert.ok(gap(p,h.players.p3)>=15);
+});
+test('with nobody left, or only a teammate under fire, it is the usual kind of place',()=>{
+  const h=squad();h.damage('p2',0,'p3');delete h.players.p2.shield;h.damage('p2',500,'p3');h.players.p2.respawnAt=0;
+  const on=p=>POINTS.some(q=>q.x===p.x&&q.z===p.z);assert.ok(on(back(h,{p3:[20,10],p4:[20,-5]})));
+  const k=squad(),p=back(k,{p2:[-8,10],p3:[-9,11],p4:[-8,8]});assert.ok(gap(p,k.players.p3)>=15);assert.ok(!k.canSee(k.players.p3,p)&&!k.canSee(k.players.p4,p));
+});
+test('nobody comes back on the point, beside the loose case or at the enemy base',()=>{
+  const zones=[[0,-25],[-20,20],[20,20]].map(([x,z])=>({x,y:0,z}));
+  for(let i=0;i<30;i++){
+    const h=squad({rules:'hold',random:Math.random,zones});h.play.at=[-10,10];assert.ok(gap(back(h,{p2:[-10,10],p3:[20,10],p4:[20,0]}),{x:-10,z:10})>=8);
+    const c=squad({rules:'case',random:Math.random,zones});Object.assign(c.play,{base:[[20,20],[-20,20]],at:[-10,0,0]});
+    const p=back(c,{p2:[-12,8],p3:[20,10],p4:[20,0]});assert.ok(gap(p,{x:-20,z:20})>=14);assert.ok(gap(p,{x:-10,z:0})>=12||gap(p,c.players.p2)>20);
+  }
+});
+test('everyone for themselves, and Plant the charge, never use it',()=>{
+  const beside=()=>{throw Error('asked for a teammate');};
+  const f=new DuoHost({mode:'pvp',ids:['p1','p2','p3'],...flat,spawnPoints:POINTS,canSee:()=>false,beside});f.startImmediately();f.damage('p1',500,'p2');steps(f,180);assert.ok(f.players.p1.alive);
+  const c=squad();c.beside=beside;assert.throws(()=>back(c,{}),/asked/);
+  const own=[];const d=squad({rules:'charge',beside:(...a)=>{own.push(a);return null;}}),n=own.length;
+  delete d.players.p1.shield;d.damage('p1',500,'p3');steps(d,400);assert.equal(d.players.p1.alive,false);d.matchTicks=1;steps(d,400);assert.equal(own.length,n);
+});
+test('a squad comes back beside each other too, away from the computer\'s soldiers',()=>{
+  const soldier={x:20,y:0,z:10},h=new DuoHost({mode:'coop',rules:'survival',ids:['p1','p2'],...flat,onThrow(){},...squadOptions(yard,BODY),threats:()=>[soldier]});
+  h.startImmediately();put(h,'p2',-15,-10);h.damage('p1',500,'ai');h.waveCleared();h.step();
+  const {p1,p2}=h.players;assert.ok(p1.alive);assert.ok(gap(p1,p2)<=12);assert.equal(h.canSee(soldier,p1),false);
+  h.damage('p1',500,'ai');Object.assign(soldier,{x:-15,z:-8});h.waveCleared();h.step();assert.ok(h.players.p1.alive);assert.ok(h.players.p1.z===24,'the start, when there is no safe place');
+});
+test('the floor below someone upstairs counts, and a sealed pen does not',()=>{
+  const find=placesBeside(yard,BODY);assert.ok(find({x:-10,y:4,z:0,yaw:0}));
+  const pen=(x,z,r)=>Math.max(Math.abs(x-10),Math.abs(z))>3-r&&Math.max(Math.abs(x-10),Math.abs(z))<4+r;
+  assert.equal(placesBeside({...yard,blocked:(x,z,_a,_b,r)=>pen(x,z,r)},BODY)({x:10,y:0,z:0,yaw:0}),null);
 });
