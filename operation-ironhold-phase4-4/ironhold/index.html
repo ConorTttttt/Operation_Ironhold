@@ -3151,7 +3151,7 @@ if (YARD){
   /* railings — south edge is split to leave the ramp landing open */
   box(7.5, 1.05, 0.24, -25.25, DECK, Z1-0.15, MAT.darkMetal);
   box(1.7, 1.05, 0.24, -15.85, DECK, Z1-0.15, MAT.darkMetal);
-  box(0.24, 1.05, 12.0, X1-0.15, DECK, Z0+6.4, MAT.darkMetal);
+  box(0.24, 1.05, 9.8, X1-0.15, DECK, Z0+7.5, MAT.darkMetal);     // stops short of the steps at the north end
   box(0.24, 1.05, 4.4,  X1-0.15, DECK, Z1-2.4, MAT.darkMetal);
   /* sandbag-ish sniper cover on the deck */
   box(2.6, 0.95, 0.5, X1-2.2, DECK, Z0+3.0, MAT.rust);
@@ -3201,6 +3201,36 @@ if (YARD){
       r.rotation.x = rampAng;
       r.castShadow = true;
       scene.add(r);
+    }
+  }
+
+  /* ---- steps up to the north end, outside the east face: a second way up, so that one
+     player at the top of the ramp can't hold the whole deck ---- */
+  {
+    const SX0=-14.68, SX1=-12.9, A=Z0-7.2, B=Z0+0.7, END=Z0+2.6, w=SX1-SX0, mx=(SX0+SX1)/2, run=B-A, N=24;
+    const parts=[];
+    for (let i=0;i<N;i++){
+      const top=DECK*(i+1)/N, d=run/N+.02, g=new THREE.BoxGeometry(w,top,d);
+      metreUVs(g, w, top, d, TILE_METRES.get(MAT.concrete)); g.translate(mx, top/2, A+(i+.5)*run/N); parts.push(g);
+    }
+    const steps=new THREE.Mesh(mergeGeoms(parts), MAT.concrete); steps.castShadow=steps.receiveShadow=true; scene.add(steps);
+    /* what feet and bullets meet is a smooth slope, as on the ramp */
+    const side=new THREE.Shape(); side.moveTo(0,0); side.lineTo(run,0); side.lineTo(run,DECK); side.lineTo(0,0);
+    const sg=new THREE.ExtrudeGeometry(side,{depth:w, bevelEnabled:false}); sg.rotateY(-PI/2);
+    const slope=new THREE.Mesh(sg, MAT.concrete); slope.position.set(SX1,0,A); slope.visible=false; slope.updateMatrixWorld();
+    scene.add(slope); worldSolid.push(slope); groundMesh.push(slope);
+    for (let i=0,n=14;i<n;i++){ const h=DECK*i/n-.5; if (h>.25) addCollider(mx,0,A+(i+.5)*run/n,w,h,run/n); }
+    addCollider(SX1+.06,0,(A+B)/2,.12,DECK+1,run); addCollider(SX0-.06,0,(A+Z0-.3)/2,.12,DECK+1,Z0-.3-A);
+    mapRects.push({x:mx, z:(A+B)/2, w, d:run, c:'#5d666e'});
+    /* the landing, on two posts */
+    box(SX1+15, .3, END-B, (SX1-15)/2, DECK-.3, (B+END)/2, MAT.concrete, {collide:false, ground:true, ceiling:true});
+    box(.3, DECK-.3, .3, SX1-.25, 0, END-.25, MAT.concrete);
+    box(.12, 1.05, END-B, SX1-.06, DECK, (B+END)/2, MAT.darkMetal); box(SX1+14.97, 1.05, .12, (SX1-14.97)/2, DECK, END-.06, MAT.darkMetal);
+    /* hand rails */
+    const long=Math.hypot(run,DECK);
+    for (const [x,to] of [[SX1+.06,1],[SX0-.06,(Z0-.3-A)/run]]) for (const up of [.5,.98]){
+      const r=new THREE.Mesh(new THREE.BoxGeometry(.07,.07,long*to), MAT.darkMetal);
+      r.position.set(x, DECK*to/2+up, A+run*to/2); r.rotation.x=-Math.atan2(DECK,run); r.castShadow=true; scene.add(r);
     }
   }
 
@@ -3382,7 +3412,9 @@ if (YARD || MAP.containers?.length){
     [19.4,CH,row(1),0,BLUE],[19.4,CH,row(2),0,RED],[19.4,CH,row(4),2,GREEN],[19.4,CH,row(5),2,GREEN],[12.6,CH,row(3),0,BLUE],
     /* scattered cover elsewhere */
     [-4.5,0,-21.5,0,GREEN],[2.0,0,-25.0,1,RED],[-11.0,0,-4.0,2,BLUE],[26.0,0,-3.0,3,GREEN],[26.0,0,6.5,0,RED],
-    [4.5,0,17.0,3,BLUE],[-8.5,0,22.0,0,RED],[24.5,0,22.5,1,GREEN]
+    [4.5,0,17.0,3,BLUE],[-8.5,0,22.0,0,RED],[24.5,0,22.5,1,GREEN],
+    /* north and south of the truck, so that nobody sees across the whole open middle */
+    [-3.0,0,-11.5,1,GREEN],[1.0,0,5.0,1,RED]
   ];
   const entries = list.map(([x,y,z,turn,c])=>{
     const w = turn%2 ? CL : CW, l = turn%2 ? CW : CL;
@@ -3537,7 +3569,10 @@ if (YARD || MAP.containers?.length){
 if (YARD){
   const x=25.0,z=-14.0;
   box(6.4,0.25,6.4, x,0,z, MAT.concrete,{collide:false,ground:true});
-  box(6.4,3.2,0.35, x,0.25,z-3.0, MAT.wall,{map:'#3b4147'});
+  /* a door to the yard's north-east corner, which had only one narrow way out */
+  box(0.8,3.2,0.35, x-2.8,0.25,z-3.0, MAT.wall,{map:'#3b4147'});
+  box(4.2,3.2,0.35, x+1.1,0.25,z-3.0, MAT.wall,{map:'#3b4147'});
+  box(1.4,0.9,0.35, x-1.7,2.55,z-3.0, MAT.wall);
   box(0.35,3.2,6.4, x-3.0,0.25,z, MAT.wall,{map:'#3b4147'});
   box(0.35,3.2,6.4, x+3.0,0.25,z, MAT.wall,{map:'#3b4147'});
   box(2.0,3.2,0.35, x-2.2,0.25,z+3.0, MAT.wall,{map:'#3b4147'});
@@ -3938,7 +3973,7 @@ if (YARD){
   bucket = loose;
 
   /* ---------- traffic cones ---------- */
-  const coneSpots=[[-1.2,-10.4],[0.6,-10.9],[2.4,-11.2],[15.4,11.6],[16.9,11.3],
+  const coneSpots=[[-1.2,-9.2],[0.6,-10.9],[2.4,-11.2],[15.4,11.6],[16.9,11.3],
                    [-16.2,7.4],[8.8,24.2],[22.4,-20.6],[-9.4,-24.2],[4.2,2.6]];
   coneSpots.forEach(([px,pz])=>{
     const tip = rng()<0.18;
@@ -10595,7 +10630,7 @@ const localMP = (() => {
      connection. ?worker=0 keeps it in the drawing loop, as co-op always does. */
   let inWorker=isHost&&mode==='pvp'&&q.get('worker')!=='0'&&typeof Worker!=='undefined';
   const coreAPI=window.IronholdDuo,stability=window.IronholdStability;
-  const mapCollision=window.IronholdMapCollision.create({THREE,colliders,worldSolid,groundMesh,ceilMesh,half:HALF});
+  const mapCollision=window.IronholdMapCollision.create({THREE,colliders,worldSolid,groundMesh,ceilMesh,half:HALF,sites:MAP.chargeSites});
   const body={radius:P_RADIUS,standHeight:STAND_H};
   const motorEnv=window.IronholdMapCollision.motorEnv(mapCollision,body);
   /* Who is playing. With two, p1 is the host. With three or four, the best connected
@@ -11177,7 +11212,7 @@ const localMP = (() => {
     const weapons=GUNS.map(w=>Object.fromEntries(Object.entries(w.base).filter(([,v])=>['number','string','boolean'].includes(typeof v))));
     workerLink=window.IronholdWorkerHost.connect({url:'multiplayer/host-worker.js',onmessage:fromWorker,onfail:workerFailed,
       setup:{three:document.querySelector('script[src*="three"]').src,weapons,body,
-        map:window.IronholdMapCollision.describe({THREE,colliders,worldSolid,groundMesh,ceilMesh,half:HALF}),
+        map:window.IronholdMapCollision.describe({THREE,colliders,worldSolid,groundMesh,ceilMesh,half:HALF,sites:MAP.chargeSites}),
         config:{role,mode,rules,ids,me,bots,standIns,order:turns,epoch:matchRevision,moving,teams,room,transport,skill,moqToken:q.get('moqToken')||'',sidecar:q.get('sidecar')||'ws://127.0.0.1:9564/game',
           ticket:q.get('ticket')||'',gateway:q.get('gateway')||'wss://127.0.0.1:9443/game'}}});
   }

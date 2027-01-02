@@ -9,7 +9,7 @@
 })(typeof globalThis!=='undefined'?globalThis:this,function(){
 'use strict';
 /** Plain data for every mesh that shots, footing or headroom are checked against. */
-function describe({THREE,colliders,worldSolid,groundMesh,ceilMesh,half=30}){
+function describe({THREE,colliders,worldSolid,groundMesh,ceilMesh,half=30,sites=null}){
   const lists=[worldSolid,groundMesh,ceilMesh],index=new Map(),meshes=[];
   for(const m of lists.flat())if(!index.has(m)){
     index.set(m,meshes.length);m.updateMatrixWorld(true);
@@ -20,7 +20,7 @@ function describe({THREE,colliders,worldSolid,groundMesh,ceilMesh,half=30}){
       instances:m.isInstancedMesh?{count:m.count,matrix:new Float32Array(m.instanceMatrix.array)}:null});
   }
   const [solid,ground,ceiling]=lists.map(l=>l.map(m=>index.get(m)));
-  return {colliders:colliders.map(c=>({...c})),meshes,solid,ground,ceiling,half};
+  return {colliders:colliders.map(c=>({...c})),meshes,solid,ground,ceiling,half,sites};
 }
 function fromData(THREE,data){
   const meshes=data.meshes.map(d=>{
@@ -32,11 +32,11 @@ function fromData(THREE,data){
     m.matrixAutoUpdate=false;m.matrixWorld.fromArray(d.matrix);return m;
   });
   const pick=list=>list.map(i=>meshes[i]);
-  return create({THREE,half:data.half,colliders:data.colliders,worldSolid:pick(data.solid),
+  return create({THREE,half:data.half,sites:data.sites,colliders:data.colliders,worldSolid:pick(data.solid),
     groundMesh:pick(data.ground),ceilMesh:pick(data.ceiling)});
 }
-/** half: how far the map reaches from its middle, each way (see maps.js). */
-function create({THREE,colliders,worldSolid,groundMesh,ceilMesh,half=30}){
+/** half: how far the map reaches from its middle, each way; sites: its chargeSites (see maps.js). */
+function create({THREE,colliders,worldSolid,groundMesh,ceilMesh,half=30,sites=null}){
   const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
   const DOWN=new THREE.Vector3(0,-1,0),UPV=new THREE.Vector3(0,1,0),_tmpV=new THREE.Vector3();
   const _downRay=new THREE.Raycaster(new THREE.Vector3(),DOWN,0,90);
@@ -134,7 +134,7 @@ function create({THREE,colliders,worldSolid,groundMesh,ceilMesh,half=30}){
     n.transformDirection(hit.object.matrixWorld);
     return {distance:hit.distance,normal:{x:n.x,y:n.y,z:n.z}};
   }
-  return {blocked,moveSlide,groundAt,ceilingAt,worldRayDistance,surfaceAt,half};
+  return {blocked,moveSlide,groundAt,ceilingAt,worldRayDistance,surfaceAt,half,sites};
 }
 /** What the shared player movement needs to know about the map. */
 function motorEnv({blocked,moveSlide,groundAt,ceilingAt,half},{radius,standHeight}){
