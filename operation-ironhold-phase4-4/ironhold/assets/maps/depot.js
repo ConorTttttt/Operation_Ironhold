@@ -242,8 +242,10 @@
     solid(18,.3,15.9,-13,4.2,-20.05,cold,{collide:false,ground:false,ceiling:true});
 
     /* ---- offices, and the gallery on top ---- */
-    const hall=[[-9.5,-5.5,1.05,2.35],[-1.8,.9,0,2.5],[4.6,8.8,1.05,2.35]], low=3.3;
-    wall('z',9.1,-11.75,11.75,0,low,.3,plaster,hall); for (const g of hall) frame('z',9.1,g,.3);
+    const hall=[[-9.5,-6.5,1.05,2.35],[-1.8,.9,0,2.5],[6.7,8.8,1.05,2.35]], low=3.3;
+    /* a door beside each window, so that whoever watches the middle one can be gone round */
+    const more=[[-5.9,-4.4,0,2.4],[4.6,6.1,0,2.4]];
+    wall('z',9.1,-11.75,11.75,0,low,.3,plaster,[...hall,...more]); for (const g of hall) frame('z',9.1,g,.3); for (const g of more) wayThrough('z',9.1,g,.3);
     const south=[10.2,12.3,0,2.4], north=[17.5,19.6,0,2.4];
     wall('x',2.1,9.25,X1,0,low,.3,plaster,[south]); frame('x',2.1,south,.3);
     wall('x',-3.1,9.25,X1,0,low,.3,plaster,[north]); frame('x',-3.1,north,.3);

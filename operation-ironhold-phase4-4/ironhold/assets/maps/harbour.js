@@ -181,7 +181,7 @@ function build(kit){
     const hatch = (x0,z0,x1,z1,col=Y) => { p.save(); p.beginPath(); p.rect(at(x0),at(z0),(x1-x0)*k,(z1-z0)*k); p.clip(); for (let i=x0-(z1-z0)-1;i<x1+1;i+=.9) line(i,z1,i+z1-z0,z0,.26,col); p.restore(); };
     line(-31.6,-45,-31.6,45,.22,Y); line(-18.2,-45,-18.2,45,.14,Y);
     for (const [x0,z0,x1,z1] of [[-29,-34,-22,-26],[-29,-24,-22,-16],[-29,9,-22,16]]){ line(x0,z0,x1,z0); line(x0,z1,x1,z1); line(x0,z0,x0,z1); line(x1,z0,x1,z1); }
-    hatch(-30,-13,-26,-9); hatch(-26.4,-4.4,-24.6,-1.6); hatch(-26.4,18.1,-24.6,20.9); hatch(9.3,10,11.7,15); hatch(9.3,23,11.7,28); hatch(38.4,16,40.2,21);
+    hatch(-30,-13,-26,-9); hatch(-26.4,-25,-24.6,-22.2); hatch(-26.4,-4.4,-24.6,-1.6); hatch(-26.4,18.1,-24.6,20.9); hatch(9.3,10,11.7,15); hatch(9.3,23,11.7,28); hatch(38.4,16,40.2,21);
     words('BERTH 2',-25.5,-30,1.7); words('BERTH 1',-25.5,12.5,1.7); words('KEEP CLEAR',-20,-3,1.0,PI/2,Y); words('CUSTOMS',-7,8.6,1.3); words('SHED 4',10,19,1.5,PI/2); words('NO SMOKING',20,-17.4,1.1,0,Y);
     for (const [t,x] of [['A',-8.8],['B',-2.9],['C',6.1],['D',12.3]]) for (const z of [-13,-42.6]) words(t,x,z,1.8);
     for (let z=-16;z<43;z+=4) line(40.6,z,40.6,z+2,.14);                                    // the road
@@ -270,7 +270,7 @@ function build(kit){
     unseen(new THREE.BoxGeometry(8,DECK+2.4,10), M.hull, CX,DECK/2+.6,-30.5, {ground:false}); plan(CX-4,-35.5,CX+4,SH,RAISED);
     /* bulwarks: solid to the chest, open where the gangways land */
     const side = (x,a,b) => { bit(.10,1.05,b-a, x,DECK,(a+b)/2, M.hull); bit(.22,.07,b-a, x,DECK+1.05,(a+b)/2, M.white); hull(.16,1.1,b-a, x,DECK,(a+b)/2, M.hull, {ground:false}); for (let z=a+.6;z<b;z+=2.2) bit(.3,.9,.07, x-Math.sign(x-CX)*.17,DECK,z, M.hull); };
-    side(X0+.1,SH,STERN); side(X1-.08,SH,-3.95); side(X1-.08,-2.05,18.55); side(X1-.08,20.45,STERN);
+    side(X0+.1,SH,STERN); side(X1-.08,SH,-24.55); side(X1-.08,-22.65,-3.95); side(X1-.08,-2.05,18.55); side(X1-.08,20.45,STERN);
     end(.3,62, X0-.05,5.5, DECK); end(12,.3, CX,STERN+.1, DECK);
     bit(X1-X0,1.05,.10, CX,DECK,STERN-.24, M.hull); bit(X1-X0,.07,.22, CX,DECK+1.05,STERN-.25, M.white);
     /* forecastle: a raised deck nobody gets up to, with a windlass and a mast */
@@ -310,7 +310,7 @@ function build(kit){
     rod(1.05,3.4, hcx,top+1.7,wz1-.9, M.crane,'y',22,.95); rod(1.07,.7, hcx,top+2.6,wz1-.9, M.hull,'y',22,1.05); rod(.07,3.6, hcx,top+1.8,wz0+1, M.white,'y',8); bit(1.8,.12,.16, hcx,top+2.6,wz0+1, M.white);
     for (const s of [-1,1]){ rod(.35,2.2, hcx+s*5.05,BRIDGE+.75,hz1-1.6, M.crane,'z',14); hull(.6,1.1,2.3, hcx+s*5.05,BRIDGE,hz1-1.6, M.crane); }
     /* gangways */
-    for (const z of [-3,19.5]) climb('x',-26.6,X1,z-.85,z+.85,0,DECK,M.step,{rails:[-1,1],kind:'ramp',railMat:M.white});
+    for (const z of [-23.6,-3,19.5]) climb('x',-26.6,X1,z-.85,z+.85,0,DECK,M.step,{rails:[-1,1],kind:'ramp',railMat:M.white});
   }
 
   /* =========================================================================
@@ -501,7 +501,7 @@ function build(kit){
   for (const [x,z,c] of [[-24.2,-36.4,0],[-23.3,-36.2,1],[-29,-16.6,2],[-28.3,-16,2],[-17.2,2.2,0],[-17.3,3.1,3],[11.5,-13.6,1],[11.9,-14.4,1],[4.9,6.1,0],[-2.4,-8.8,2],[-3.3,-8.9,0],[18.6,-41.6,3],[18.8,-40.7,0],[39.2,31.6,1],[40,31.9,2],[-16.8,10.6,1],[15.2,42.8,0],[43.4,-15.4,3],[-1.2,42.4,2],[30.6,1.0,0]]) drum(x,0,z,c);
   for (const [x,z,h,m] of [[-28.2,2.4,1.3,M.net],[-28.2,3.8,.9,M.board],[-24.6,8.2,1.4,M.white],[-28.8,-25.4,1.4,M.board],[-17.2,-24,1.3,M.net],[-16.6,-28.6,1.1,M.white],[12.3,-41,1.3,M.net],[22.2,4.6,1.2,M.net],[32.2,4.8,.9,M.board],[-7.6,23.6,1.3,M.white],[7.9,25.2,1.2,M.net],[-2.4,-43,1.4,M.board],[12.6,-29,1.2,M.board],[34.8,42.4,1.4,M.white],[43.4,2.6,1.3,M.net]]) pallet(x,0,z,h,m);
   /* aboard */
-  heap(-36.9,DECK+1.1,-10.8,.05); crate(-40.6,DECK+1.1,4.4,.1); crate(-43.3,DECK,-5.2,.05); crate(-34.5,DECK,-9,.04); crate(-34.5,DECK,6.6,-.05); crate(-43.2,DECK,9.8,.1); drum(-43.6,DECK,-1,0); drum(-43.6,DECK,-.1,2); pallet(-43.4,DECK,-16,1.3,M.net); pallet(-34.6,DECK,-16.6,1.1,M.net); pallet(-37.4,DECK+1.1,5.4,1,M.net); drum(-43.8,DECK,20.6,1); drum(-34.0,DECK,17.4,0);
+  heap(-36.9,DECK+1.1,-10.8,.05); crate(-40.6,DECK+1.1,4.4,.1); crate(-43.3,DECK,-5.2,.05); crate(-34.65,DECK,-9,.04); crate(-36.4,DECK+1.1,6.6,-.05); crate(-41.2,DECK+1.1,9.8,.1); drum(-43.6,DECK,-2,0); drum(-43.6,DECK,-1.1,2); pallet(-43.4,DECK,-24,1.3,M.net); pallet(-34.75,DECK,-16.6,1.1,M.net); pallet(-37.4,DECK+1.1,5.4,1,M.net); drum(-43.8,DECK,20.6,1); drum(-40.5,DECK,17.3,0);
 
   /* ---- fence: a concrete wall with wire, and the gate the road leaves by ---- */
   {
@@ -563,7 +563,7 @@ window.IronholdMaps.define('harbour', {
   surfaces:['concrete','containers','crates','guns','rust','fence'],
   containers:CONTAINERS, props:[['forklift',26.4,9.4,-Math.PI/2],['truck',35.9,1.2,0],['skip',6.6,1.6,Math.PI/2]],
   routes:[
-    [[-21,-20],[-31,-17.5],[-30.5,-42],[-17.5,-38]],               // quay, north
+    [[-21,-20],[-25,-17.5],[-25,-34],[-17.5,-38]],                 // quay, north
     [[-7.5,-4],[-8.5,3.5],[-12,2],[-11.5,-3.5]],                   // customs house, upstairs
     [[-8.9,-41],[-8.9,-19.45],[-14.8,-19.45],[-14.8,-29.75],[-8.9,-29.75]], // lane A, round the open container
     [[6.8,-35],[6.8,-22.8],[-3.3,-22.8],[-3.3,-35]],               // lanes B and C
@@ -575,6 +575,7 @@ window.IronholdMaps.define('harbour', {
     [[3.5,27],[-14,26.5],[-13.5,6],[10,7.5]]                       // the middle
   ],
   upper:[1,6], deck:UP,
+  chargeSites:[[23,19],[-7,26]],                                   // in the cargo shed, and by the boats
   words:{sector:'SECTOR 4', place:'IRONHOLD QUAY', title:['IRONHOLD','QUAY'], end:'SECTOR 4 — IRONHOLD QUAY'},
   sound:{tail:1.5, wet:.45, wind:.06, hum:0},
   shafts:[],
