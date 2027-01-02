@@ -915,7 +915,7 @@ const SFX = (function(){
   const SOUNDS = {                          // name: how many recordings there are of it
     rifle:4, shotgun:3, pistol:4, sniper:3, rifle_far:2, shotgun_far:2, pistol_far:2, sniper_far:2,
     step_concrete:5, step_metal:5, step_wood:5, land:4,
-    hit_concrete:4, hit_metal:4, hit_wood:4, hit_flesh:4, kill:2, shell:3, shotgun_shell:3,
+    hit_concrete:4, hit_metal:4, hit_wood:4, hit_flesh:4, headshot:3, kill:2, shell:3, shotgun_shell:3,
     rifle_magout:0, rifle_magin:0, rifle_bolt:0, rifle_dry:0, rifle_draw:0, rifle_select:0,
     pistol_magout:0, pistol_magin:0, pistol_bolt:0, pistol_dry:0,
     shotgun_back:0, shotgun_forward:0, shotgun_dry:0,
@@ -1189,7 +1189,7 @@ const SFX = (function(){
     const d = away(at), far = clamp((d-8)/34, 0, 1), wall = behindWall(at);
     const loud = level / (1 + d/(NEW[kind]?.suppressed ? 9 : 22)) * (wall?0.62:1), o = {at, precise:true, rate, delay:d/340};
     const near = play(kind, {...o, gain:loud*Math.sqrt(1-far), verb:.18, lp:wall?1500:0});
-    const distant = play(kind+'_far', {...o, gain:loud*1.25*Math.sqrt(far), verb:.25, lp:wall?1300:0});
+    const distant = play(kind+'_far', {...o, gain:loud*1.6*Math.sqrt(far), verb:.25, lp:wall?1300:0});
     if (!near || !distant) madeUpShot(kind, at, loud/level);
   }
   function madeUpShot(kind, at, vol=1){
@@ -1390,7 +1390,9 @@ const SFX = (function(){
     tone({type:'sine',f0:120,f1:48,dur:.12,gain:.26*v,at});
     noise({type:'bandpass',freq:1500,sweep:420,gain:.20*v,dur:.11,atk:.004,at,delay:.02});
   }
+  /** This player's shot landing. A headshot rings off the helmet, just behind the shot so that it isn't buried. */
   function hitBeep(head){
+    if (head && play('headshot', {gain:.62, delay:.045, vary:.03, verb:.10})) return;
     noise({type:'highpass',freq:5200,gain:.10,dur:.014,atk:.0005});
     tone({type:'sine',f0:head?1900:1350,dur:.045,gain:.13});
     if (head) tone({type:'sine',f0:2550,dur:.05,gain:.11,delay:.045});
