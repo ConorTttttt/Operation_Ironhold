@@ -1037,6 +1037,7 @@ const SFX = (function(){
     case_small_wet:3, case_rifle_wet:3, case_big_wet:3, hull_wet:3,                     // in a puddle,
     case_settle:3, hull_settle:2, case_eject:3, hull_eject:3,             // coming to rest, leaving the gun
     blast:3, blast_far:2,
+    ...Object.fromEntries([1,2,3].flatMap(n => ['knife','one','wall','late'].map(k => [`sp${n}_${k}`, 0]))),   // the special kills, while the user chooses
     stab:3, swing:3,                                                     // the knife
     dying:6                                                              // a man's last cry
   };
@@ -1579,8 +1580,13 @@ const SFX = (function(){
     blow(d, .95*v); clang([740,1190,1980,3130], {gain:.20*v,dur:.45,delay:d+.006,verb}); // a punch on steel
     if (head) clang([2640,4010,5480], {gain:.14*v,dur:.5,delay:d+.05,verb});
   }
-  /** A kill that gets a pop-up of its own. kind: a name in SPECIAL. Still to be chosen: until then it is any other kill. */
-  function specialKill(kind, how){ killChime(how); }
+  /** A kill that gets a pop-up of its own. kind: a name in SPECIAL. All of it is recordings: see tools/build-special-sounds.py. */
+  function specialKill(kind, {head, soft, delay=0, style=2}={}){
+    if (silent()) return;
+    const d = delay+.05;
+    if (!soft) makeRoom(d-.01, .20, .42);
+    if (!play(`sp${style}_${kind}`, {gain:soft ? .34 : 1.05, vary:0, delay:d, dry:true})) killChime({head, soft, delay});
+  }
   /** The plate of someone this player shot giving way: a dry crack, then splinters. */
   function armourBreak(){
     play('hit_metal', {gain:.24, rate:1.55, vary:.04, dry:true});
