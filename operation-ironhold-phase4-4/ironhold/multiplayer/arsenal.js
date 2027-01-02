@@ -14,17 +14,16 @@
   if(typeof window!=='undefined')window.IronholdArsenal=api;
 })(typeof globalThis!=='undefined'?globalThis:this,function(){
   'use strict';
-  /* model: where the gun is held. far: how far from the eye when aiming. cues: how far
-   * through the reload each sound comes. left and right: when a hand is off its usual
-   * grip, in seconds into the clip. A hand with
+  /* model: where the gun is held. far: how far from the eye when aiming. left and
+   * right: when a hand is off its usual grip, in seconds into the clip. A hand with
    * two places to go has a list of them. grips are poses in hands_fp.glb. */
-  const LONG={cycle:'Fire',hip:[.150,-.165,-.560],rot:[-.030,.150,.060],cues:[.14,.55,.77],
+  const LONG={cycle:'Fire',hip:[.150,-.165,-.560],rot:[-.030,.150,.060],
     left:{Reload:['mag',.06,.32,1.60,1.90]},right:{Reload:['bolt',1.68,1.92,2.13,2.42]}};
-  const SHORT={cycle:'Fire',hip:[.100,-.088,-.440],rot:[-.020,.110,.050],cues:[.10,.52,.80],
+  const SHORT={cycle:'Fire',hip:[.100,-.088,-.440],rot:[-.020,.110,.050],
     elbows:[[.55,-.86,-.14],[.18,-.94,-.14]],left:{Reload:['mag',.06,.46,.96,1.18]}};
   /* the left hand goes from the magazine straight to the cocking handle */
   const LEFT_HAND={Reload:[['mag',.06,.32,1.60,1.77],['bolt',1.77,1.94,2.18,2.45]]};
-  /* handling: whose magazine and bolt sounds it uses, and how fast they are played: below 1 is heavier. */
+  /* handling: whose empty click and draw it uses, and how fast they are played: below 1 is heavier. */
   /* Seconds to put any gun away. drawTime is how long the next one then takes to come up: a sidearm far
    * less than a rifle, and a sniper the longest. */
   const STOW=.14;
@@ -80,7 +79,7 @@
       recoilKick:.024,recoilRot:.038,camPitch:.0088,camYaw:.0036,fovKick:.40,
       reloadTime:2.00,drawTime:.40,shakeAmt:.11,range:100,falloffStart:13,falloffRange:24,falloffMin:.45,
       adsFov:48,adsSpread:.42,adsTime:.16,noise:28,casing:'pistol',flash:.7,
-      model:{...LONG,file:'mp5_smg',grips:'mp5',far:.30,cues:[.14,.55,.76],left:LEFT_HAND,right:undefined}},
+      model:{...LONG,file:'mp5_smg',grips:'mp5',far:.30,left:LEFT_HAND,right:undefined}},
     {id:'uzi',slot:0,name:'UZI',blurb:'Fastest of all, for close fights',
       sound:'uzi',volume:.68,handling:'rifle',handlingRate:1.06,
       magSize:32,reserve:224,maxReserve:224,damage:26,pierce:.9,flesh:0,headMult:1.7,rpm:1210,auto:true,semiToggle:true,pellets:1,
@@ -88,7 +87,7 @@
       recoilKick:.030,recoilRot:.050,camPitch:.0104,camYaw:.0062,fovKick:.45,
       reloadTime:1.85,drawTime:.34,shakeAmt:.14,range:80,falloffStart:9,falloffRange:20,falloffMin:.40,
       adsFov:54,adsSpread:.55,adsTime:.14,noise:30,casing:'pistol',flash:.9,
-      model:{...LONG,file:'uzi_smg',grips:'uzi',far:.34,hip:[.145,-.155,-.500],cues:[.14,.55,.76],left:LEFT_HAND,right:undefined}},
+      model:{...LONG,file:'uzi_smg',grips:'uzi',far:.34,hip:[.145,-.155,-.500],left:LEFT_HAND,right:undefined}},
     {id:'ar10',slot:0,name:'AR-10',blurb:'One shot a click, strong far away',
       sound:'ar10',volume:.86,handling:'rifle',handlingRate:.92,
       magSize:20,reserve:100,maxReserve:100,damage:54,pierce:2.8,flesh:.45,headMult:1.95,rpm:320,auto:false,semiToggle:false,pellets:1,

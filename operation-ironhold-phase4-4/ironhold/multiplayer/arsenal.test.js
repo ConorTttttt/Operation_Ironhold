@@ -120,4 +120,15 @@ test('every gun throws out a case the page knows, and every sound the page asks 
   for (const [, name, n] of sounds.matchAll(/(\w+):(\d+)/g))
     for (const file of +n ? Array.from({length:+n}, (_, i) => `${name}_${i+1}`) : [name])
       assert.ok(fs.existsSync(path.join(__dirname, `../audio/${file}.flac`)), file);
+
+  /* every gun has its own reload, in order, with a recording for each step */
+  const reloads = new Function(page.match(/const RELOADS = [\s\S]*?\n\}\)\(\);/)[0] + 'return RELOADS;')();
+  for (const sound of ['rifle', 'shotgun', 'pistol', 'sniper', ...A.NEW_GUNS.map(g => g.sound)]){
+    const r = reloads[sound];
+    assert.ok(r, sound);
+    r.cues.forEach(([t, step], i) => {
+      assert.ok(t < r.clip && (!i || t > r.cues[i-1][0]), sound+' '+step);
+      assert.match(sounds, new RegExp(`\\b${step==='reach' || step==='pouch' ? step : r.kit+'_'+step}:`));
+    });
+  }
 });
