@@ -129,8 +129,9 @@
         this.resuming={leftMs:RESUME_MS};
       }
     }
-    /** guns: the four the host player chose, by number; kit is what is fitted to them. See arsenal.js, items.js for gear, and gun-skins.js for skins. */
-    setReady(guns,kit,gear=0,skins){if(guns){this.core.setGuns(this.host,guns,kit);for(const id of this.rivals)this.core.setGuns(id,Arsenal.others(guns,this.core.random));}this.core.setGear(this.host,gear);if(skins)this.core.setSkins(this.host,skins);this.core.setReady(this.host);}
+    /** guns: the four the host player chose, by number; kit is what is fitted to them. See arsenal.js, items.js for gear, and gun-skins.js for skins.
+     *  Called again during the match, it is what they get with their next life. */
+    setReady(guns,kit,gear=0,skins){if(guns){this.core.setGuns(this.host,guns,kit);if(this.core.state!=='playing')for(const id of this.rivals)this.core.setGuns(id,Arsenal.others(guns,this.core.random));}this.core.setGear(this.host,gear);if(skins)this.core.setSkins(this.host,skins);this.core.setReady(this.host);}
     queuedBy(id){return this.shotQueue.reduce((n,s)=>n+(s.id===id),0);}
     /** view: the tick the host player's screen was showing, if it runs behind. */
     fire({seq,aim,weapon,view}){
@@ -369,7 +370,7 @@
       const list=past.filter(b=>b.alive&&b.id!==id&&(b.kind==='ai'?mode==='coop':core.areEnemies(id,b.id)&&core.players[b.id].alive&&core.players[b.id].lifeId===b.lifeId)&&now.find(n=>n.id===b.id)?.alive)
         .map(b=>({id:b.id,x:b.eye.x,y:b.y,z:b.eye.z,yaw:b.yaw,height:b.height}));
       const hit=Melee.strike(p,list,(a,b)=>this.clear(a,b));if(!hit)return;
-      const {target}=hit,damage=Melee.damageOf(hit),body=list.find(b=>b.id===target);let killed=false;
+      const {target}=hit,damage=Melee.KNIFE.damage,body=list.find(b=>b.id===target);let killed=false;
       if(this.ids.includes(target)){if(!core.damage(target,damage,id))return;killed=!core.players[target].alive;}
       else{
         const n=hit.distance||1,aim={x:(body.x-p.x)/n,y:0,z:(body.z-p.z)/n};

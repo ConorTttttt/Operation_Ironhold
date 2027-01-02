@@ -40,7 +40,7 @@ const C = 2.85, CONTAINERS = [
 ];
 
 function build(kit){
-  const {THREE, scene, MAT, TEX, HALF, worldSolid, groundMesh, ceilMesh, mapRects, extraShadows, farOff,
+  const {THREE, scene, MAT, TEX, HALF, wayThrough, noWay, worldSolid, groundMesh, ceilMesh, mapRects, extraShadows, farOff,
          addCollider, mergeGeoms, metreUVs, sRGB, plainTex, loadPicture, finishTex, cvs, relief} = kit;
   const {seededRandom} = window.IronholdMapSeed;
   const PI = Math.PI, V3 = (x,y,z) => new THREE.Vector3(x,y,z);
@@ -124,6 +124,7 @@ function build(kit){
   }
   /** The frame round a hole; bars: glazing bars, for looks only. */
   function trim(along, at, [f,e,lo,hi], mat, {t=.42, bars=0}={}){
+    if (!bars) return wayThrough(along, at, [f,e,lo,hi], t-.1, {sill:![0,DECK,UP,BRIDGE].includes(lo)});
     const b = (w,h,d,u,y) => along==='z' ? bit(d,h,w, at,y,u, mat) : bit(w,h,d, u,y,at, mat);
     b(.10,hi-lo,t,f+.03,lo); b(.10,hi-lo,t,e-.03,lo); b(e-f+.2,.12,t,(f+e)/2,hi-.03); if (lo>.3) b(e-f+.3,.10,t+.14,(f+e)/2,lo-.08);
     for (let i=1;i<=bars;i++) b(.05,hi-lo,.06,f+(e-f)*i/(bars+1),lo);
@@ -289,9 +290,12 @@ function build(kit){
     /* accommodation: a room to fight through, a balcony above it, and the bridge on top */
     const hx0=-42.7, hx1=-35.2, hz0=23.2, hz1=32.6, hcx=(hx0+hx1)/2, hcz=(hz0+hz1)/2, T=.16;
     const doorsX=[[hcx-.9,hcx+.9,DECK,DECK+2.2]], ports=[[25,26.2,DECK+1.1,DECK+2],[29.4,30.6,DECK+1.1,DECK+2]];
-    cut('x',hz0,hx0,hx1,DECK,BRIDGE-.2,T,M.white,doorsX); cut('x',hz1,hx0,hx1,DECK,BRIDGE-.2,T,M.white,doorsX); cut('z',hx0,hz0,hz1,DECK,BRIDGE-.2,T,M.white,ports);
+    cut('x',hz0,hx0,hx1,DECK,BRIDGE-.2,T,M.white); cut('x',hz1,hx0,hx1,DECK,BRIDGE-.2,T,M.white); cut('z',hx0,hz0,hz1,DECK,BRIDGE-.2,T,M.white,ports);
     cut('z',hx1,hz0,hz1,DECK,BRIDGE-.2,T,M.white,[ports[0],[27.2,28.7,DECK,DECK+2.2],ports[1]]); plan(hx0,hz0,hx1,hz1,WALLS);
-    for (const z of [hz0,hz1]) trim('x',z,doorsX[0],M.iron,{t:.26}); trim('z',hx1,[27.2,28.7,DECK,DECK+2.2],M.iron,{t:.26});
+    
+    /* a shut steel door at each end: the stairs stand right outside, so nobody could use them */
+    for (const z of [hz0,hz1]){ const [f,e,lo,hi]=doorsX[0], m=(f+e)/2; bit(e-f,hi-lo,.24, m,lo,z, M.iron); bit(e-f-.2,hi-lo-.14,.27, m,lo+.04,z, M.hull); for (const s of [-1,1]) look(new THREE.TorusGeometry(.16,.022,6,18), M.steel, m,lo+1.5,z+s*.17); noWay('x',z,[f+.1,e-.1,lo,hi],.3,[.85]); }
+    trim('z',hx1,[27.2,28.7,DECK,DECK+2.2],M.iron,{t:.26}); for (const x of [hx0,hx1]) for (const p of ports) trim('z',x,p,M.iron,{t:.22,bars:4});   // too small to get through
     wall(.14,BRIDGE-DECK-.2,3.6, hcx+.6,DECK,hcz+.4, M.plaster, {ground:false}); wall(1.7,.85,.7, hx0+1,DECK,hcz-2, M.board); wall(1.5,.8,.8, hx1-1,DECK,hz1-1.1, M.wood);
     floor(X1-X0-.5,.2,hz1-hz0+1.0, CX,BRIDGE-.2,hcz, M.deck, M.white); bit(X1-X0-.5,.02,hz1-hz0+1, CX,BRIDGE,hcz, M.deck);
     /* ways up, in front and behind, across the ship */
@@ -301,7 +305,7 @@ function build(kit){
     railing('x',hz0-.5,bx0,-42.4,BRIDGE,M.white); railing('x',hz0-.5,-40.15,bx1,BRIDGE,M.white); railing('x',hz1+.5,bx0,-37.25,BRIDGE,M.white); railing('x',hz1+.5,-35,bx1,BRIDGE,M.white);
     /* the wheelhouse is open at both ends, with windows all along its front */
     const wx0=-42.2, wx1=-35.8, wz0=24.9, wz1=31, top=BRIDGE+2.9, glass=[[wx0+.3,wx1-.3,BRIDGE+1.05,BRIDGE+2.1]], way=[[27,28.8,BRIDGE,BRIDGE+2.2]];
-    cut('x',wz0,wx0,wx1,BRIDGE,top,T,M.white,glass); trim('x',wz0,glass[0],M.iron,{t:.22,bars:5}); cut('x',wz1,wx0,wx1,BRIDGE,top,T,M.white); cut('z',wx0,wz0,wz1,BRIDGE,top,T,M.white,way); cut('z',wx1,wz0,wz1,BRIDGE,top,T,M.white,way);
+    cut('x',wz0,wx0,wx1,BRIDGE,top,T,M.white,glass); trim('x',wz0,glass[0],M.iron,{t:.22,bars:5}); cut('x',wz1,wx0,wx1,BRIDGE,top,T,M.white); cut('z',wx0,wz0,wz1,BRIDGE,top,T,M.white,way); cut('z',wx1,wz0,wz1,BRIDGE,top,T,M.white,way); for (const x of [wx0,wx1]) trim('z',x,way[0],M.iron,{t:.26});
     wall(3.6,.9,.6, hcx,BRIDGE,wz0+.8, M.board); wall(7.4,.18,7, hcx,top,(wz0+wz1)/2, M.white, {collide:false, ground:false, ceiling:true});
     rod(1.05,3.4, hcx,top+1.7,wz1-.9, M.crane,'y',22,.95); rod(1.07,.7, hcx,top+2.6,wz1-.9, M.hull,'y',22,1.05); rod(.07,3.6, hcx,top+1.8,wz0+1, M.white,'y',8); bit(1.8,.12,.16, hcx,top+2.6,wz0+1, M.white);
     for (const s of [-1,1]){ rod(.35,2.2, hcx+s*5.05,BRIDGE+.75,hz1-1.6, M.crane,'z',14); hull(.6,1.1,2.3, hcx+s*5.05,BRIDGE,hz1-1.6, M.crane); }
@@ -353,6 +357,7 @@ function build(kit){
     const L=6.2, W=2.6, H=2.75, P=(u,s) => along==='x' ? [x+u,z+s] : [x+s,z+u], B=(l,h,w,u,y,s,m,o) => { const [px,pz]=P(u,s); return along==='x' ? wall(l,h,w,px,y,pz,m,o) : wall(w,h,l,px,y,pz,m,o); };
     for (const s of [-1,1]) B(L,H,.12,0,0,s*(W/2-.06),mat,{ground:false,map:CARS}); B(L,.12,W,0,H,0,mat,{ground:true,ceiling:true}); B(L,.05,W-.2,0,0,0,M.wood,{collide:false});
     for (const e of [-1,1]){ for (const s of [-1,1]){ const [px,pz]=P(e*(L/2),s*(W/2-.05)); bit(.16,H,.16, px,0,pz, M.iron); } const [px,pz]=P(e*(L/2),0); along==='x' ? bit(.16,.16,W, px,H-.1,pz, M.iron) : bit(W,.16,.16, px,H-.1,pz, M.iron);
+      wayThrough(along==='x'?'z':'x', along==='x'?px:pz, [(along==='x'?z:x)-W/2+.12,(along==='x'?z:x)+W/2-.12,.05,H], .14);
       for (const s of [-1,1]){ const [qx,qz]=P(e*(L/2+.62),s*(W/2+.02)); along==='x' ? bit(1.2,H-.1,.07, qx,.05,qz, mat) : bit(.07,H-.1,1.2, qx,.05,qz, mat); along==='x' ? hull(1.2,H-.1,.1, qx,0,qz, mat, {ground:false}) : hull(.1,H-.1,1.2, qx,0,qz, mat, {ground:false}); } }
   }
   tunnel('z',-12,-24.7,M.ribbed); tunnel('x',1.5,-25.7,ribbed2); tunnel('z',9,-24.3,M.ribbed);
@@ -366,7 +371,7 @@ function build(kit){
     const S0=[[-11.6,-9.6,1,2.3],[-7.9,-6.1,0,2.6],[-4.4,-2.4,1,2.3]], S1=N1, W0=[[-4.6,-3,0,2.5],[.4,2.4,1,2.3]], W1=[[-5,-3,UP+1,UP+2.4],[.6,2.6,UP+1,UP+2.4]], E0=[[-5,-3,1,2.3],[1.4,3,0,2.5]], E1=[[-5,-3,UP+1,UP+2.4],[2.2,3.7,UP,UP+2.4]];
     for (const [along,at,a,b,lo,hi] of [['x',z0,x0,x1,N0,N1],['x',z1,x0,x1,S0,S1],['z',x0,z0,z1,W0,W1],['z',x1,z0,z1,E0,E1]]){
       const g = along==='x' ? T/2 : -T/2; cut(along,at,a-g,b+g,0,UP-.15,T,M.brick,lo); cut(along,at,a-g,b+g,UP-.15,top,T,M.brick,hi);
-      for (const h of [...lo,...hi]) trim(along,at,h,h[2]===0||h[2]===UP?M.green:M.white,{t:T+.1,bars:h[2]===0||h[2]===UP?0:1});
+      for (const h of [...lo,...hi]) trim(along,at,h,M.white,{t:T+.1, bars:at===z0 && h===N1[0] ? 4 : 0});      // that one is above the foot of the stairs, out of reach
     }
     for (const [w,d,x,z] of [[x1-x0+.6,.5,cx,z0],[x1-x0+.6,.5,cx,z1],[.5,z1-z0,x0,cz],[.5,z1-z0,x1,cz]]){ bit(w,.22,d, x,UP-.25,z, M.plaster); bit(w+.1,.30,d+.1, x,top-.1,z, M.plaster); bit(w,.35,d-.08, x,0,z, MAT.concrete); }
     bit(x1-x0,.03,z1-z0, cx,.0,cz, M.wood, 0,0,0, false);
@@ -374,8 +379,8 @@ function build(kit){
     const hx0=-12.7, hx1=-6.6, hz1=-5.1; floor(x1-x0-T,.2,z1-hz1-T/2, cx,UP-.2,(z1-T/2+hz1)/2, M.wood); floor(x1-T/2-hx1,.2,hz1-z0-T/2, (x1-T/2+hx1)/2,UP-.2,(hz1+z0+T/2)/2, M.wood);
     climb('x',-11.2,hx1,z0+T/2,-5.2,0,UP,M.wood,{rails:[1],railMat:M.green}); railing('x',-5.1,-12.8,hx1-.1,UP,M.green);
     /* rooms: below a counter and a strong room, above two offices */
-    cut('x',-.9,x0+T/2,x1-T/2,0,UP-.2,.16,M.plaster,[[-12.2,-10.5,0,2.4],[-5.6,-3.4,0,2.4]]); wall(3.2,1.05,.7, -6.7,0,2.2, M.board, {map:LOW}); wall(.5,1.5,1.2, -1.46,0,-2.0, M.green); wall(1.6,.8,.8, -3,0,-2.2, M.wood);
-    cut('z',-6.1,-4.9,z1-T/2,UP,top-.2,.16,M.plaster,[[-2.2,-.5,UP,UP+2.3]]); wall(1.8,.8,.8, -10.3,UP,1.2, M.wood); wall(1.8,.8,.8, -3.4,UP,-1.8, M.wood); wall(.5,1.6,1.4, -12.55,UP,-1.5, M.green); wall(1,1.3,.5, -5.4,UP,4.5, M.iron);
+    cut('x',-.9,x0+T/2,x1-T/2,0,UP-.2,.16,M.plaster,[[-12.2,-10.5,0,2.4],[-5.6,-3.4,0,2.4]]); for (const h of [[-12.2,-10.5,0,2.4],[-5.6,-3.4,0,2.4]]) trim('x',-.9,h,M.green,{t:.26}); wall(3.2,1.05,.7, -6.7,0,2.2, M.board, {map:LOW}); wall(.5,1.5,1.2, -1.46,0,-2.0, M.green); wall(1.6,.8,.8, -3,0,-2.2, M.wood);
+    cut('z',-6.1,-4.9,z1-T/2,UP,top-.2,.16,M.plaster,[[-2.2,-.5,UP,UP+2.3]]); trim('z',-6.1,[-2.2,-.5,UP,UP+2.3],M.green,{t:.26}); wall(1.8,.8,.8, -10.3,UP,1.2, M.wood); wall(1.8,.8,.8, -3.4,UP,-1.8, M.wood); wall(.5,1.6,1.4, -12.55,UP,-1.5, M.green); wall(1,1.3,.5, -5.4,UP,4.5, M.iron);
     wall(x1-x0+.5,.25,z1-z0+.5, cx,top,cz, M.tar, {collide:false, ground:true, ceiling:true}); bit(x1-x0-T,.03,z1-z0-T, cx,top-.03,cz, M.plaster); bit(2.2,1.1,1.6, -9.5,top+.25,-3, M.steel); rod(.06,5.5, cx,top+3,z1-.4, M.white,'y',8);
     /* iron steps outside, on the east */
     climb('z',-5.9,1.5,x1+.34,x1+1.7,0,UP,M.iron,{rails:[1]}); floor(1.55,.16,2.4, x1+.96,UP-.16,2.7, M.iron); railing('z',x1+1.7,1.5,3.9,UP); railing('x',3.9,x1+.2,x1+1.7,UP); for (const z of [1.9,3.7]) wall(.1,UP-.16,.1, x1+1.6,0,z, M.iron, {ground:false});
@@ -391,7 +396,7 @@ function build(kit){
     const high={E:[[9,13,UP+1.1,UP+2.3],[24,28.5,UP+1.1,UP+2.3]]};
     for (const [n,along,at,a,b] of [['W','z',x0,z0,z1],['E','z',x1,z0,z1],['N','x',z0,x0,x1],['S','x',z1,x0,x1]]){
       const g = along==='x' ? T/2 : -T/2; cut(along,at,a-g,b+g,0,FOOT,T,M.brick,holes[n].map(([f,e]) => [f,e,0,FOOT]));
-      cut(along,at,a-g,b+g,FOOT,H,T-.1,M.sheet,[...holes[n].map(([f,e,,hi]) => [f,e,FOOT,hi]),...(high[n]||[])].sort((p,q) => p[0]-q[0]), {map:undefined}); for (const o of holes[n]) trim(along,at,o,M.yellow,{t:T+.14}); for (const o of high[n]||[]) trim(along,at,o,M.white,{t:T+.1,bars:3});
+      cut(along,at,a-g,b+g,FOOT,H,T-.1,M.sheet,[...holes[n].map(([f,e,,hi]) => [f,e,FOOT,hi]),...(high[n]||[])].sort((p,q) => p[0]-q[0]), {map:undefined}); for (const o of holes[n]) trim(along,at,o,M.yellow,{t:T+.14}); for (const o of high[n]||[]) trim(along,at,o,M.white,{t:T+.1});
       /* big doors, slid open along the wall */
       for (const [f,e,,hi] of holes[n]) if (e-f>3){ const w=(e-f)*.5, out=(n==='W'||n==='N')?-1:1, u=f-w/2-.1; along==='z' ? bit(.1,hi,w, at+out*.24,.05,u, M.blue) : bit(w,hi,.1, u,.05,at+out*.24, M.blue); along==='z' ? bit(.08,.12,(e-f)+w+.4, at+out*.26,hi+.05,(f+e)/2-w/2, M.iron) : bit((e-f)+w+.4,.12,.08, (f+e)/2-w/2,hi+.05,at+out*.26, M.iron); }
     }
@@ -409,7 +414,7 @@ function build(kit){
     for (const [a,b] of [[z0+2.9,15.4],[17.4,20.6],[22.6,z1-2.9]]){ railing('z',mx,a,b,UP); }
     for (const z of [10.2,14.6,19,23.4,27.8]) wall(.24,UP-.24,.24, mx+.25,0,z, M.iron, {ground:false}); 
     /* below it an office; above it goods to hide behind */
-    cut('z',33.4,21.4,27.6,0,UP-.24,.14,M.plaster,[[22.2,23.4,0,2.3],[24.6,26.8,1,2.2]]); cut('x',21.4,33.4,x1-.2,0,UP-.24,.14,M.plaster); cut('x',27.6,33.4,x1-.2,0,UP-.24,.14,M.plaster,[[35.2,36.6,0,2.3]]); wall(.8,.8,1.8, 37.2,0,24.4, M.wood);
+    cut('z',33.4,21.4,27.6,0,UP-.24,.14,M.plaster,[[22.2,23.4,0,2.3],[24.6,26.8,1,2.2]]); cut('x',21.4,33.4,x1-.2,0,UP-.24,.14,M.plaster); cut('x',27.6,33.4,x1-.2,0,UP-.24,.14,M.plaster,[[35.2,36.6,0,2.3]]); trim('z',33.4,[22.2,23.4,0,2.3],M.green,{t:.24}); trim('z',33.4,[24.6,26.8,1,2.2],M.green,{t:.24}); trim('x',27.6,[35.2,36.6,0,2.3],M.green,{t:.24}); wall(.8,.8,1.8, 37.2,0,24.4, M.wood);
     crate(33.2,UP,12.4,.05); crate(36.4,UP,18.2,-.06); pallet(32.6,UP,19.9,1.1,M.net); crate(34.6,UP,25.2,.1); crate(35.95,UP,25.1,.05); drum(37.2,UP,15,1); drum(37.2,UP,15.8,0);
     /* racks with goods, two rows with a gap to run through */
     const rack = (x,z,l) => { const n=Math.round(l/2.7); for (let i=0;i<=n;i++) for (const s of [-.5,.5]) bit(.09,4.6,.09, x+s,0,z-l/2+i*l/n, M.blue); for (const y of [1.55,3.0,4.45]){ for (const s of [-.5,.5]) bit(.06,.13,l, x+s,y-.15,z, M.crane); bit(1,.03,l, x,y-.03,z, M.wood); hull(1.06,.1,l, x,y-.1,z, M.iron, {collide:false,ground:false}); }
@@ -432,8 +437,8 @@ function build(kit){
       look(new THREE.CylinderGeometry(r,r,h,36), M.white, x,h/2,z); look(new THREE.ConeGeometry(r+.08,.7,36), M.white, x,h+.35,z); for (const y of [.25,h*.5,h-.15]) look(new THREE.CylinderGeometry(r+.05,r+.05,.14,36,1,true), M.steel, x,y,z);
       drumShape(x,0,z,r,h,M.white,9); sign(['T'+t,'DIESEL'], 2.6,1.9, x,h*.62,z+r+.05, 0, {color:'#1c2c38',wear:24}); extraShadows.push({x,z,hw:r*.72,hd:r*.72,s:.7});
       for (let i=0;i<20;i++){ const a=i/20*PI*2; rod(.025,1, x+Math.cos(a)*(r-.1),h+.5,z+Math.sin(a)*(r-.1), M.yellow,'y',5); } for (const y of [.5,1]){ const g=new THREE.TorusGeometry(r-.1,.025,5,36); look(g, M.yellow, x,h+y,z, PI/2); }
-      /* steps winding up the side: too narrow to use */
-      for (let i=0;i<h/.3;i++){ const a=.4+i*.3/r*1.1; look(new THREE.BoxGeometry(.62,.05,.26), M.iron, x+Math.cos(a)*(r+.33),.3+i*.3,z+Math.sin(a)*(r+.33), 0,-a,0); }
+      /* steps winding up the side. Nobody can use them, so they begin out of reach. */
+      for (let i=8;i<h/.3;i++){ const a=.4+i*.3/r*1.1; look(new THREE.BoxGeometry(.62,.05,.26), M.iron, x+Math.cos(a)*(r+.33),.3+i*.3,z+Math.sin(a)*(r+.33), 0,-a,0); }
     }
     const low=[[X0,Z0,X0,-31.6],[X0,-28.4,X0,Z1],[X0,Z1,30.6,Z1],[33.8,Z1,X1,Z1]];
     for (const [a,b,c,d] of low) wall(Math.max(.35,c-a+.35),H,Math.max(.35,d-b), (a+c)/2,0,(b+d)/2, MAT.concrete, {map:LOW});
@@ -443,7 +448,7 @@ function build(kit){
 
     /* pump house */
     const x0=21.4, x1=27.8, z0=-16.6, z1=-11, T=.3; cut('z',x0,z0-.15,z1+.15,0,3.1,T,M.brick,[[-14.8,-13,0,2.4]]); cut('z',x1,z0-.15,z1+.15,0,3.1,T,M.brick,[[-14.6,-12.8,1,2.2]]); cut('x',z0,x0+.15,x1-.15,0,3.1,T,M.brick,[[24.8,26.4,0,2.4]]); cut('x',z1,x0+.15,x1-.15,0,3.1,T,M.brick,[[22.4,24,0,2.4]]);
-    trim('z',x0,[-14.8,-13,0,2.4],M.green); trim('z',x1,[-14.6,-12.8,1,2.2],M.white,{bars:1}); trim('x',z0,[24.8,26.4,0,2.4],M.green); trim('x',z1,[22.4,24,0,2.4],M.green);
+    trim('z',x0,[-14.8,-13,0,2.4],M.green); trim('z',x1,[-14.6,-12.8,1,2.2],M.white,{bars:3}); trim('x',z0,[24.8,26.4,0,2.4],M.green); trim('x',z1,[22.4,24,0,2.4],M.green);
     wall(x1-x0+.8,.24,z1-z0+.8, (x0+x1)/2,3.1,(z0+z1)/2, M.tar, {collide:false,ceiling:true}); rod(.5,1.5, 26.6,.75,-12.2, M.green,'z',16); hull(1.1,1.25,1.6, 26.6,0,-12.2, M.green, {map:LOW}); sign(['PUMPS'], 1.8,.5, 24.6,2.75,z1+.17, 0, {back:'#173246',wear:10});
     /* pipes on trestles all the way to the ship */
     for (const y of [4.7,5.15]) rod(.15,39, 2,y,-12.4, y>5?M.green:M.steel,'x',12); rod(.15,5, 21.4,4.7,-12.4, M.steel,'x',12); rod(.15,4.6, -17.5,2.5,-12.4, M.steel,'y',12); rod(.15,4.8, -17.5,2.6,-12.1, M.green,'y',12);
@@ -457,7 +462,7 @@ function build(kit){
     const x0=-27.4, x1=-18.8, z0=33, z1=41.6, H=3.7, T=.22, cx=(x0+x1)/2, cz=(z0+z1)/2;
     const N=[[-26.2,-24.2,1,2.3],[-22.6,-20.2,0,2.8]], E=[[35.4,37.2,0,2.5],[38.6,40.4,1,2.3]], W=[[34.4,36.4,1,2.3],[38.4,40,0,2.5]], S=[[-24.6,-21.8,1,2.3]];
     cut('x',z0,x0-.11,x1+.11,0,H,T,M.board,N); cut('x',z1,x0-.11,x1+.11,0,H,T,M.board,S); cut('z',x1,z0+.11,z1-.11,0,H,T,M.board,E); cut('z',x0,z0+.11,z1-.11,0,H,T,M.board,W);
-    for (const [al,at,l] of [['x',z0,N],['x',z1,S],['z',x1,E],['z',x0,W]]) for (const h of l) trim(al,at,h,M.white,{t:.32,bars:h[2]?1:0});
+    for (const [al,at,l] of [['x',z0,N],['x',z1,S],['z',x1,E],['z',x0,W]]) for (const h of l) trim(al,at,h,M.white,{t:.32});
     hull(x1-x0+.4,.2,z1-z0+.4, cx,H,cz, M.wood, {collide:false,ceiling:true}); bit(x1-x0,.1,z1-z0, cx,H-.05,cz, M.wood); for (const s of [-1,1]) look(block(5.2,.1,z1-z0+.8,M.sheet), M.sheet, cx+s*2.35,H+1.0,cz, 0,0,-s*.42);
     for (const z of [z0,z1]){ const g=new THREE.ExtrudeGeometry(new THREE.Shape([[x0,0],[x1,0],[cx,1.92]].map(p => new THREE.Vector2(...p))),{depth:.2,bevelEnabled:false}), uv=g.attributes.uv; for (let i=0;i<uv.count;i++) uv.setXY(i,uv.getX(i)/1.6,uv.getY(i)/1.6); look(g, M.board, 0,H,z-.1); }
     wall(2.6,.85,.9, -25.6,0,37.2, M.wood, {map:LOW}); pallet(-20,0,40.4,1.2,M.net); crate(-22.6,0,38.4,.1); sign(['NET LOFT'], 2.6,.5, -21.4,3.3,z0-.14, PI, {wear:30});
@@ -483,13 +488,13 @@ function build(kit){
      ========================================================================= */
   { /* gatehouse */
     const x0=32.6, x1=36.8, z0=-7, z1=-3, T=.22; cut('x',z0,x0,x1,0,2.9,T,M.plaster,[[33.4,35.9,1,2.2]]); cut('x',z1,x0,x1,0,2.9,T,M.plaster,[[33,34.4,0,2.3]]); cut('z',x0,z0+.11,z1-.11,0,2.9,T,M.plaster,[[-6,-4,1,2.2]]); cut('z',x1,z0+.11,z1-.11,0,2.9,T,M.plaster,[[-6.2,-4.8,0,2.3]]);
-    trim('x',z0,[33.4,35.9,1,2.2],M.blue,{t:.3,bars:2}); trim('z',x0,[-6,-4,1,2.2],M.blue,{t:.3,bars:1}); trim('x',z1,[33,34.4,0,2.3],M.blue,{t:.3}); trim('z',x1,[-6.2,-4.8,0,2.3],M.blue,{t:.3});
+    trim('x',z0,[33.4,35.9,1,2.2],M.blue,{t:.3}); trim('z',x0,[-6,-4,1,2.2],M.blue,{t:.3}); trim('x',z1,[33,34.4,0,2.3],M.blue,{t:.3}); trim('z',x1,[-6.2,-4.8,0,2.3],M.blue,{t:.3});
     wall(5.4,.22,5.2, (x0+x1)/2,2.9,(z0+z1)/2, M.tar, {collide:false,ceiling:true}); wall(1.5,.8,.6, 35.6,0,-3.6, M.wood); sign(['ALL VISITORS REPORT HERE'], 3.2,.42, 34.6,2.62,z0-.14, PI, {back:'#173246',wear:10});
     bit(.35,1.05,.35, 38,0,-1, M.yellow); hull(.4,1.1,.4, 38,0,-1, M.yellow); bit(5.2,.12,.10, 40.8,1.0,-1, M.white); for (let i=0;i<5;i++) bit(.5,.13,.11, 38.8+i,.995,-1, M.crane); hull(5.4,.14,.12, 40.8,.98,-1, M.white, {ground:false}); addCollider(40.8,.3,-1,5.4,.85,.12);
   }
   { /* boxes standing in for the wrecked truck and the skip */
     const stand = (name, parts, x, z, turn, w, d, h) => { const g=mergeGeoms(parts.map(([a,b,c,px,py,pz]) => { const b2=new THREE.BoxGeometry(a,b,c); b2.translate(px,py,pz); return b2; })); g.rotateY(turn); g.translate(x,0,z); const m=new THREE.Mesh(g,MAT.metal); m.castShadow=m.receiveShadow=true; m.userData.standIn=name; scene.add(m); worldSolid.push(m); groundMesh.push(m); addCollider(x,0,z,w,h,d); mapRects.push({x,z,w,d,c:CARS}); };
-    stand('truck',[[2,.75,5,0,.75,0],[1.9,.9,1.5,0,1.5,.35]],36.2,1.2,PI/2,5.1,2.1,1.5); stand('skip',[[1.8,1.2,3.4,0,.65,0]],6.6,1.6,0,1.9,3.5,1.25);
+    stand('truck',[[2.2,.75,5.7,0,.75,0],[1.9,.9,1.5,0,1.5,.35]],36.2,1.2,PI/2,5.8,2.2,1.5); stand('skip',[[1.8,1.2,3.4,0,.65,0]],6.6,1.6,0,1.9,3.5,1.25);   // props below: the models lie along x
   }
   for (const [x,z,t] of [[-15.6,-4.2,0],[-15.6,-1.5,0],[2.8,9.4,1],[5.5,9.4,1],[-16.4,-15,1],[-19.4,7.4,1],[19.8,-9.6,1],[10.6,-9.4,0],[28.4,3.6,1],[41.8,8.4,1],[38.6,11.6,0],[9.6,18.9,0],[-4.6,16.2,1],[1.6,29.2,1],[8.6,31.6,0],[26.4,42,0],[39.8,38.2,1],[39.6,-12,1],[-20,-36.8,1]]) barrier(x,z,t);
   for (const [x,z,t] of [[-22.8,-31,.1],[-26.5,-20.8,1.5],[-23.4,13.2,.05],[11.4,2.2,.1],[19.6,2.8,1.6],[-9.4,13.2,.1],[2,15.8,1.5],[37.9,-15.2,.05],[-4.4,34.6,.1],[14.6,35.4,.1],[27,35.6,1.55],[42,15.2,1.5],[43,36.6,.1],[18.9,-20.4,1.52],[5.3,-15.4,.1],[-16.2,-35.6,1.5]]) heap(x,0,z,t);
@@ -556,7 +561,7 @@ window.IronholdMaps.define('harbour', {
   fog:{color:0xa8b8c3, density:.0046},
   exposure:1.10, dust:.5, lamps:LAMPS, puddles:[], slab:false, fence:false, district:false,
   surfaces:['concrete','containers','crates','guns','rust','fence'],
-  containers:CONTAINERS, props:[['forklift',26.4,9.4,-Math.PI/2],['truck',36.2,1.2,Math.PI/2],['skip',6.6,1.6,0]],
+  containers:CONTAINERS, props:[['forklift',26.4,9.4,-Math.PI/2],['truck',35.9,1.2,0],['skip',6.6,1.6,Math.PI/2]],
   routes:[
     [[-21,-20],[-31,-17.5],[-30.5,-42],[-17.5,-38]],               // quay, north
     [[-7.5,-4],[-8.5,3.5],[-12,2],[-11.5,-3.5]],                   // customs house, upstairs

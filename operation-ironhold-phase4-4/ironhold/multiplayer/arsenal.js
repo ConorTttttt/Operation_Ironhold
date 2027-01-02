@@ -26,19 +26,20 @@
   const NEW_GUNS=[
     {id:'wr62',slot:0,name:'WR-62 WALNUT',blurb:'Hits harder, kicks harder, 20 rounds',
       sound:'wr62',volume:.8,handling:'rifle',handlingRate:.88,
-      magSize:20,reserve:140,maxReserve:140,damage:39,headMult:1.8,rpm:540,auto:true,semiToggle:true,pellets:1,
+      /* four shots to the chest, out to about 50 m; one of them to the head makes it three */
+      magSize:20,reserve:140,maxReserve:140,damage:43,headMult:1.7,rpm:540,auto:true,semiToggle:true,pellets:1,
       spreadBase:.0050,spreadMax:.058,spreadShot:.0086,spreadRecover:.075,moveSpread:.012,airSpread:.024,crouchMult:.60,
-      recoilKick:.050,recoilRot:.075,camPitch:.0190,camYaw:.0064,fovKick:.80,
-      reloadTime:2.55,drawTime:.62,shakeAmt:.24,range:150,falloffStart:32,falloffRange:60,falloffMin:.60,
+      recoilKick:.044,recoilRot:.066,camPitch:.0150,camYaw:.0050,fovKick:.80,
+      reloadTime:2.35,drawTime:.62,shakeAmt:.24,range:150,falloffStart:42,falloffRange:60,falloffMin:.70,
       adsFov:42,adsSpread:.36,adsTime:.24,noise:40,casing:'battle',
       model:{...LONG,file:'wr62_rifle',grips:'wr62',far:.50}},
     {id:'ds12',slot:1,name:'DS-12 DRUM',blurb:'No pump and 12 shells, but two shots to kill',
       sound:'ds12',volume:.98,handling:'rifle',handlingRate:.80,
       /* headMult keeps nine pellets to the head just short of a kill, so it always takes two shots */
-      magSize:12,reserve:48,maxReserve:48,damage:12,headMult:1.35,rpm:170,auto:false,semiToggle:false,pellets:9,
+      magSize:12,reserve:48,maxReserve:48,damage:14,headMult:1.15,rpm:170,auto:false,semiToggle:false,pellets:9,
       spreadBase:.078,spreadMax:.128,spreadShot:.012,spreadRecover:.10,moveSpread:.012,airSpread:.022,crouchMult:.80,
       recoilKick:.085,recoilRot:.120,camPitch:.030,camYaw:.010,fovKick:1.8,
-      reloadTime:2.90,drawTime:.78,shakeAmt:.50,range:60,falloffStart:7,falloffRange:16,falloffMin:.20,
+      reloadTime:2.90,drawTime:.78,shakeAmt:.50,range:60,falloffStart:10,falloffRange:20,falloffMin:.20,
       adsFov:60,adsSpread:.75,adsTime:.24,noise:40,casing:'shell',flash:1.5,
       model:{...LONG,file:'ds12_shotgun',grips:'ds12',far:.50}},
     {id:'h50',slot:2,name:'H-50 HAMMER',blurb:'Three hits to kill, 7 rounds, big kick',
@@ -85,10 +86,10 @@
       model:{...LONG,file:'uzi_smg',grips:'uzi',far:.34,hip:[.145,-.155,-.500],cues:[.14,.55,.76],left:LEFT_HAND,right:undefined}},
     {id:'ar10',slot:0,name:'AR-10',blurb:'One shot a click, strong far away',
       sound:'ar10',volume:.86,handling:'rifle',handlingRate:.92,
-      magSize:20,reserve:100,maxReserve:100,damage:52,headMult:2.0,rpm:320,auto:false,semiToggle:false,pellets:1,
+      magSize:20,reserve:100,maxReserve:100,damage:54,headMult:1.95,rpm:320,auto:false,semiToggle:false,pellets:1,
       spreadBase:.0060,spreadMax:.060,spreadShot:.0130,spreadRecover:.090,moveSpread:.016,airSpread:.030,crouchMult:.58,
-      recoilKick:.058,recoilRot:.085,camPitch:.0240,camYaw:.0060,fovKick:1.0,
-      reloadTime:2.40,drawTime:.64,shakeAmt:.28,range:180,falloffStart:45,falloffRange:60,falloffMin:.70,
+      recoilKick:.058,recoilRot:.085,camPitch:.0205,camYaw:.0052,fovKick:1.0,
+      reloadTime:2.40,drawTime:.64,shakeAmt:.28,range:180,falloffStart:52,falloffRange:60,falloffMin:.70,
       adsFov:36,adsSpread:.22,adsTime:.24,noise:42,casing:'battle',flash:1.1,
       model:{...LONG,file:'ar10_rifle',grips:'ar10',far:.32}}
   ];
@@ -113,7 +114,7 @@
   const ATTACHMENTS=[
     {id:'reddot',spot:0,name:'Red dot',up:'Clear view of the target',down:'',to:{}},
     {id:'scope3',spot:0,name:'3x scope',up:'More zoom',down:'Slower to aim',to:{adsFov:()=>28.7,scope:()=>true,adsTime:times(1.3)}},
-    {id:'suppressor',spot:1,name:'Suppressor',up:'Quiet, almost no flash',down:'Weaker at range',
+    {id:'suppressor',spot:1,name:'Suppressor',up:'Quiet, not on the map',down:'Weaker at range',
       to:{falloffStart:times(.75),noise:times(.3),flashScale:()=>.15,suppressed:()=>true}},
     {id:'brake',spot:1,name:'Muzzle brake',up:'Less kick',down:'Louder, bigger flash',
       to:{recoilKick:times(.72),recoilRot:times(.72),camPitch:times(.72),camYaw:times(.72),noise:times(1.25),flashScale:()=>1.4,loud:()=>1.15}},
@@ -155,7 +156,7 @@
   }
   /** The same four guns made quiet, as {guns, kit}: with a suppressor where one fits, and a standard gun for one that can't be. */
   function quiet(pick,kit){
-    const guns=[],fits=[],built=n=>{const g=NEW_GUNS[n-SLOTS];return !!g&&(g.suppressed||g.noise<=QUIET);};
+    const guns=[],fits=[],built=n=>silenced(n);
     (pick||DEFAULT).forEach((own,slot)=>{
       const part=n=>attachmentsFor(n).find(a=>a.id==='suppressor'),n=built(own)||part(own)?own:slot,sup=part(n),had=n===own&&kit?kit[slot]:0;
       let code=had;
@@ -164,6 +165,8 @@
     });
     return {guns,kit:fits};
   }
+  /** Whether gun n makes too little noise to show its owner on the minimap: fitted with a suppressor, or built quiet. */
+  const silenced=(n,code=0)=>{const g=NEW_GUNS[n-SLOTS];return !!g&&(!!g.suppressed||g.noise<=QUIET)||fittedTo(n,code).some(a=>a.id==='suppressor');};
   /** A lookup of guns by number and fit, from the list of guns as they come. */
   function fitter(list){
     const made=new Map();
@@ -177,5 +180,5 @@
   /** The number of the gun this player has in hand. Only players who changed a gun carry a list. */
   const inHand=p=>p.guns?p.guns[p.weapon]:p.weapon;
   return Object.freeze({NEW_GUNS,IDS,SLOTS,DEFAULT,slotOf,validPick,isDefault,others,inHand,
-    LIMIT,SPOTS,ATTACHMENTS,attachmentsFor,fittedTo,validFit,validKit,changes,quiet,fitter,fitInHand});
+    LIMIT,SPOTS,ATTACHMENTS,attachmentsFor,fittedTo,validFit,validKit,changes,quiet,silenced,fitter,fitInHand});
 });

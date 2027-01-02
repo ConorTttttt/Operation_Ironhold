@@ -38,7 +38,7 @@
   const SKYLIGHTS=[[-14,-11.4,-6,8],[-7,-4.4,16.5,26.5],[9.6,11.4,-1,8],[.5,3,-21,-13.5]];
 
   function build(kit){
-    const {THREE,MAT,TEX,scene,worldSolid,groundMesh,ceilMesh,mapRects,farOff,addCollider,addTurned,sRGB,cvs,finishTex,mergeGeoms}=kit;
+    const {THREE,MAT,TEX,scene,worldSolid,groundMesh,ceilMesh,mapRects,farOff,addCollider,addTurned,wayThrough,noWay,sRGB,cvs,finishTex,mergeGeoms}=kit;
     const PI=Math.PI;
     let seed=7;                                               // its own dice, so that the stock never changes
     const dice=()=>(seed=(seed*16807)%2147483647)/2147483647, between=(a,b)=>a+dice()*(b-a), one=a=>a[dice()*a.length|0];
@@ -184,10 +184,10 @@
       }
       if (run) lay(...run,y0,y1);
     }
-    /** A steel frame round an opening, and a sill if it starts above the floor. */
-    function frame(axis,at,[a,b,lo,hi],thick,mat=M.dark){
-      const t=thick+.08, mid=(a+b)/2, bar=(u,y,w,h)=>axis==='x'?block(mat,u,y,at,w,h,t):block(mat,at,y,u,t,h,w);
-      bar(a+.04,lo,.1,hi-lo); bar(b-.04,lo,.1,hi-lo); bar(mid,hi-.08,b-a,.1); if (lo>.3 && lo!==DECK) bar(mid,lo-.02,b-a,.08);
+    /** The frame round an opening: green, as on every map, where one can go. */
+    function frame(axis,at,hole,thick){
+      const sill=hole[2]>.3&&hole[2]!==DECK; wayThrough(axis,at,hole,thick,{sill});
+      for (let i=sill?4:3;i;i--) dice();                      // rolls the old steel frames took: without them all the stock would change
     }
     /* outer walls: brick to 2.4 m, steel sheets above, with a row of glass high up on the two sunny sides */
     const WEST=[[-9.5,-.6],[.6,9.5]], SOUTH=[[-19,-15],[-9,-5],[5,9],[15,19]];
@@ -234,10 +234,10 @@
     const S1=[[-16.2,-13.8,0,2.5],[-6,-1,0,4.1],[14,16.5,0,2.5]], S2=[[-20.4,-18,0,2.5],[2.5,7,0,3.8],[14,16.5,0,2.5],[19.8,22,DECK,6]];
     wall('x',12,X0,X1,0,2.4,.5,MAT.wall,S1); wall('x',12,X0,X1,2.4,ROOF,.5,clad,S1);
     wall('x',-12,X0,X1,0,DECK,.5,MAT.wall,S2); wall('x',-12,X0,X1,DECK,ROOF,.5,clad,S2);
-    for (const g of S1) frame('x',12,g,.5,g[3]>3?M.yellow:M.dark); for (const g of S2) frame('x',-12,g,.5,g[3]===3.8?M.yellow:M.dark);
+    for (const g of S1) frame('x',12,g,.5); for (const g of S2) frame('x',-12,g,.5);
     /* cold store: its own lining and low ceiling */
     const door=[-21,-18,0,2.9];
-    wall('z',-4,Z0,-12.25,0,ROOF,.5,clad,[door]); frame('z',-4,door,.5,M.yellow);
+    wall('z',-4,Z0,-12.25,0,ROOF,.5,clad,[door]); frame('z',-4,door,.5);
     wall('z',-4.3,Z0,-12.25,0,4.2,.1,cold,[door]); wall('z',X0+.05,Z0,-12.25,0,4.2,.1,cold); wall('x',Z0+.05,X0,-4.25,0,4.2,.1,cold); wall('x',-12.3,X0,-4.25,0,4.2,.1,cold,[S2[0]]);
     solid(18,.3,15.9,-13,4.2,-20.05,cold,{collide:false,ground:false,ceiling:true});
 
@@ -323,6 +323,7 @@
       for (let i=0;i<3;i++){
         const mid=z0+(i+.5)*BAY, through=open.includes(i);
         addCollider(x,through?2.05:0,mid,1.12,(through?ROOF-2.05:ROOF),BAY-(through?.1:0));
+        if (through) for (const s of [-.5,.5]) wayThrough('z',x+s,[mid-BAY/2+.06,mid+BAY/2-.06,0,2.07],.05);
         if (!through) mapRects.push({x,z:mid,w:1.1,d:BAY,c:'#5a6068'});
         for (const [k,y] of [0,...LEVELS].entries()) for (const s of [-.66,.66]){
           if (!k && through || k && dice()<.2) continue;
@@ -339,7 +340,7 @@
     for (const [x,z,h,kind] of [[-3.3,18.3,1.5,'card'],[-2,18.5,1,'tub'],[-3.5,19.6,.8,'wrap'],[5.6,15.1+1.9,1.35,'wrap'],[6.9,17.2,1.35,'card'],[5.9,21.2,.9,'tub'],[-20.9,26.8,1.4,'wrap'],[-20.9,25.5,1,'card'],[-12,26.9,1.2,'card'],[2.2,26.9,1.1,'wrap'],[11.9,26.9,1.4,'card'],[20.9,16.4,1.3,'tub'],[20.9,17.7,1.5,'card'],[-20.9,14.2+3.1,1.2,'card']]) stack(x,z,h,kind);
     for (const x of [-17,-7,7,17]){                           // shut doors
       for (let i=0;i<19;i++) block(M.steel,x,.06+i*.19,Z1-.06,3.6,.165,.09,0,.92);
-      block(M.dark,x-1.9,0,Z1-.08,.2,3.8,.2,0,1); block(M.dark,x+1.9,0,Z1-.08,.2,3.8,.2,0,1); block(M.dark,x,3.66,Z1-.14,4.2,.5,.34,0,1);
+      block(M.dark,x-1.9,0,Z1-.08,.2,3.8,.2,0,1); block(M.dark,x+1.9,0,Z1-.08,.2,3.8,.2,0,1); block(M.dark,x,3.66,Z1-.14,4.2,.5,.34,0,1); noWay('x',Z1-.13,[x-1.8,x+1.8,0,3.6],.05,[1.1]);
       for (const s of [-2.35,2.35]){ put(CYL,M.yellow,x+s,.5,27.1,.11,1,.11,0,0,0,1); put(CYL,M.black,x+s,.62,27.1,.113,.16,.113); addCollider(x+s,0,27.1,.24,1,.24); hit('steel',x+s,0,27.1,.2,1,.2); }
     }
     {                                                         // forklift: these boxes stand in for the model

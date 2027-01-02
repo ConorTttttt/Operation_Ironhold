@@ -25,6 +25,13 @@
   /* Ticks from the press until it leaves the hand, and until the gun is back up after that. */
   const THROW=Object.freeze({wind:15,recover:20,speed:19,lift:2.2,carry:.5});
   const HEAL=Object.freeze({ticks:180,health:60});
+  /* Health comes back by itself after `wait` ticks without being hurt, `each` a tick, up to `full`. Armour
+   * doesn't, and nor does the extra health of a mode. Against soldiers, who don't heal, the wait is longer. */
+  const REGEN=Object.freeze({wait:Object.freeze({pvp:300,coop:480}),each:.2,full:100});
+  /** Someone's health one tick later. calm: ticks since they were last hurt. most: their full health, if a mode changed it. */
+  function regrow(hp,calm,mode,most=REGEN.full){
+    const top=Math.min(REGEN.full,most);return hp<=0||hp>=top||calm<REGEN.wait[mode]?hp:Math.min(top,hp+REGEN.each);
+  }
   const BLAST=Object.freeze({fuse:150,damage:150,full:1.5,reach:7,raise:.3,shown:20});
   const CLOUD=Object.freeze({fuse:180,least:45,radius:3.6,rise:1.3,grow:70,burn:720,fade:100,density:2.2,hides:2.3,most:6});
   const BALL=.06,GRAVITY=-16,MAX_ITEMS=12;
@@ -152,5 +159,5 @@
   }
   /* A blast is told of like a shot, numbered well above any gun's shots. */
   const BLAST_SEQ=1e9,blastSeq=id=>BLAST_SEQ+id,isBlast=seq=>seq>=BLAST_SEQ;
-  return Object.freeze({GEAR,FRAG,SMOKE,validGear,SUPPLY,THROW,HEAL,BLAST,CLOUD,MAX_ITEMS,cloudAt,clouds,smokeBetween,hidden,blastDamage,Field,View,blastSeq,isBlast});
+  return Object.freeze({GEAR,FRAG,SMOKE,validGear,SUPPLY,THROW,HEAL,REGEN,regrow,BLAST,CLOUD,MAX_ITEMS,cloudAt,clouds,smokeBetween,hidden,blastDamage,Field,View,blastSeq,isBlast});
 });

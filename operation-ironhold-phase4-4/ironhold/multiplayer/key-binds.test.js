@@ -7,7 +7,7 @@ const store=text=>({text,getItem(){return this.text??null;},setItem(_,v){this.te
 test('the usual keys are the ones the game always had',()=>{
   const b=K.create(store());
   const want={KeyW:'forward',KeyS:'back',KeyA:'left',KeyD:'right',Space:'jump',ShiftLeft:'sprint',ControlLeft:'crouch',KeyC:'crouch',
-    Mouse0:'fire',Mouse2:'aim',KeyR:'reload',KeyV:'mode',KeyF:'knife',KeyG:'grenade',KeyQ:'medkit',KeyE:'pickup',Digit1:'gun1',Digit2:'gun2',Digit3:'gun3',Digit4:'gun4',WheelDown:'next',WheelUp:'previous'};
+    Mouse0:'fire',Mouse2:'aim',KeyR:'reload',KeyV:'mode',KeyF:'knife',KeyG:'grenade',KeyQ:'medkit',KeyE:'pickup',KeyL:'loadout',Digit1:'gun1',Digit2:'gun2',Digit3:'gun3',Digit4:'gun4',WheelDown:'next',WheelUp:'previous'};
   assert.deepEqual({...b.byCode},want);
   for(const [right,left] of [['ShiftRight','ShiftLeft'],['ControlRight','ControlLeft']])assert.equal(K.codeOf({code:right}),left);
 });

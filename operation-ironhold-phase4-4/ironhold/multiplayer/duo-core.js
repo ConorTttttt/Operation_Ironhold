@@ -275,7 +275,7 @@
       this.inputBuffer=bufferInputs?Object.fromEntries(ids.filter(id=>id!==host).map(id=>[id,new InputBuffer()])):{};
       // The host player is only buffered when their page predicts movement too.
       if(bufferHost)this.inputBuffer[host]=new InputBuffer();
-      this.drops=[];this.nextDrop=1;this.keyBefore={};this.swapped=new Set();this.stabBy={}; // stabBy: until when a press of the knife key waits for free hands
+      this.drops=[];this.nextDrop=1;this.keyBefore={};this.swapped=new Set();this.stabBy={};this.coming={};this.hurtAt=each(()=>0); // coming: what each player chose during the match, for their next life. hurtAt: the tick of their last wound. stabBy: until when a press of the knife key waits for free hands
       this.tick=0;this.score=each(()=>0);this.state='lobby';this.away=new Set();this.fallen=new Set(); // fallen: away, and already out of this wave
       this.ready=each(()=>false);this.countdownTicks=0;this.matchTicks=this.rules.matchTicks;
     }
@@ -342,6 +342,7 @@
         Object.assign(own,p);this.score[id]=s.score[id];this.ready[id]=true;
         // How often each has pressed jump, reload or throw so far is only known from their next input.
         this.actionCounters[id]=null;
+        this.hurtAt[id]=s.tick; // nor when they were last hurt, so the wait starts again
       }
       Object.assign(this,{tick:s.tick,state:s.state,reason:s.reason,matchTicks:s.remainingTicks,countdownTicks:s.countdownTicks,overtime:!!s.overtime});
       this.away=new Set(s.away||[]);
@@ -371,24 +372,30 @@
       if(this.ids.every(i=>this.ready[i])&&this.state==='lobby'){this.state='countdown';this.countdownTicks=120;}
       return true;
     }
-    /** The four guns a player chose and what is fitted to them, before the match only. In gun game nobody can choose. */
+    /** Chosen while the match is on: the life they have now keeps what it started with. */
+    forNextLife(id,what){this.coming[id]={...this.coming[id],...what};return true;}
+    /** The four guns a player chose and what is fitted to them. In gun game nobody can choose. During a match they
+     *  come with the next life, and so do skins and grenades. */
     setGuns(id,guns,kit=null){
       const p=this.players[id];
-      if(!p||this.rules.ladder||!['lobby','countdown'].includes(this.state)||!Arsenal.validPick(guns)||kit&&!Arsenal.validKit(kit,guns))return false;
+      if(!p||this.rules.ladder||this.state==='finished'||!Arsenal.validPick(guns)||kit&&!Arsenal.validKit(kit,guns))return false;
       if(this.rules.quiet)({guns,kit}=Arsenal.quiet(guns,kit));
+      if(this.state==='playing')return this.forNextLife(id,{guns:[...guns],kit:kit?[...kit]:null});
       const {inventory,mag,reserve,guns:own,kit:fitted}=createPlayer(0,0,Arsenal.isDefault(guns)?null:guns,kit?.some(Boolean)?kit:null);
       delete p.guns;delete p.kit;Object.assign(p,{inventory,mag,reserve,weapon:0},own&&{guns:own},fitted&&{kit:fitted});return true;
     }
-    /** The skin on each of a player's four guns, before the match only. Looks only, so every mode has them. */
+    /** The skin on each of a player's four guns. Looks only, so every mode has them. */
     setSkins(id,skins){
       const p=this.players[id];
-      if(!p||!['lobby','countdown'].includes(this.state)||!Skins.validSkins(skins))return false;
+      if(!p||this.state==='finished'||!Skins.validSkins(skins))return false;
+      if(this.state==='playing')return this.forNextLife(id,{skins:[...skins]});
       if(skins.some(Boolean))p.skins=[...skins];else delete p.skins;return true;
     }
-    /** Which grenade a player brings: a number in items.js. Before the match only, like the guns. */
+    /** Which grenade a player brings: a number in items.js. */
     setGear(id,gear){
       const p=this.players[id];
-      if(!p||!['lobby','countdown'].includes(this.state)||!Items.validGear(gear))return false;
+      if(!p||this.state==='finished'||!Items.validGear(gear))return false;
+      if(this.state==='playing')return this.forNextLife(id,{gear:this.rules.ladder?0:gear});
       p.gear=this.rules.ladder?0:gear;return true;
     }
     /** What every life starts with. */
@@ -407,6 +414,13 @@
         this.spawns[id]=this.chooseSpawn(at(near.length?near:foes),at(alive),places?.length?places:this.spawnPoints);
       }
       Drops.restore(p);delete this.keyBefore[id]; // a gun picked up is lost with the life
+      const chose=this.coming[id];delete this.coming[id];
+      if(chose){
+        const put=(k,list,plain)=>{if(list.every((n,i)=>n===plain[i]))delete p[k];else p[k]=[...list];},none=[0,0,0,0];
+        if(chose.guns){put('guns',chose.guns,Arsenal.DEFAULT);put('kit',chose.kit||none,none);}
+        if(chose.skins)put('skins',chose.skins,none);
+        if(chose.gear!==undefined)p.gear=chose.gear;
+      }
       for(const k of ['pace','most','only','shield','blade'])delete p[k];delete this.stabBy[id];
       const next=createPlayer(this.spawns[id].x,this.spawns[id].z,p.guns,p.kit);
       Object.assign(p,next,{y:this.spawns[id].y||0,yaw:this.spawns[id].yaw||0,lifeId:p.lifeId+1,kills:p.kills,deaths:p.deaths,gear:p.gear});this.restock(id);
@@ -440,6 +454,7 @@
           if((this.mode==='pvp'||this.rules.waves)&&p.respawnAt&&this.tick>=p.respawnAt)this.respawn(id);
           continue;}
         if(p.shield&&this.tick>=p.shield.until)this.endProtection(id);
+        if(this.onThrow)p.hp=Items.regrow(p.hp,this.tick-this.hurtAt[id],this.mode,p.most); // a page that only predicts leaves it to the host
         if(p.throwAt&&this.tick>=p.throwAt){p.throwAt=0;this.onThrow?.(id,p);}
         if(p.knifeAt&&this.tick>=p.knifeAt){p.knifeAt=0;this.onStab?.(id,p);}
         if(p.reloadUntil&&this.tick>=p.reloadUntil){
@@ -556,6 +571,7 @@
       const p=this.players[id];if(!p||!finite(damage)||damage<0||damage>500||!p.alive||p.shield||
         (attacker!==id&&this.players[attacker]&&!this.areEnemies(attacker,id)))return false;
       if(this.logic?.harm)damage=this.logic.harm(this,id,damage,attacker);
+      if(damage>0)this.hurtAt[id]=this.tick;
       const absorbed=Math.min(p.armor,damage*.5);p.armor-=absorbed;p.hp=Math.max(0,p.hp-(damage-absorbed));
       if(p.hp===0){p.alive=false;p.deaths++;if(!this.rules.ladder&&this.rules.drops!==false)this.dropFrom(p);if(attacker!==id&&this.players[attacker]){
         this.score[attacker]++;const killer=this.players[attacker];killer.kills++;

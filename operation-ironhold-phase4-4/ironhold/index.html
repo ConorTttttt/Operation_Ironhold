@@ -187,13 +187,15 @@
   .slot.act{color:#fff;border-right-color:var(--amber);background:rgba(255,179,64,.10);}
 
   /* killfeed */
-  #feed{position:absolute;right:26px;top:26px;display:flex;flex-direction:column;gap:4px;align-items:flex-end;}
-  .kf{display:flex;align-items:center;gap:9px;padding:5px 11px;font-size:12px;font-weight:700;letter-spacing:.07em;min-height:30px;box-sizing:border-box;
-    background:rgba(6,9,12,.74);border-right:2px solid var(--amber);animation:kfin .22s ease-out;}
+  #feed{position:absolute;right:26px;top:26px;z-index:1;display:flex;flex-direction:column;gap:5px;align-items:flex-end;
+    font-size:clamp(14px,min(2.2vh,1.25vw),34px);}   /* everything in a line grows with the window */
+  .kf{display:flex;align-items:center;gap:.65em;padding:.3em .8em;font-weight:800;letter-spacing:.04em;min-height:2.3em;box-sizing:border-box;white-space:nowrap;text-shadow:0 1px 3px #000;
+    background:rgba(6,9,12,.84);border-right:2px solid var(--amber);animation:kfin .22s ease-out;}
   .kf .me{color:var(--amber);}
   .kf .vic{color:#ff7a70;} .kf .mate{color:#4bb4ff;}
-  .kf .ic{opacity:.95;display:flex;}
-  .kf .gun{width:64px;height:20px;background:#eef2f5;-webkit-mask:center/contain no-repeat;mask:center/contain no-repeat;}
+  .kf .ic{display:flex;} .kf .ic svg{height:1.6em;width:auto;}
+  .kf.mine{box-shadow:inset 0 0 0 2px rgba(255,179,64,.75);} .kf.mine.lost{box-shadow:inset 0 0 0 2px rgba(255,122,112,.85);}
+  .kf .gun{width:5em;height:1.6em;background:#eef2f5;-webkit-mask:center/contain no-repeat;mask:center/contain no-repeat;}
   .kf.lost{border-right-color:#ff7a70;}
   @keyframes kfin{from{opacity:0;transform:translateX(24px)}to{opacity:1;transform:none}}
   .kf.out{opacity:0;transform:translateX(24px);transition:all .3s ease-in;}
@@ -263,6 +265,9 @@
   #deathTitle{font-size:54px;line-height:1;font-weight:900;letter-spacing:.2em;padding-left:.2em;color:#ff4d42;}
   #deathBy{margin-top:13px;font-size:15px;font-weight:700;letter-spacing:.14em;color:#fff;} #deathBy:empty{display:none;}
   #deathNext{margin-top:11px;font-size:13px;font-weight:600;letter-spacing:.08em;color:#dfe6ec;} #deathNext:empty{display:none;}
+  #deathGuns{margin-top:13px;font-size:12px;font-weight:600;letter-spacing:.14em;color:rgba(223,230,236,.8);} #deathGuns b{color:#ffb340;margin-right:5px;} #deathGuns[hidden]{display:none;}
+  .rearmNote{display:none;margin-top:9px;font-size:12px;font-weight:600;letter-spacing:.12em;color:#ffb340;}
+  .rearming .rearmNote{display:block;} .rearming #pause{visibility:hidden;} .rearming #skinBtn,.rearming #mapRow,.rearming .screen [data-menu]{display:none;}
   #deathBar{display:none;width:230px;height:4px;margin:10px auto 0;background:rgba(255,255,255,.2);} #deathBar.on{display:block;}
   #deathBar span{display:block;height:100%;background:#fff;transform-origin:left;}
   #hud.dead #gunMsg{top:64%;}
@@ -432,6 +437,7 @@
   .key kbd{font-family:inherit;font-size:9.5px;font-weight:700;letter-spacing:.06em;padding:4px 0;text-align:center;
     background:rgba(223,230,236,.06);border:1px solid rgba(223,230,236,.18);border-bottom-width:2px;color:#e8eef3;
     overflow-wrap:anywhere;}
+  .key .way-open{border:2px solid #35a662;}
   .cta{margin-top:clamp(10px,2vh,20px);font-size:17px;letter-spacing:.2em;font-weight:800;color:#14171a;
     padding:clamp(11px,1.7vh,16px) 44px;background:#ffb340;animation:pulse 2.1s ease-in-out infinite;}
   @keyframes pulse{50%{box-shadow:0 0 34px rgba(255,179,64,.45);}}
@@ -491,8 +497,10 @@
   .visual-heading button:hover{color:#ffcb77;}
   #pause .set-panel{margin-top:12px;}
   /* the start column is already full height, so this sits in the free corner */
-  .gfx-panel details{margin-top:9px;} .gfx-panel summary{font-size:9px;letter-spacing:.1em;color:#a1b4c3;cursor:pointer;}
-  .gfx-panel summary:hover,.gfx-panel summary:focus-visible{color:#ffcb77;}
+  .set-panel details{margin-top:9px;} .set-panel summary{font-size:9px;letter-spacing:.1em;color:#a1b4c3;cursor:pointer;}
+  .set-panel summary:hover,.set-panel summary:focus-visible{color:#ffcb77;}
+  .set-panel .cross-set label{grid-template-columns:64px 1fr 92px;}
+  .cross-set canvas{position:static;display:block;width:100%;height:64px;margin-top:8px;}
   @media(max-height:900px){#startScreen .col:has(.gfx-panel details[open]) :is(.keys,.hint){display:none;}}   /* makes room for the list */
   #startScreen .set-panel:not(.gfx-panel){position:absolute;right:30px;bottom:52px;width:330px;z-index:2;}
   @media(max-width:899px){#startScreen .set-panel:not(.gfx-panel){display:none;}}  /* still in the pause menu */
@@ -586,7 +594,7 @@
   <div id="feed"></div>
   <div id="killMsg"></div>
   <div id="gunMsg"></div>
-  <div id="deathCard" role="status" aria-live="polite"><div id="deathTitle">YOU DIED</div><div id="deathBy"></div><div id="deathNext"></div><div id="deathBar"><span></span></div></div>
+  <div id="deathCard" role="status" aria-live="polite"><div id="deathTitle">YOU DIED</div><div id="deathBy"></div><div id="deathNext"></div><div id="deathBar"><span></span></div><div id="deathGuns" hidden><b data-key-name="loadout"></b> CHANGE LOADOUT</div></div>
   <div id="comms"></div>
 
   <div id="vitals">
@@ -621,6 +629,7 @@
 </div>
 
 <div id="pause"><div class="t">PAUSED</div><div class="s" id="resumeHint" tabindex="-1">CLICK OUTSIDE SETTINGS TO RESUME</div>
+  <button type="button" class="btn" id="rearmBtn" hidden>CHANGE LOADOUT</button>
   <a class="btn" href="/" data-menu hidden>MAIN MENU</a>
   <div class="visual-panel set-panel gfx-panel" data-visual-panel>
     <div class="visual-heading">GRAPHICS <span data-graphics-current>MEDIUM</span></div>
@@ -630,7 +639,7 @@
       <button type="button" data-graphics="high" aria-pressed="false">HIGH</button>
       <button type="button" data-graphics="ultra" aria-pressed="false">ULTRA</button>
     </div>
-    <details><summary>CHOOSE EACH ONE</summary>
+    <details name="pauseMore"><summary>CHOOSE EACH ONE</summary>
       <label>MOST SHARPNESS <input type="range" data-gfx="sharp"><output></output></label>
       <label>SMOOTH EDGES <input type="range" data-gfx="edges"><output></output></label>
       <label>SHADOWS <input type="range" data-gfx="shadows"><output></output></label>
@@ -648,6 +657,13 @@
     <label>STICK UP LOOKS <input type="range" data-set="invert"><output></output></label>
     <label>FIELD OF VIEW <input type="range" data-set="fov"><output></output></label>
     <label>VOLUME <input type="range" data-set="volume"><output></output></label>
+    <details class="cross-set" name="pauseMore"><summary>CROSSHAIR</summary>
+      <canvas data-cross-preview aria-hidden="true"></canvas>
+      <label>STYLE <input type="range" data-set="crossStyle"><output></output></label>
+      <label>COLOUR <input type="range" data-set="crossColour"><output></output></label>
+      <label>SIZE <input type="range" data-set="crossSize"><output></output></label>
+      <div class="visual-note">The gap always shows how far off your shots can land.</div>
+    </details>
     <div class="visual-buttons"><button type="button" data-keys-open>CHANGE KEYS</button></div>
   </div>
 </div>
@@ -676,6 +692,7 @@
       <div class="key"><kbd data-key-name="medkit">Q</kbd> <span>MEDICAL KIT</span></div>
       <div class="key"><kbd data-key-name="pickup">E</kbd> <span>TAKE A DROPPED GUN</span></div>
       <div class="key"><kbd data-key-name="pause">ESC</kbd> <span>PAUSE</span></div>
+      <div class="key"><kbd class="way-open">GREEN EDGE</kbd> <span>WAY THROUGH · RED-WHITE: NONE</span></div>
     </div>
     <div class="visual-panel set-panel gfx-panel" data-visual-panel>
       <div class="visual-heading">GRAPHICS <span data-graphics-current>MEDIUM</span></div>
@@ -704,6 +721,13 @@
     <label>STICK UP LOOKS <input type="range" data-set="invert"><output></output></label>
     <label>FIELD OF VIEW <input type="range" data-set="fov"><output></output></label>
     <label>VOLUME <input type="range" data-set="volume"><output></output></label>
+    <details class="cross-set"><summary>CROSSHAIR</summary>
+      <canvas data-cross-preview aria-hidden="true"></canvas>
+      <label>STYLE <input type="range" data-set="crossStyle"><output></output></label>
+      <label>COLOUR <input type="range" data-set="crossColour"><output></output></label>
+      <label>SIZE <input type="range" data-set="crossSize"><output></output></label>
+      <div class="visual-note">The gap always shows how far off your shots can land.</div>
+    </details>
     <div class="visual-buttons"><button type="button" data-keys-open>CHANGE KEYS</button></div>
   </div>
 </div>
@@ -711,6 +735,7 @@
 <div class="screen hide" id="armoury">
   <div class="eyebrow">ARMOURY</div>
   <div class="title">CHOOSE YOUR GUNS</div>
+  <div class="rearmNote"></div>
   <div class="rule"></div>
   <div id="mapRow" role="group" aria-label="Map" hidden></div>
   <div id="gearRow"></div>
@@ -721,6 +746,7 @@
 <div class="screen hide" id="fitting">
   <div class="eyebrow">ARMOURY</div>
   <div class="title">ATTACHMENTS</div>
+  <div class="rearmNote"></div>
   <div id="fitTabs" role="group" aria-label="Your guns"></div>
   <div id="fitMain">
     <div id="fitView"><strong></strong><em role="status"></em><canvas aria-hidden="true"></canvas></div>
@@ -925,7 +951,7 @@ const SFX = (function(){
   const SOUNDS = {                          // name: how many recordings there are of it
     rifle:4, shotgun:3, pistol:4, sniper:3, rifle_far:2, shotgun_far:2, pistol_far:2, sniper_far:2,
     step_concrete:5, step_metal:5, step_wood:5, land:4,
-    hit_concrete:4, hit_metal:4, hit_wood:4, hit_flesh:4, kill:2, shell:3, shotgun_shell:3,
+    hit_concrete:4, hit_metal:4, hit_wood:4, hit_flesh:4, headshot:3, kill:2, shell:3, shotgun_shell:3,
     rifle_magout:0, rifle_magin:0, rifle_bolt:0, rifle_dry:0, rifle_draw:0, rifle_select:0,
     pistol_magout:0, pistol_magin:0, pistol_bolt:0, pistol_dry:0,
     shotgun_back:0, shotgun_forward:0, shotgun_dry:0,
@@ -972,8 +998,17 @@ const SFX = (function(){
     master = ctx.createGain();
     /* wide open, except while this player is dead */
     ears = ctx.createBiquadFilter(); ears.type='lowpass'; ears.Q.value=.5; ears.frequency.value=ctx.sampleRate/2;
-    own = ctx.createGain(); own.connect(output);
-    master.connect(comp); comp.connect(ears); ears.connect(output); output.connect(ctx.destination);
+    own = ctx.createGain();
+    /* The compressor never hears what goes straight to `own`, so the two together can go past
+       full scale. This leaves everything up to .85 alone and bends the rest over below 1.12,
+       which LOUDNESS brings to .95. A shaper's curve only covers -1 to 1, hence the halving. */
+    const sum = ctx.createGain(), bend = ctx.createWaveShaper(); sum.gain.value = .5;
+    bend.curve = Float32Array.from({length:4097}, (_,i) => {
+      const x = i/1024-2, a = Math.abs(x);
+      return a<.85 ? x : Math.sign(x)*(.85+.27*Math.tanh((a-.85)/.27));
+    });
+    own.connect(sum); ears.connect(sum); sum.connect(bend); bend.connect(output);
+    master.connect(comp); comp.connect(ears); output.connect(ctx.destination);
 
     const len = ctx.sampleRate*2;
     noiseBuf = ctx.createBuffer(1,len,ctx.sampleRate);
@@ -1105,7 +1140,7 @@ const SFX = (function(){
     let prev=null;
     for (const n of nodes){ if (prev) prev.connect(n); prev=n; }
     if (o.at) prev = placed(prev, o.at, o.precise);
-    prev.connect(master);
+    prev.connect(o.dry ? own : master);
     if (o.verb && verbSend){
       const s = ctx.createGain(); s.gain.value = o.verb;
       prev.connect(s); s.connect(verbSend);
@@ -1199,7 +1234,7 @@ const SFX = (function(){
     const d = away(at), far = clamp((d-8)/34, 0, 1), wall = behindWall(at);
     const loud = level / (1 + d/(NEW[kind]?.suppressed ? 9 : 22)) * (wall?0.62:1), o = {at, precise:true, rate, delay:d/340};
     const near = play(kind, {...o, gain:loud*Math.sqrt(1-far), verb:.18, lp:wall?1500:0});
-    const distant = play(kind+'_far', {...o, gain:loud*1.25*Math.sqrt(far), verb:.25, lp:wall?1300:0});
+    const distant = play(kind+'_far', {...o, gain:loud*1.6*Math.sqrt(far), verb:.25, lp:wall?1300:0});
     if (!near || !distant) madeUpShot(kind, at, loud/level);
   }
   function madeUpShot(kind, at, vol=1){
@@ -1400,7 +1435,9 @@ const SFX = (function(){
     tone({type:'sine',f0:120,f1:48,dur:.12,gain:.26*v,at});
     noise({type:'bandpass',freq:1500,sweep:420,gain:.20*v,dur:.11,atk:.004,at,delay:.02});
   }
+  /** This player's shot landing. A headshot rings off the helmet, just behind the shot so that it isn't buried. */
   function hitBeep(head){
+    if (head && play('headshot', {gain:.62, delay:.045, vary:.03, verb:.10})) return;
     noise({type:'highpass',freq:5200,gain:.10,dur:.014,atk:.0005});
     tone({type:'sine',f0:head?1900:1350,dur:.045,gain:.13});
     if (head) tone({type:'sine',f0:2550,dur:.05,gain:.11,delay:.045});
@@ -1434,9 +1471,15 @@ const SFX = (function(){
     const f = ears.frequency, t = ctx.currentTime;
     f.cancelScheduledValues(t); f.setValueAtTime(f.value, t); f.exponentialRampToValueAtTime(on?480:ctx.sampleRate/2, t+(on?.5:.2));
   }
-  function heartbeat(){
-    tone({type:'sine',f0:62,f1:34,dur:.16,gain:.42,lp:180});
-    tone({type:'sine',f0:52,f1:30,dur:.20,gain:.30,lp:180,delay:.20});
+  /** Two thumps. much: 0 to 1, how near to dying. Past the compressor, so gunfire doesn't push it down, and
+      with a part that is high enough for small speakers. */
+  function heartbeat(much=1){
+    const v = .5+.34*much;
+    for (const [delay, g, f] of [[0,1,1],[.19,.72,.86]]){
+      tone({type:'sine',f0:74*f,f1:38*f,dur:.20,gain:.62*g*v,delay,dry:true});
+      tone({type:'triangle',f0:170*f,f1:72*f,dur:.13,gain:.34*g*v,lp:420,delay,dry:true});
+      noise({type:'lowpass',freq:260,gain:.20*g*v,dur:.07,atk:.003,delay,dry:true});
+    }
   }
   function damageTaken(){
     play('hit_flesh', {gain:.50, rate:.9});
@@ -2846,6 +2889,44 @@ function addTurned(px, pz, ry, x0, x1, z0, z1, h, tile=0.5){
     addCollider(px+lx*c+lz*s, 0, pz-lx*s+lz*c, W, h, D);
   }
 }
+/* -------------------------------------------------------------------------
+   Signs of where one can go, the same on every map. Green edges: you fit through here. A green
+   sill: climb through. Red and white boards: it may look like a way through, but it isn't.
+   Only looks: nothing here stops anyone or anything. Holes are [from, to, bottom, top] in a wall
+   along 'x' or 'z' at `at`. tools/check-openings.cjs tries every one of them with the real movement.
+   ------------------------------------------------------------------------- */
+const wayMarks = {open:[], shut:[]};
+function wayThrough(along, at, hole, thick=.3, {sill=false, top=true, sides=[1,1]}={}){ wayMarks.open.push({along, at, hole, thick, sill, top, sides}); }
+function noWay(along, at, hole, thick=.1, heights=[.5,1.2]){ wayMarks.shut.push({along, at, hole, thick, heights}); }
+function drawWayMarks(){
+  const green = [], boards = [];
+  const bar = (list, {along, at}, u, y, w, h, d) => {
+    const g = along==='x' ? new THREE.BoxGeometry(w,h,d) : new THREE.BoxGeometry(d,h,w);
+    if (along==='x') g.translate(u,y+h/2,at); else g.translate(at,y+h/2,u);
+    if (list===boards){                                    // stripes lean, and are as wide on every board
+      const p = g.attributes.position, uv = g.attributes.uv;
+      for (let i=0;i<p.count;i++) uv.setXY(i, ((along==='x'?p.getX(i):p.getZ(i))+p.getY(i))/.44, .5);
+    }
+    list.push(g);
+  };
+  for (const m of wayMarks.open){
+    const [a,b,lo,hi] = m.hole, t = m.thick+.13, mid = (a+b)/2;
+    if (m.sides[0]) bar(green, m, a+.03, lo, .09, hi-lo, t); if (m.sides[1]) bar(green, m, b-.03, lo, .09, hi-lo, t);
+    if (m.top) bar(green, m, mid, hi-.06, b-a+.03, .09, t);
+    if (m.sill) bar(green, m, mid, lo-.03, b-a+.14, .05, t+.04);
+    else bar(green, m, mid, lo+.004, b-a-.2, .012, t+.16);  // painted across the threshold
+  }
+  for (const m of wayMarks.shut) for (const h of m.heights) bar(boards, m, (m.hole[0]+m.hole[1])/2, m.hole[2]+h, m.hole[1]-m.hole[0], .17, m.thick);
+  /* a little light of their own, as reflective paint has, so that they show at night and in dark rooms */
+  const mesh = (list, mat, name) => {
+    if (!list.length) return; mat.name = name;
+    const m = new THREE.Mesh(mergeGeoms(list), mat); m.receiveShadow = true; scene.add(m);
+  };
+  mesh(green, new THREE.MeshStandardMaterial({color:sRGB(0x24814a), emissive:sRGB(0x1f9a4c), emissiveIntensity:.13, roughness:.6, metalness:0}), 'way');
+  const [c,x] = cvs(64); x.fillStyle = '#e9e6de'; x.fillRect(0,0,64,64); x.fillStyle = '#c0261c'; x.fillRect(0,0,32,64);
+  const stripes = finishTex(c,null,true);
+  mesh(boards, new THREE.MeshStandardMaterial({map:stripes, emissive:0xffffff, emissiveMap:stripes, emissiveIntensity:.14, roughness:.6, metalness:0}), 'noway');
+}
 /**
  * One InstancedMesh per tint. r128 declares vColor for USE_INSTANCING_COLOR but
  * only multiplies it into diffuse under USE_COLOR, so setColorAt() alone is a
@@ -3268,6 +3349,7 @@ if (YARD){
     for (let i=0;i<17;i++)
       dput(B, MSHUT, T3(sx, 0.24+i*0.19, sz-0.14, 4.7, 0.155, 0.09));
     dput(B, MTRIM, T3(sx, 3.44, sz-0.16, 5.2, 0.30, 0.24));
+    noWay('x', sz-.2, [sx-2.35,sx+2.35,0,3], .05, [1.1]);
     /* bay number plate */
     dput(B, MTRIM, T3(sx-3.1, 3.0, sz-0.10, 0.9, 0.6, 0.06));
   }
@@ -3400,6 +3482,13 @@ if (YARD || MAP.containers?.length){
     mapRects.push({x, z, w, d:l, c:'#5a6068'});
     return { x, y:y+CH/2, z, rotY:turn*PI/2, color:CONTAINER_COLORS[c], c };
   });
+  /* two boxes end to end or side by side with too little between them for anyone: both mouths are boarded */
+  for (const [i,[x,y,z,turn]] of list.entries()) for (const [X,Y,Z,Turn] of list.slice(i+1)){
+    if (y || Y || turn%2!==Turn%2) continue;
+    const w = turn%2 ? CL : CW, l = turn%2 ? CW : CL, dx = Math.abs(X-x), dz = Math.abs(Z-z), gx = dx-w, gz = dz-l;
+    if (dx<.3 && gz>.1 && gz<.72) for (const s of [-1,1]) noWay('z', (x+X)/2+s*(w/2-.1), [(z+Z-gz)/2,(z+Z+gz)/2,0,CH]);
+    if (dz<.3 && gx>.1 && gx<.72) for (const s of [-1,1]) noWay('x', (z+Z)/2+s*(l/2-.1), [(x+X-gx)/2,(x+X+gx)/2,0,CH]);
+  }
   const firstBox = scene.children.length;
   instancedByColor(geo, MAT.container, entries);
 
@@ -3552,7 +3641,7 @@ if (YARD){
   box(0.35,3.2,6.4, x+3.0,0.25,z, MAT.wall,{map:'#3b4147'});
   box(2.0,3.2,0.35, x-2.2,0.25,z+3.0, MAT.wall,{map:'#3b4147'});
   box(6.6,0.3,6.6, x,3.45,z, MAT.darkMetal,{collide:false,ground:true,ceiling:true});
-  box(2.4,1.4,0.2, x+1.2,1.5,z+3.0, MAT.glassBroke,{collide:false,solid:false,cast:false});
+  wayThrough('x', z+3.0, [x-1.2,x+2.82,.25,3.45], .35);
 }
 
 /* ---- concrete jersey barriers ---- */
@@ -3583,6 +3672,7 @@ if (YARD){
   box(0.6, 3.6, 9.0, -8.0, 0, -20.0, MAT.wall, {map:'#3b4147'});
   box(0.6, 3.6, 6.0, -8.0, 0, -8.0,  MAT.wall, {map:'#3b4147'});
   box(0.6, 1.1, 3.2, -8.0, 0, -14.0, MAT.concrete, {map:'#3b4147'});
+  wayThrough('z', -8, [-15.5,-12.4,1.1,3.6], .6, {sill:true, top:false, sides:[1,0]}); wayThrough('z', -8, [-12.4,-11,0,3.6], .6, {top:false, sides:[0,1]});
 }
 
 /* Props from here to the contact shadows collide and stop bullets, so both
@@ -4141,8 +4231,10 @@ if (YARD){
 
 /* ---- any other map builds itself, from its own file ---- */
 if (!YARD) MAP.build({THREE, MAT, TEX, HALF, scene, colliders, worldSolid, groundMesh, ceilMesh, mapRects, extraShadows, farOff,
-  box, addCollider, addTurned, instancedByColor, mergeGeoms, metreUVs, TILE_METRES, relief, addGrain, rustMats, scanTyres, tyreShape, clothTex, cardTex,
+  box, addCollider, addTurned, wayThrough, noWay, instancedByColor, mergeGeoms, metreUVs, TILE_METRES, relief, addGrain, rustMats, scanTyres, tyreShape, clothTex, cardTex,
   sRGB, cvs, finishTex, plainTex, loadPicture, rand, randI, pick, rng:()=>rng()});
+
+drawWayMarks();
 
 rng = Math.random;                 // effects and AI go back to plain random
 
@@ -4628,12 +4720,15 @@ const SETTINGS=Object.freeze({
   /* kept as three.js's vertical angle; shown as players know it, across a 16:9 screen */
   fov:{base:75, min:60, max:90, step:1, show:v=>Math.round(Math.atan(Math.tan(v*PI/360)*16/9)*360/PI)+'°',
     apply:v=>{BASE_FOV=v;if(G.paused){fovCur=v;camera.fov=v;camera.updateProjectionMatrix();}}},
-  volume:{base:1, min:0, max:1, step:.05, show:v=>Math.round(v*100)+'%', apply:v=>SFX.setVolume(v)}
+  volume:{base:1, min:0, max:1, step:.05, show:v=>Math.round(v*100)+'%', apply:v=>SFX.setVolume(v)},
+  crossStyle:{base:1, min:0, max:3, step:1, show:v=>CROSS_STYLES[v].name, apply:()=>styleCrosshair()},
+  crossColour:{base:0, min:0, max:5, step:1, show:v=>CROSS_COLOURS[v][0], apply:()=>styleCrosshair()},
+  crossSize:{base:1, min:.5, max:2, step:.25, show:v=>Math.round(v*100)+'%', apply:()=>styleCrosshair()}
 });
 const settings={};
 function setSetting(key,value){
   const s=SETTINGS[key];
-  const v=typeof value==='number'&&Number.isFinite(value)?clamp(value,s.min,s.max):s.base;
+  const v=typeof value==='number'&&Number.isFinite(value)?clamp(s.step===1?Math.round(value):value,s.min,s.max):s.base;
   settings[key]=v;s.apply(v);
   document.querySelectorAll(`[data-set="${key}"]`).forEach(el=>{el.value=v;el.nextElementSibling.textContent=s.show(v);});
 }
@@ -4648,6 +4743,7 @@ function loadSettings(){
     for(const key in SETTINGS)setSetting(key,SETTINGS[key].base);saveSettings();}));
   document.addEventListener('pointerlockchange',()=>{if(document.pointerLockElement)document.activeElement?.blur();});
   for(const key in SETTINGS)setSetting(key,saved?.[key]);
+  document.querySelectorAll('.cross-set').forEach(el=>el.addEventListener('toggle',()=>previewCrosshair(el.querySelector('canvas'))));
 }
 
 /* =========================================================================
@@ -5602,13 +5698,13 @@ const WEAPONS = [
     adsFov:38, adsSpread:0.42, adsTime:0.20, noise:36,
     casing:'rifle', build:buildRifle },
   { id:'shotgun', name:'KS-12 PUMP', blurb:'One shot kills up close, then pump', sound:'shotgun',
-    magSize:8, reserve:48, maxReserve:48, damage:20, headMult:1.7,
+    magSize:8, reserve:48, maxReserve:48, damage:25, headMult:1.7,
     rpm:999, auto:false, semiToggle:false, pellets:9, pumpTime:0.62,
     spreadBase:0.070, spreadMax:0.101, spreadShot:0.006, spreadRecover:0.12,
     moveSpread:0.012, airSpread:0.022, crouchMult:0.80,
     recoilKick:0.115, recoilRot:0.165, camPitch:0.040, camYaw:0.009, fovKick:2.6,
     reloadTime:2.75, drawTime:0.72, shakeAmt:0.68, range:60,
-    falloffStart:7, falloffRange:16, falloffMin:0.20,
+    falloffStart:10, falloffRange:20, falloffMin:0.20,
     adsFov:60, adsSpread:0.72, adsTime:0.20, noise:40,
     casing:'shell', build:buildShotgun },
   { id:'pistol', name:'P-9 SIDEARM', blurb:'Quick to draw, a bit of everything', sound:'pistol',
@@ -6074,10 +6170,12 @@ function putBack(w){
   w.vm = null;
 }
 const PICK_KEY = 'ironhold.guns.v1', gunGameLink = /[?&]rules=gungame\b/.test(location.search);
-/** The guns chosen last time. Gun game hands out its own. */
+/** The guns this player chose, now or last time. They may be carrying others: one picked up, or the ones
+    from before a change during a match. Gun game hands out its own. */
+let lastPick = null;
 function savedPick(){
-  let pick = null;
-  try { pick = JSON.parse(localStorage.getItem(PICK_KEY)); } catch(_){}
+  let pick = lastPick;
+  if (!pick) try { pick = JSON.parse(localStorage.getItem(PICK_KEY)); } catch(_){}
   return !gunGameLink && window.IronholdArsenal.validPick(pick) ? pick : [...window.IronholdArsenal.DEFAULT];
 }
 /* Each gun remembers what was fitted to it last, by its id. */
@@ -6098,6 +6196,10 @@ const skinProgress = new window.IronholdAchievements.Progress({read:window.Ironh
 function savedSkin(n){
   const id = savedSkins[GUNS[n].id];
   return Math.max(0, window.IronholdSkins.SKINS.findIndex(s => s.id===id && skinProgress.of(id).open));
+}
+function savePick(pick){
+  lastPick = pick;
+  try { localStorage.setItem(PICK_KEY, JSON.stringify(pick)); } catch(_){}
 }
 const pickedSkins = () => WEAPONS.map(w => w.skin);
 const pickedGuns = () => WEAPONS.map(w => w.number);
@@ -6127,7 +6229,7 @@ function readySkin(w, skin){
     const c = new THREE.Mesh(o.geometry, paintedFor(o.material, w.number, skin)); c.receiveShadow = o.receiveShadow; copies.push(c); vmScene.add(c); } });
   compileHeld(); for (const c of copies) vmScene.remove(c);
 }
-/** The four guns this player uses, by number, one for each key, what is fitted to each, and their skins. Before a match only. */
+/** The four guns this player uses, by number, one for each key, what is fitted to each, and their skins. */
 function chooseGuns(pick, kit = pick.map(savedFit), skins = pick.map(savedSkin)){
   pick.forEach((n, slot) => {
     const was = WEAPONS[slot], w = GUNS[n];
@@ -6421,6 +6523,7 @@ function needSoldierGun(n){
     soldierGuns[n] = gun; dressSoldiers();
     for (const p of dressed) for (const key in p.guns) if (key.split('+')[0]===String(n)) delete p.guns[key];      // was a stand-in
     if (warmed) sendTextures([gun.model]);
+    drawFitScreen();
   });
 }
 needSoldierGun(0);
@@ -6787,7 +6890,7 @@ const player = {
 const G = {
   running:false, over:false, paused:false, started:false,
   time:180, kills:0, headshots:0, shots:0, hits:0, elapsed:0,
-  dmgFlash:0, lowPulse:0, hbTimer:0, killFlash:0,
+  dmgFlash:0, lowPulse:0, beatT:9, killFlash:0,
   grace:GRACE_TIME          // hostiles hold fire while you get your bearings
 };
 
@@ -6810,12 +6913,14 @@ const UI = {
   startScreen:$('startScreen'), endScreen:$('endScreen'), pause:$('pause'), boot:$('boot')
 };
 
+/** From here down the heart is heard and the edges of the screen go red, more so the less there is left. */
+const LOW_HEALTH = 40;
 function updateVitalsUI(){
   UI.hpNum.textContent = Math.max(0,Math.round(player.hp));
   UI.apNum.textContent = Math.max(0,Math.round(player.armor));
   UI.hpFill.style.transform = `scaleX(${clamp(player.hp/(player.most||100),0,1)})`;
   UI.apFill.style.transform = `scaleX(${clamp(player.armor/50,0,1)})`;
-  UI.hpFill.classList.toggle('low', player.hp<=30);
+  UI.hpFill.classList.toggle('low', player.hp<=LOW_HEALTH);
 }
 function updateAmmoUI(){
   const w = WEAPONS[player.weapon], blade = !!player.blade;
@@ -6855,7 +6960,7 @@ function killFeed(victim, head, killer='YOU', lost=killer!=='YOU', gun){
   const el = document.createElement('div'), w = GUNS.find(g => g.id===gun);
   const name = who => `<span class="${who==='YOU'?'me':localMP?.isMate(who)?'mate':'vic'}">${who}</span>`;
   const mask = w && `url(${gunPicture(w)})`;
-  el.className = lost ? 'kf lost' : 'kf';
+  el.className = 'kf' + (lost ? ' lost' : '') + (killer==='YOU' || victim==='YOU' ? ' mine' : '');
   el.innerHTML = name(killer) +
     (gun==='knife' ? `<span class="ic" role="img" aria-label="KNIFE">${KNIFE_ICON}</span>` : w ? `<i class="gun" role="img" aria-label="${w.name}" style="-webkit-mask-image:${mask};mask-image:${mask}"></i>` : `<span class="ic">${gun==='blast'?BLAST_ICON:head?'':SKULL_ICON}</span>`) +
     (head ? `<span class="ic" role="img" aria-label="HEADSHOT">${HEADSHOT_ICON}</span>` : '') + name(victim);
@@ -6865,8 +6970,10 @@ function killFeed(victim, head, killer='YOU', lost=killer!=='YOU', gun){
 function feedNote(text){const el = document.createElement('div'); el.className='kf lost'; el.textContent=text; feedLine(el);}
 function feedLine(el){
   UI.feed.appendChild(el);
-  setTimeout(()=>{ el.classList.add('out'); setTimeout(()=>el.remove(),320); }, 4200);
-  while (UI.feed.children.length>5) UI.feed.firstChild.remove();
+  setTimeout(()=>{ el.classList.add('out'); setTimeout(()=>el.remove(),320); }, 6000);
+  /* six at most, and fewer in a low window, where they would reach the guns */
+  const most = $('slots').getBoundingClientRect().top-8;
+  while (UI.feed.children.length>6 || UI.feed.children.length>2 && UI.feed.getBoundingClientRect().bottom>most) UI.feed.firstChild.remove();
 }
 /** The large line under the crosshair when a duel kill lands, either way. */
 function killMessage(text, detail, lost, at='killMsg'){
@@ -7088,21 +7195,52 @@ const ownDeath = (() => {
 })();
 
 /* =========================================================================
-   Crosshair — four arms around the circle that the next shot can land in. Each
-   arm is a long mark and a short one. Its inner end sits on the edge of the
-   circle, so the gap is the gun's real spread and nothing else. All dimensions
-   below are CSS pixels; drawCrosshair converts them to whole device pixels so
-   nothing ever straddles half a pixel.
+   Crosshair — marks around the circle that the next shot can land in: four lines
+   that start on its edge, or the circle itself. The gap is the gun's real spread
+   in every style; style, colour and size are the player's choice and never touch
+   it. All dimensions below are CSS pixels; paintCrosshair converts them to whole
+   device pixels so nothing ever straddles half a pixel.
    ========================================================================= */
+const CROSS_STYLES = [{name:'LINES'}, {name:'LINES + DOT', dot:true},
+  {name:'CIRCLE', ring:true}, {name:'CIRCLE + DOT', ring:true, dot:true}];
+/* none is red, which marks enemies and hits, or orange, which marks the menus */
+const CROSS_COLOURS = [['GREEN','#3dff6e'], ['CYAN','#35f0ff'], ['YELLOW','#fff03a'],
+  ['PINK','#ff6bf0'], ['WHITE','#ffffff'], ['BLACK','#101010','rgba(255,255,255,.8)']];
 const XH = {
-  minGap:1,                           // the most exact guns still leave the centre clear
-  inLen:4,  inThick:2,                // the mark at the edge of the circle
-  outGap:2, outLen:3, outThick:2,     // the short mark, measured on from the long one
-  outline:1,                          // black keyline
+  len:8, thick:2, outline:1,          // at a size of 100%
   fallRate:40,                        // e-fold rate: closes within 0.1s of landing or letting go
+  style:CROSS_STYLES[1], colour:CROSS_COLOURS[0], scale:1,
+  minGap:1, arm:10,                   // set by styleCrosshair
   dpr:1, cx:0, cy:0, size:64, _last:-1
 };
-XH.arm = XH.inLen + XH.outGap + XH.outLen + XH.outline;
+/** The chosen look as whole device pixels. Thickness is even, so that it centres. */
+function crossParts(d, {style, scale} = XH){
+  const o = Math.max(1, Math.round(XH.outline*d)), t = 2*Math.max(1, Math.round(XH.thick*scale*d/2));
+  const len = Math.max(2, Math.round(XH.len*scale*d));
+  /* the most exact guns keep this much clear, so that the marks don't run together */
+  const least = (style.dot ? t/2 + o : 0) + (style.dot || style.ring ? o + Math.ceil(d/2) : o);
+  return {o, t, len, least};
+}
+/** Takes on the player's settings. Safe to call before all of them are loaded. */
+function styleCrosshair(){
+  XH.style  = CROSS_STYLES[settings.crossStyle] || CROSS_STYLES[1];
+  XH.colour = CROSS_COLOURS[settings.crossColour] || CROSS_COLOURS[0];
+  XH.scale  = settings.crossSize || 1;
+  const d = Math.max(1, devicePixelRatio || 1), {o, t, len, least} = crossParts(d);
+  XH.minGap = least/d; XH.arm = ((XH.style.ring ? t : len) + o)/d + 1;
+  XH._last = -1;                                   // drawn again on the next frame
+  document.querySelectorAll('[data-cross-preview]').forEach(previewCrosshair);
+}
+/** The crosshair on light, middling and dark ground, at the gap of a gun held still and on the move. */
+function previewCrosshair(cv){
+  const d = Math.max(1, devicePixelRatio || 1), box = cv.getBoundingClientRect();
+  if (!box.width) return;                          // folded away; drawn when it opens
+  const w = cv.width = Math.round(box.width*d), h = cv.height = Math.round(box.height*d), ctx = cv.getContext('2d');
+  ['#c9ccc8', '#7d6a52', '#1b2126'].forEach((c, i) => {
+    ctx.fillStyle = c; ctx.fillRect(Math.round(w*i/3), 0, Math.ceil(w/3), h);
+    paintCrosshair(ctx, d, Math.round(w*(i+.5)/3), h>>1, Math.round(Math.max(XH.minGap, [3, 8, 14][i])*d));
+  });
+}
 
 /** How far from the centre of the screen a shot can land, in CSS pixels. Spread is
  *  the sideways reach of a shot one metre out, so it scales like the view does. */
@@ -7132,36 +7270,26 @@ function layoutCrosshair(){
   drawCrosshair(XH._last);
 }
 
-/** @param iA inner gap in whole device pixels, already quantised by the caller */
-function drawCrosshair(iA){
-  const cv = UI.cross, ctx = UI.cctx, d = XH.dpr, cx = XH.cx, cy = XH.cy;
-  ctx.clearRect(0, 0, cv.width, cv.height);
-  const u  = v => Math.max(1, Math.round(v * d));
-  const o  = Math.max(1, Math.round(XH.outline * d));
-  const oA = iA + Math.round((XH.inLen + XH.outGap) * d);
-
-  /* gap, length, thickness, and whether the keyline closes on the inward end.
-     The long marks leave that end open while they are close together: across a 1px
-     centre gap a closed keyline meets itself in the middle and reads as exactly the
-     centre dot this crosshair is specified not to have. */
-  const arms = [[iA, u(XH.inLen),  u(XH.inThick),  iA > 3*o ? 1 : 0],
-                [oA, u(XH.outLen), u(XH.outThick), 1]];
-
-  /* Every keyline first, then every white mark. Done arm by arm, the next
-     arm's outline would bite into white already laid down. */
+function drawCrosshair(gap){
+  UI.cctx.clearRect(0, 0, UI.cross.width, UI.cross.height);
+  paintCrosshair(UI.cctx, XH.dpr, XH.cx, XH.cy, gap);
+}
+/** @param gap from the centre to the marks, in whole device pixels */
+function paintCrosshair(ctx, d, cx, cy, gap){
+  const {o, t, len} = crossParts(d), [, colour, edge = 'rgba(0,0,0,.88)'] = XH.colour;
+  /* Every keyline first, then every mark, so that no outline bites into colour already laid down. */
   for (let pass = 0; pass < 2; pass++){
-    ctx.fillStyle = pass ? 'rgba(255,255,255,.97)' : 'rgba(0,0,0,.88)';
-    const kf = pass ? 0 : o;                       // grow past the far end
-    for (const [a, len, t, near] of arms){
-      const kn   = pass ? 0 : o*near;              // ...and past the near end
-      const thin = t + (pass ? 0 : 2*o);           // across the mark
-      const long = len + kf + kn;                  // along it
-      const off  = (t>>1) + (pass ? 0 : o);
-      ctx.fillRect(cx - off,          cy - a - len - kf, thin, long);
-      ctx.fillRect(cx - off,          cy + a - kn,       thin, long);
-      ctx.fillRect(cx - a - len - kf, cy - off,          long, thin);
-      ctx.fillRect(cx + a - kn,       cy - off,          long, thin);
+    const k = pass ? 0 : o, thin = t + 2*k, long = len + 2*k, off = t/2 + k;
+    ctx.fillStyle = ctx.strokeStyle = pass ? colour : edge;
+    if (XH.style.ring){
+      ctx.lineWidth = thin; ctx.beginPath(); ctx.arc(cx, cy, gap + t/2, 0, 2*PI); ctx.stroke();
+    } else {
+      ctx.fillRect(cx - off, cy - gap - len - k, thin, long);
+      ctx.fillRect(cx - off, cy + gap - k,       thin, long);
+      ctx.fillRect(cx - gap - len - k, cy - off, long, thin);
+      ctx.fillRect(cx + gap - k,       cy - off, long, thin);
     }
+    if (XH.style.dot) ctx.fillRect(cx - off, cy - off, thin, thin);
   }
 }
 
@@ -7208,6 +7336,29 @@ new ResizeObserver(() => {
   const size = Math.round(UI.minimap.clientWidth * clamp(devicePixelRatio || 1, 1, 2));
   if (size && size !== UI.minimap.width){ UI.minimap.width = UI.minimap.height = size; if (G.started) drawMinimap(); }
 }).observe(UI.minimap);
+/* Whoever fires a gun that is not silenced shows on the minimap for a moment, at the place
+   they fired from and not where they go next. One mark each, moved by every new shot. */
+const MAP_SHOT_MS = 2000, mapShots = new Map();     // shooter -> {x, z, at, gone, always}
+/** gone(): the shooter has died or left. always: the map shows this one anyway, so only the ring is added. */
+function shotOnMap(who, x, z, gone, always = false){ mapShots.set(who, {x, z, at:performance.now(), gone, always}); }
+function guardShotOnMap(e){
+  const p = e.obj.position;
+  if (!window.IronholdArsenal.silenced(e.gun||0)) shotOnMap(e, p.x, p.z, () => e.dead, true);
+}
+function drawMapShots(ctx, diamond, M, RIM){
+  const now = performance.now();
+  for (const [who, s] of mapShots){
+    const t = (now-s.at)/MAP_SHOT_MS;
+    if (t>=1 || s.gone()){ mapShots.delete(who); continue; }
+    /* held at the rim when they are off the map */
+    const dx = s.x-player.pos.x, dz = s.z-player.pos.z, d = Math.hypot(dx,dz), k = Math.min(1, RIM/Math.max(.01,d));
+    const x = player.pos.x+dx*k, z = player.pos.z+dz*k;
+    ctx.globalAlpha = Math.min(1, 2*(1-t));
+    if (!s.always || d>MAP_RANGE){ ctx.fillStyle = TEAM.enemy.css; diamond(x,z,2.3*M); ctx.fill(); }
+    ctx.strokeStyle = TEAM.enemy.css; ctx.lineWidth = .6*M; ctx.beginPath(); ctx.arc(x,z,(3+3*Math.min(1,t*3))*M,0,7); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
 function drawMinimap(){
   const ctx = UI.mctx, S = MAP_UNITS, cx=S/2, cy=S/2, scale = (S/2-2)/MAP_RANGE, M = MAP_MARK, RIM = MAP_RANGE*.92;
   const k = UI.minimap.width/S; ctx.setTransform(k,0,0,k,0,0);
@@ -7236,8 +7387,11 @@ function drawMinimap(){
     ctx.fillStyle = r.c;
     ctx.fillRect(r.x-r.w/2, r.z-r.d/2, r.w, r.d);
   }
+  ctx.fillStyle = '#43b873';                         // the ways through, in the green they have on the walls
+  for (const {along, at, hole:[a,b]} of wayMarks.open) along==='x' ? ctx.fillRect(a,at-.3,b-a,.6) : ctx.fillRect(at-.3,a,.6,b-a);
   stealth.cones(ctx);
-  /* enemies are diamonds; a duel has none, only their hidden models */
+  /* enemies are diamonds; a duel has none, only their hidden models, so there drawMapShots
+     alone gives an opponent away */
   const diamond = (x,z,r) => { ctx.beginPath(); ctx.moveTo(x,z-r); ctx.lineTo(x+r,z); ctx.lineTo(x,z+r); ctx.lineTo(x-r,z); ctx.closePath(); };
   for (const e of localMP?.mode==='pvp' ? [] : enemies){
     const p = e.obj.position; if (stealth.on && e.waiting) continue;
@@ -7256,6 +7410,7 @@ function drawMinimap(){
       diamond(p.x,p.z,3.1*M); ctx.stroke();
     }
   }
+  drawMapShots(ctx, diamond, M, RIM);
   /* what the mode marks: circles, and the places it points at, held at the rim like a teammate */
   for (const r of localMP?.hud?.()?.rings || []){
     ctx.strokeStyle = window.IronholdModeView.COLORS[r.tone||''][1]; ctx.lineWidth = .9; ctx.beginPath(); ctx.arc(r.x,r.z,r.r,0,7); ctx.stroke();
@@ -7333,6 +7488,7 @@ function press(code){
   keys[code]=true;
   const action = actionOf(code);
   if (action==='jump') player.spaceEdge = true;       // consumed by the jump/mantle step
+  if (action==='loadout') return rearming.open();
   if (!action || !G.running || player.dead || (localMP&&G.paused)) return;
   if (action==='jump') localMP?.requestJump();
   else if (action==='reload') startReload();
@@ -7409,6 +7565,7 @@ function showKeys(){
   const text = {
     move: pad ? 'LEFT STICK' : names(['forward','left','back','right'],' '),
     look: pad ? 'RIGHT STICK' : 'MOUSE', pause: pad ? padLabel('Pad'+window.IronholdPad.START) : 'ESC',
+    loadout: keyNameOf('loadout') || (pad ? padLabel('Pad'+window.IronholdPad.START) : 'ESC'),   // or through the pause menu
     guns: pad && guns.every(id => /^Pad1[2-5]$/.test(padBinds.slots(id)[0])) ? 'D-PAD' : names(guns,' ').replace(/^1 2 3 4$/,'1–4')+wheel
   };
   for (const el of document.querySelectorAll('[data-key-name]')){
@@ -7669,10 +7826,10 @@ const controller = (() => {
   const shown = el => !el.classList.contains('hide');
   function menuInFront(){
     if (shown($('keysScreen'))) return {el:$('keysScreen'), back:keysScreen.close};
-    if (UI.pause.classList.contains('on')) return {el:UI.pause, first:$('resumeHint'), back:()=>$('resumeHint').click(), start:$('resumeHint')};
+    if (UI.pause.classList.contains('on') && !rearming.on) return {el:UI.pause, first:$('resumeHint'), back:()=>$('resumeHint').click(), start:$('resumeHint')};
     if (shown($('fitting'))) return {el:$('fitting'), first:$('fitTabs').firstElementChild, back:()=>$('fitBack').click(), start:$('fitDeploy')};
     if (shown($('skins'))) return {el:$('skins'), first:$('skinTabs').firstElementChild, back:()=>$('skinBack').click(), start:$('skinDeploy')};
-    if (shown($('armoury'))) return {el:$('armoury'), first:$('deployBtn'), start:$('deployBtn')};
+    if (shown($('armoury'))) return {el:$('armoury'), first:$('deployBtn'), start:$('deployBtn'), back:rearming.on ? rearming.close : undefined};
     if (shown(UI.endScreen)) return {el:UI.endScreen, first:$('restartBtn')};
     if ($('mpLobby').matches('.on:not(.solo)')) return {el:$('mpLobby'), first:$('mpReady'), start:$('mpReady')};
     const cta = UI.startScreen.querySelector('.cta');
@@ -8102,10 +8259,10 @@ function killEnemy(e, head, dir, by, gun){
 }
 
 /** The knife reaches a soldier, in the mission and for the host of a co-op match or Survival.
-    back: it came from behind. dir: the way it went. by: the player who did it, when there are several.
+    dir: the way it went. by: the player who did it, when there are several.
     Returns true if it killed him. */
-function stabEnemy(e, back, dir, by){
-  return damageEnemy(e, Melee.damageOf({back}), false, new THREE.Vector3(dir.x,0,dir.z), null, by, 'knife');
+function stabEnemy(e, dir, by){
+  return damageEnemy(e, Melee.KNIFE.damage, false, new THREE.Vector3(dir.x,0,dir.z), null, by, 'knife');
 }
 /** A soldier as Melee.strike() wants him. */
 const stabBody = e => ({id:'ai-'+e.idx, x:e.obj.position.x, y:e.obj.position.y, z:e.obj.position.z, yaw:e.yaw, height:STAND_H});
@@ -8148,7 +8305,7 @@ function damagePlayer(amount, fromPos, by){
     dmg -= absorbed;
     if (player.armor<0){ dmg += -player.armor; player.armor=0; }
   }
-  player.hp -= dmg;
+  player.hp -= dmg; items.hurt();
   G.dmgFlash = Math.min(0.72, G.dmgFlash + clamp(amount/30,0.22,0.55));
   player.shake = Math.min(1.6, player.shake + clamp(amount/24,0.18,0.6));
   damageIndicator(fromPos);
@@ -8254,6 +8411,7 @@ function enemyShoot(e, atPoint){
   dir.addScaledVector(rgt, Math.cos(a)*r).addScaledVector(upv, Math.sin(a)*r).normalize();
 
   enemyMuzzleFlash(muzzle, dir); e.p.soldier?.fire();
+  guardShotOnMap(e);
   SFX.gunshot(e.gun ? GUNS[e.gun].sound : survival.on ? 'rifle' : Math.random()<0.5?'rifle':'pistol', muzzle);
 
   /* trace against the world, then test the player capsule */
@@ -9515,7 +9673,7 @@ const items = (() => {
   const stopHealing = () => { healFor = -1; mission.healT = 0; };
 
   /* ---- the mission, which has no match to run it ---- */
-  const mission = {field:null, tick:0, spare:0, throwAt:0, knifeAt:0, healT:0};
+  const mission = {field:null, tick:0, spare:0, throwAt:0, knifeAt:0, healT:0, hurtAt:0};
   const solid = window.IronholdMapCollision.create({THREE, colliders, worldSolid, groundMesh, ceilMesh, half:HALF});
   /** Is there nothing solid between two points? */
   const clearLine = (a, b) => { const d = Math.hypot(b.x-a.x,b.y-a.y,b.z-a.z)||1e-6;
@@ -9542,7 +9700,7 @@ const items = (() => {
     const hit = Melee.strike(me, enemies.filter(e => !e.dead).map(stabBody), clearLine); if (!hit) return;
     const e = enemies.find(e => 'ai-'+e.idx===hit.target), at = e.obj.position;
     fxStab(at, STAND_H); player.shake = Math.min(1.4, player.shake+.35);
-    const killed = stabEnemy(e, hit.back, {x:at.x-me.x, z:at.z-me.z});
+    const killed = stabEnemy(e, {x:at.x-me.x, z:at.z-me.z});
     SFX.hitBeep(false); showHitmark(killed);
   }
   function stepMission(dt){
@@ -9556,6 +9714,10 @@ const items = (() => {
       }
       if (mission.knifeAt && mission.tick>=mission.knifeAt){ mission.knifeAt = 0; if (!player.dead) missionStab(); }
       if (healing() && ++mission.healT>=Items.HEAL.ticks){ player.hp = Math.min(100, player.hp+Items.HEAL.health); player.medkits--; updateVitalsUI(); }
+      if (!player.dead){
+        const hp = Items.regrow(player.hp, mission.tick-mission.hurtAt, 'coop');
+        if (hp!==player.hp){ player.hp = hp; updateVitalsUI(); }
+      }
       mission.field.step(mission.tick);
       view.push(mission.tick, mission.field.list(), perfNow);
     }
@@ -9709,6 +9871,8 @@ const items = (() => {
   function clear(){ view.clear(); seen.clear(); clouds = NONE; throwFor = healFor = stabFor = -1; stabWish = 0; lift = blastT = 0; for (const f of FLYING){ f.id = -1; f.mesh.visible = false; } }
   return {
     fxBlast, throwGrenade, useKit, stab, stopHealing, throwing, healing, stabbing, busy:() => throwing() || healing() || stabbing() || !!player.blade, hurtSquad, stepMission, leftHand, clear,
+    /** This player was hurt in the mission, so health waits before it comes back. */
+    hurt:() => { mission.hurtAt = mission.tick; },
     push:(tick, list, now=performance.now()) => view.push(tick, list, now),
     get lift(){ return lift; }, get clouds(){ return clouds; },
     /** Does smoke hide b from a? */
@@ -9716,7 +9880,7 @@ const items = (() => {
     /** Everything thrown that hasn't gone off, for the squad to run from. */
     live:() => (localMP ? view.frames.at(-1)?.list : mission.field?.items)?.filter(i => i.kind===Items.FRAG && !i.off) || NONE,
     reset(){
-      clear(); Object.assign(mission, {tick:0, spare:0, throwAt:0, knifeAt:0, healT:0}); mission.field = new Items.Field({half:HALF, ray:solid.surfaceAt, onBlast:missionBlast});
+      clear(); Object.assign(mission, {tick:0, spare:0, throwAt:0, knifeAt:0, healT:0, hurtAt:0}); mission.field = new Items.Field({half:HALF, ray:solid.surfaceAt, onBlast:missionBlast});
       player.gear = pickedGear(); Object.assign(player, localMP?.gunGame ? Items.SUPPLY.none : localMP?.mode==='pvp' ? Items.SUPPLY[localMP.own?.play.supply||'pvp'] : Items.SUPPLY.coop);
     },
     frame(dt, now){ stepHands(dt); drawItems(dt, now); drawHud(); }
@@ -9976,7 +10140,7 @@ const survival = (() => {
     const e = enemies[f.by]; if (e.dead) return;
     e.p.gunMuzzle.getWorldPosition(muzzle); const end = new THREE.Vector3(f.x,f.y,f.z), far = dir.copy(end).sub(muzzle).length();
     dir.divideScalar(far||1); enemyMuzzleFlash(muzzle, dir); e.p.soldier?.fire();
-    SFX.gunshot(GUNS[e.gun].sound, muzzle); spawnTracer(muzzle, end, TEAM.enemy.tracer, 1.25); bulletsPast(muzzle, [end]);
+    guardShotOnMap(e); SFX.gunshot(GUNS[e.gun].sound, muzzle); spawnTracer(muzzle, end, TEAM.enemy.tracer, 1.25); bulletsPast(muzzle, [end]);
     shootRay.set(muzzle, dir); shootRay.far = far+.5; const h = shootRay.intersectObjects(worldSolid, false)[0];
     if (h){ _hitN.set(0,1,0); if (h.face) _hitN.copy(h.face.normal).transformDirection(h.object.matrixWorld); fxImpactWall(h.point, _hitN, h.point.distanceTo(camera.position), h.object); }
   }
@@ -10270,7 +10434,7 @@ function resetWorldState(){
   UI.feed.innerHTML='';
 
   G.time=180; G.kills=0; G.headshots=0; G.shots=0; G.hits=0; G.elapsed=0;
-  G.over=false; G.dmgFlash=0; G.lowPulse=0; G.hbTimer=0; G.killFlash=0;
+  G.over=false; G.dmgFlash=0; G.lowPulse=0; G.beatT=9; G.killFlash=0;
   G.grace=GRACE_TIME;
   _sweepAt=0; _noiseCd=0;
   UI.killCount.textContent='0';
@@ -10291,8 +10455,8 @@ const racks = $('racks');
     card.innerHTML = `<img src="${gunPicture(w)}" alt=""><strong>${w.name}</strong><small>${w.blurb}</small>` +
       bar('DAMAGE', w.damage*w.pellets, 160) + bar('SHOTS/MIN', shots(w), 1200) + bar('ROUNDS', w.magSize, 30) + '<u></u>';
     card.addEventListener('click', () => {
-      chooseGuns(pickedGuns().map((n, i) => i===slot ? w.number : n));
-      try { localStorage.setItem(PICK_KEY, JSON.stringify(pickedGuns())); } catch(_){}
+      savePick(savedPick().map((n, i) => i===slot ? w.number : n));
+      if (!rearming.on) chooseGuns(savedPick());
       SFX.draw(w.handling || w.sound); showPick();
     });
     rack.appendChild(card);
@@ -10304,7 +10468,7 @@ const racks = $('racks');
   const card = (tag, art, name, blurb, extra='') => `<${tag} class="gear" ${extra}><canvas width="156" height="104" data-art="${art}"></canvas><span><strong>${name}</strong><small>${blurb}</small></span></${tag}>`;
   $('gearRow').innerHTML = '<h3><b data-key-name="grenade"></b>GRENADE</h3><h3><b data-key-name="medkit"></b>MEDICAL KIT</h3>' +
     Items.GEAR.map((g, i) => card('button', g.id, g.name, g.blurb, `type="button" data-gear="${i}"`)).join('') +
-    card('div', 'kit', 'ALWAYS WITH YOU', `Takes ${Items.HEAL.ticks/60} seconds and gives back ${Items.HEAL.health} health. You can't shoot meanwhile.`);
+    card('div', 'kit', 'ALWAYS WITH YOU', `Gives back ${Items.HEAL.health} health in ${Items.HEAL.ticks/60} seconds, without waiting for it to return by itself. You can't shoot meanwhile.`);
   for (const b of $('gearRow').querySelectorAll('button')) b.addEventListener('click', () => {
     try { localStorage.setItem(GEAR_KEY, b.dataset.gear); } catch(_){}
     SFX.pin(); showPick();
@@ -10317,7 +10481,7 @@ function showPick(){
     c.drawn = true;
     const g = new THREE.Group(), model = GEAR_MODELS[c.dataset.art](); g.add(model); model.rotation.y = PI*.62; drawPart(c, g);   // its front to the camera
   }
-  for (const card of racks.querySelectorAll('.gun')) card.setAttribute('aria-pressed', String(WEAPONS.some(w => w.number===+card.dataset.gun)));
+  for (const card of racks.querySelectorAll('.gun')) card.setAttribute('aria-pressed', String(savedPick().includes(+card.dataset.gun)));
   for (const card of racks.querySelectorAll('.gun')){
     const n = +card.dataset.gun;
     card.querySelector('u').textContent = window.IronholdArsenal.fittedTo(n, savedFit(n)).map(a => '+ '+a.name).concat(savedSkin(n) ? window.IronholdSkins.SKINS[savedSkin(n)].name+' skin' : []).join('  ');
@@ -10344,24 +10508,32 @@ const FIT_STATS = [
   ['Time to reload', w => 1/w.reloadTime, v => (1/v).toFixed(2)+' s', .8]
 ];
 let fitSlot = 0;
+/** The gun on one key as the screens show it: the player's own, or during a match a copy with what was
+    chosen, as the one in their hands stays as it is until their next life. */
+function shownGun(slot){
+  if (!rearming.on) return WEAPONS[slot];
+  const n = savedPick()[slot], {base} = GUNS[n], kit = savedFit(n);
+  return {...base, ...window.IronholdArsenal.changes(n, kit, base), base, number:n, kit, skin:savedSkin(n)};
+}
 $('fitTabs').innerHTML = WEAPONS.map((_, i) => `<button type="button" class="fitTab"><b>${i+1}</b><span></span><em></em></button>`).join('');
 [...$('fitTabs').children].forEach((tab, slot) => tab.addEventListener('click', () => openFit(slot)));
 /** Shows the four spots of the gun on one key. */
 function openFit(slot){
   fitSlot = slot;
-  const A = window.IronholdArsenal, w = WEAPONS[slot], options = A.attachmentsFor(w.number), own = [...OWN_PARTS[w.id], 'Nothing', w.base.magSize+' rounds'];
+  const A = window.IronholdArsenal, w = shownGun(slot), options = A.attachmentsFor(w.number), own = [...OWN_PARTS[w.id], 'Nothing', w.base.magSize+' rounds'];
   $('fitSpots').innerHTML = A.SPOTS.map((spot, i) => `<div role="group" aria-label="${spot}"><h3>${spot}</h3>` +
     `<button type="button" class="fitOption own" data-spot="${i}" data-bit="0"><span><strong>${own[i]}</strong><small>${i===2?'Standard':'Comes with the gun'}</small></span></button>` +
     options.filter(a => a.spot===i).map(a => `<button type="button" class="fitOption" data-spot="${i}" data-bit="${a.bit}"><canvas width="144" height="96" data-part="${a.id}"></canvas>` +
       `<span><strong>${a.name}</strong><small class="good">${a.id==='mag' ? A.changes(w.number, a.bit, w.base).magSize+' rounds' : a.up}</small>${a.down ? `<small class="bad">${a.down}</small>` : ''}</span></button>`).join('') + '</div>').join('');
   for (const card of $('fitSpots').querySelectorAll('.fitOption')) card.addEventListener('click', () => {
     if (card.getAttribute('aria-disabled')==='true') return;
-    const spotBits = options.filter(a => a.spot===+card.dataset.spot).reduce((s, a) => s+a.bit, 0), bit = +card.dataset.bit;
+    const w = shownGun(slot), spotBits = options.filter(a => a.spot===+card.dataset.spot).reduce((s, a) => s+a.bit, 0), bit = +card.dataset.bit;
     const code = (w.kit & ~spotBits) | (w.kit & bit ? 0 : bit);
     if (code===w.kit) return;
     savedFits[w.id] = code;
     try { localStorage.setItem(FIT_KEY, JSON.stringify(savedFits)); } catch(_){}
-    fitGun(w, code); SFX.draw(w.handling || w.sound); drawFitScreen();
+    if (!rearming.on) fitGun(w, code);
+    SFX.draw(w.handling || w.sound); drawFitScreen();
   });
   withAttachments(() => drawFitScreen(true));
   drawFitScreen();
@@ -10369,9 +10541,9 @@ function openFit(slot){
 /** Brings the screen in line with what is fitted. */
 function drawFitScreen(newParts){
   if ($('fitting').classList.contains('hide')) return;
-  const A = window.IronholdArsenal, w = WEAPONS[fitSlot], on = A.fittedTo(w.number, w.kit);
+  const A = window.IronholdArsenal, w = shownGun(fitSlot), on = A.fittedTo(w.number, w.kit);
   [...$('fitTabs').children].forEach((tab, slot) => {
-    const g = WEAPONS[slot], [, name, count] = tab.children;
+    const g = shownGun(slot), [, name, count] = tab.children;
     name.textContent = g.name; count.textContent = `${A.fittedTo(g.number, g.kit).length} of ${A.LIMIT}`;
     tab.setAttribute('aria-pressed', String(slot===fitSlot));
   });
@@ -10388,12 +10560,19 @@ function drawFitScreen(newParts){
     return `<div><span>${name}</span><i style="--a:${bar(Math.min(now,was))};--b:${bar(Math.max(now,was))};--c:var(--${up?'good':'bad'})"></i>` +
       `<em class="${same ? '' : up ? 'good' : 'bad'}">${say ? say(now) : same ? '' : better(now, was)}</em></div>`;
   }).join('');
-  if (!w.vm?.model) return;
-  drawPart(canvas, w.vm.model, w);
+  let model = w.vm?.model;
+  if (rearming.on){                                            // the lighter model, as other people hold it
+    needSoldierGun(w.number); model = soldierGuns[w.number]?.whole;
+    if (model && (!w.kit || attachShapes)){
+      const fitted = mountAttachments(model, w.number, w.kit, true);
+      drawPart(canvas, model, {id:w.id, vm:rearming.room[w.number] ||= {}}); fitted.undo();
+    } else canvas.width = canvas.width;
+  } else if (model) drawPart(canvas, model, w);
+  if (!model) return;
   if (newParts===true || attachShapes) for (const c of $('fitSpots').querySelectorAll('canvas[data-part]')) if (!c.drawn){
     c.drawn = true;
     const shape = {reddot:MOUNTS[w.id].small ? 'dot_small' : 'dot_long'}[c.dataset.part] || c.dataset.part;
-    drawPart(c, c.dataset.part==='mag' ? w.vm.model.getObjectByName('Magazine_Animated') : attachShapes.getObjectByName(shape));
+    drawPart(c, c.dataset.part==='mag' ? model.getObjectByName('Magazine_Animated') : attachShapes.getObjectByName(shape));
   }
 }
 /* Pictures of a gun, or of one part, from the right side, drawn by the game's own renderer. */
@@ -10484,15 +10663,40 @@ function drawSkinScreen(){
 }
 function openArmoury(){
   $('fitting').classList.add('hide'); $('skins').classList.add('hide'); UI.startScreen.classList.add('hide'); UI.endScreen.classList.add('hide');
-  if (localMP) localMP.returnGuns(); else missionGuns.clear();
+  if (!rearming.on){ if (localMP) localMP.returnGuns(); else missionGuns.clear(); }
   $('armoury').classList.remove('hide'); showPick(); $('deployBtn').focus();
 }
-for (const id of ['deployBtn','fitDeploy','skinDeploy']) $(id).addEventListener('click', () => { SFX.init(); startGame(); });
+for (const id of ['deployBtn','fitDeploy','skinDeploy']) $(id).addEventListener('click', () => { SFX.init(); if (rearming.on){ rearming.close(); requestLock(); } else startGame(); });
 $('fitBtn').addEventListener('click', () => { $('armoury').classList.add('hide'); $('fitting').classList.remove('hide'); openFit(fitSlot); $('fitTabs').children[fitSlot].focus(); });
 $('fitBack').addEventListener('click', openArmoury);
 $('skinBtn').addEventListener('click', () => { $('armoury').classList.add('hide'); $('skins').classList.remove('hide'); skinTried = 0; drawSkinScreen(); skinProgress.refresh(); $('skinTabs').children[skinSlot].focus(); });
 $('skinBack').addEventListener('click', openArmoury);
 skinProgress.refresh();
+/* The same screens during a match. What is chosen comes with the next life. */
+const rearming = (() => {
+  const words = {deployBtn:['DEPLOY','BACK TO MATCH'], fitDeploy:['DEPLOY','BACK TO MATCH']};
+  const show = on => {
+    api.on = on; document.body.classList.toggle('rearming', on);
+    for (const el of document.querySelectorAll('.rearmNote')) el.textContent = 'YOU GET THESE WITH YOUR NEXT LIFE.' + (localMP?.solo ? '' : ' THE MATCH GOES ON WHILE YOU CHOOSE.');
+    for (const id in words) $(id).textContent = words[id][+on];
+  };
+  const hide = () => { $('armoury').classList.add('hide'); $('fitting').classList.add('hide'); };
+  const api = {on:false, room:{},
+    get can(){ return !!localMP?.canRearm() && G.started && !G.over; },
+    open(){
+      if (api.on || !api.can) return;
+      show(true); if (mouseLocked()) document.exitPointerLock(); else pausePlay();
+      openArmoury();
+    },
+    /** Leaves the pause menu in front. */
+    close(){ if (!api.on) return; hide(); show(false); localMP.rearm(); },
+    /** The match ended meanwhile. What was chosen is kept for the next one. */
+    drop(){ if (api.on){ hide(); show(false); } }
+  };
+  $('rearmBtn').addEventListener('click', e => { e.stopPropagation(); api.open(); });
+  addEventListener('keydown', e => { if (e.code==='Escape' && api.on) api.close(); });
+  return api;
+})();
 $('regunBtn').addEventListener('click', openArmoury);
 $('regunBtn').hidden = gunGameLink;
 
@@ -10521,7 +10725,7 @@ function showStandings(list){
 function endGame(win){
   if (G.over) return;
   G.over=true; G.running=false; G.started=false;
-  keysScreen.close();
+  keysScreen.close(); rearming.drop();
   // Match results take priority over the persistent multiplayer life notice.
   if(localMP)document.getElementById('mpLife').classList.remove('on');
   document.getElementById('mpShield').classList.remove('on');
@@ -10627,19 +10831,33 @@ const localMP = (() => {
   const nameOf=id=>id===me?'YOU':bots.includes(id)?'BOT'+(bots.length>1?' '+(bots.indexOf(id)+1):''):many?'PLAYER '+id.slice(1)+(kept.includes(id)?' (BOT)':''):mode==='pvp'?'ENEMY':'TEAMMATE';
   /** guns: with this player's own, for the copy that predicts them. */
   const buildCore=mine=>{const core=new coreAPI.DuoHost({mode,rules,ids,teams,...motorEnv});if(mine){if(mine.guns)core.setGuns(me,mine.guns,mine.kit);core.setGear(me,mine.gear||0);core.setSkins(me,mine.skins);}return core;};
-  const myGuns=()=>({...(gunGameOn?{}:{guns:pickedGuns(),kit:pickedKit(),gear:pickedGear()}),skins:pickedSkins()});
+  const myGuns=()=>{const g=savedPick();return gunGameOn?{skins:pickedSkins()}:{guns:g,kit:g.map(savedFit),gear:pickedGear(),skins:g.map(savedSkin)};};
+  /** Whether new guns can be chosen during this match, and telling the host about them. They come with the next life. */
+  const canRearm=()=>!gunGameOn&&localReady&&isPlaying()&&(mode==='pvp'||!!ruleSet.waves);
+  let rearmed='',seenLooks={};
+  function rearm(){
+    const g=myGuns(),key=JSON.stringify(g),p=world()?.players?.[me];if(!canRearm()||!p)return;
+    const has=p.own||p,none=[0,0,0,0];
+    if(key===(rearmed||JSON.stringify({guns:has.guns||window.IronholdArsenal.DEFAULT,kit:has.kit||none,gear:p.gear||0,skins:has.skins||none})))return;
+    rearmed=key;
+    if(inWorker)workerLink.post('ready',g);else if(isHost)match.setReady(g.guns,g.kit,g.gear,g.skins);
+    else{readyAcked=false;lastReadyRequest=performance.now();send('ready',{matchId,revision:readyRevision});}
+    const fresh=g.guns.find(n=>!GUNS[n].vm);if(fresh!==undefined)keepReady(fresh,savedSkin(fresh));
+    feedNote('NEW LOADOUT WITH YOUR NEXT LIFE');
+  }
   /** Load what the others carry before the match starts, and keep to the guns the host says this player has. */
   let gunsReady=false,borrowed=false; // borrowed: a gun from the ground is among this player's
   function noteGuns(world){
-    if(!world||world.state==='lobby'){gunsReady=false;return;}
+    if(!world||world.state==='lobby'){gunsReady=false;rearmed='';seenLooks={};return;}
     if(!gunsReady){gunsReady=true;if(gunGameOn)ruleSet.ladder.forEach(needSoldierGun);else{const g=world.players[me].guns||window.IronholdArsenal.DEFAULT;g.forEach(needSoldierGun);warmSkins(g,world.players[me].skins||[]);} // for when they lie on the ground
-      for(const o of others){const p=world.players[o.id];
+    }
+    for(const o of others){const p=world.players[o.id],look=p.guns+'|'+p.kit+'|'+p.skins;if(seenLooks[o.id]===look)continue;seenLooks[o.id]=look;
       for(const n of p.guns||window.IronholdArsenal.DEFAULT)needSoldierGun(n);
       if(p.skins)warmSkins(p.guns||window.IronholdArsenal.DEFAULT,p.skins);
-      if(p.kit){withAttachments(()=>{});p.kit.forEach((code,i)=>{if(window.IronholdArsenal.changes((p.guns||window.IronholdArsenal.DEFAULT)[i],code,GUNS[0].base).suppressed)SFX.useGun('q9');});}}}
+      if(p.kit){withAttachments(()=>{});p.kit.forEach((code,i)=>{if(window.IronholdArsenal.changes((p.guns||window.IronholdArsenal.DEFAULT)[i],code,GUNS[0].base).suppressed)SFX.useGun('q9');});}}
     const mine=world.players[me].guns||window.IronholdArsenal.DEFAULT;
     const fits=world.players[me].kit||[0,0,0,0];
-    const own=!!world.players[me].own,looks=own||borrowed?world.players[me].skins||[0,0,0,0]:undefined;
+    const own=!!world.players[me].own,looks=own||borrowed||rearmed?world.players[me].skins||[0,0,0,0]:undefined;
     if(WEAPONS.some((w,i)=>w.number!==mine[i]||w.kit!==fits[i]||looks&&w.skin!==looks[i])){
       const p=world.players[me],key=player.weapon,held=WEAPONS[key];chooseGuns(mine,fits,looks);
       // In gun game the next gun may go on the key that is in use. On another key syncLocal() sees the change.
@@ -10651,7 +10869,7 @@ const localMP = (() => {
   }
   let drawTaken=false;                     // a gun was just taken, and comes up into view
   /** After a match, the guns are the chosen ones again. */
-  function returnGuns(){if(borrowed){borrowed=false;const n=savedPick();chooseGuns(n);}}
+  function returnGuns(){if(borrowed||rearmed){borrowed=false;rearmed='';const n=savedPick();chooseGuns(n);}}
   const ruleSet=coreAPI.RULES[rules],winKills=survivalOn?0:mode==='pvp'||own?coreAPI.scoreLimitOf(rules,teams,count):10;
   /** Seconds played, from the ticks left on the clock. */
   const elapsedWith=(ticksLeft,overtime)=>own?ownElapsed():(ruleSet.matchTicks+(overtime?ruleSet.overtimeTicks:0)-ticksLeft)/60;
@@ -10774,7 +10992,8 @@ const localMP = (() => {
         // Wider than your own: these are seen from the side and from far away.
         if(i%3===0)spawnTracer(shotMuzzle,end,side.tracer,w.scope?2.8:1.7);
       });
-      const world=isHost?hostCore:snap,p=world?.players?.[id],fit=fitOf(w,p?.kit?.[(p.guns||window.IronholdArsenal.DEFAULT).indexOf(w.number)]);
+      const world=isHost?hostCore:snap,p=world?.players?.[id],code=p?.kit?.[(p.guns||window.IronholdArsenal.DEFAULT).indexOf(w.number)]||0,fit=fitOf(w,code);
+      if(!friend&&!window.IronholdArsenal.silenced(w.number,code))shotOnMap(id,shotEye.x,shotEye.z,()=>!avatar.visible);
       if(!fit.suppressed)enemyMuzzleFlash(shotMuzzle,aim);parts.soldier?.fire();
       emitCombat('remote-shot',{weapon:s.weapon,fit,muzzle:shotMuzzle.clone(),bullets,hitMe});
     }
@@ -10816,7 +11035,7 @@ const localMP = (() => {
       const held=GUNS[p.pose?.gun]||GUNS[0];s.update({...p,...p.pose,reloadSeconds:fitOf(held,p.pose?.kit).reloadTime||held.base.reloadTime},dt);
     }
     const self={id,friend,name,avatar,parts,timeline,tickView,incoming,bubble,showAvatar,showTag,drawShots,mayBeFull:true,
-      clear(){timeline.clear();tickView.clear();incoming.clear();}};
+      clear(){timeline.clear();tickView.clear();incoming.clear();mapShots.delete(id);}};
     return self;
   }
   /** Everyone else on the field: what stops a laser, and where theirs points. */
@@ -11131,7 +11350,7 @@ const localMP = (() => {
       const e=enemies.find(e=>e.idx===Number(id.slice(3)));
       if(!e||e.dead)return false;
       if(gun==='knife'){
-        stabEnemy(e,pellet.back,aim,by);if(by!==me)fxStab(e.obj.position,STAND_H);
+        stabEnemy(e,aim,by);if(by!==me)fxStab(e.obj.position,STAND_H);
         return {killed:e.dead};
       }
       damageEnemy(e,pellet.damage,pellet.part==='head',new THREE.Vector3(aim.x,aim.y,aim.z),
@@ -11454,7 +11673,7 @@ const localMP = (() => {
       if(G.started&&!G.over){match.reset({matchId,matchRevision,resume:taken});hostCore=match.core;if(survivalOn&&live)survival.adopt(snap,hostCore);}
       taken=null;
     }
-    if(localReady&&!live&&!G.over){const {guns,kit,gear,skins}=myGuns();if(inWorker)workerLink.post('ready',{guns,kit,gear,skins});else match.setReady(guns,kit,gear,skins);}
+    if(localReady&&!G.over){const {guns,kit,gear,skins}=myGuns();if(inWorker)workerLink.post('ready',{guns,kit,gear,skins});else match.setReady(guns,kit,gear,skins);}
     if(G.started&&!G.over)feedNote('YOU ARE NOW THE HOST');
   }
   /** Another player has taken over from the host this player had. */
@@ -11688,7 +11907,7 @@ const localMP = (() => {
     document.querySelector('#startScreen .hint').textContent=`A KILL WITH EACH OF ${ruleSet.ladder.length} GUNS, THEN ONE WITH THE KNIFE, WINS`;
     document.querySelector('.slug.br').textContent=`GUN GAME · 0${ruleSet.matchTicks/3600}:00 ON THE CLOCK`;
   }
-  return {get role(){return role;},life:()=>lifeNow,tellRest,fell:()=>world()?.players?.[me]?.alive===false,get hostId(){return hostId;},mode,solo,own,hud:()=>modeUI?.shown,using:()=>usingNow()||wantsUse(),gunGame:gunGameOn,winKills,scores,foes:foesNow,isDraw,group:many?(survivalOn?'survival':teams?'teams':'ffa'):null,standings,get isHost(){return isHost;},get isClient(){return isClient;},others,laserUsers,step,reset,showLobby,requestReload,requestThrow,requestTake,returnGuns,drops:()=>(isHost?hostCore:snap)?.drops||[],myState:()=>(prediction||hostCore)?.players[me],onClientFired:fire,
+  return {get role(){return role;},life:()=>lifeNow,tellRest,fell:()=>world()?.players?.[me]?.alive===false,get hostId(){return hostId;},mode,solo,own,hud:()=>modeUI?.shown,using:()=>usingNow()||wantsUse(),gunGame:gunGameOn,winKills,scores,foes:foesNow,isDraw,group:many?(survivalOn?'survival':teams?'teams':'ffa'):null,standings,get isHost(){return isHost;},get isClient(){return isClient;},others,laserUsers,step,reset,showLobby,requestReload,requestThrow,requestTake,returnGuns,canRearm,rearm,drops:()=>(isHost?hostCore:snap)?.drops||[],myState:()=>(prediction||hostCore)?.players[me],onClientFired:fire,
     onLocalFired:fire,requestStab,markHit,shown:()=>shown,requestJump,targetForEnemy,presentation,drawMarks,recordFrame:ms=>frameMs.add(ms),recordScript:ms=>scriptMs.add(ms),
     isPlaying,inMatch:()=>enteredMatch||isPlaying(),leave,deserted,viewPos:()=>localView.sample(fixedClock.alpha),
     remoteState:()=>(isHost?hostCore:snap)?.players[others[0]?.id],nameOf,me,core:()=>hostCore,
@@ -11738,7 +11957,7 @@ function onResize(){
   vmCamera.aspect = w/h; vmCamera.updateProjectionMatrix();
   renderer.setSize(w,h);
   allocTargets();
-  layoutCrosshair();          // recentre, and pick up a display-scale change
+  styleCrosshair(); layoutCrosshair();          // recentre, and pick up a display-scale change
 }
 addEventListener('resize', onResize);
 /* now that the post chain and particle pools exist, let target reallocation
@@ -12228,6 +12447,7 @@ function frame(now){
   hudAccum += dt;
   if (hudAccum > 0.1){
     hudAccum = 0;
+    $('rearmBtn').hidden = $('deathGuns').hidden = !rearming.can;
     if (G.running){
       const t = survival.on ? survival.clock() : Math.max(0,G.time);
       UI.timer.textContent = Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
@@ -12239,19 +12459,19 @@ function frame(now){
 
   /* damage / low-health post uniforms */
   G.dmgFlash = damp(G.dmgFlash, 0, 4.2, dt);
-  const lowT = (G.running && player.hp<20 && player.hp>0) ? 1 : 0;
-  G.lowPulse = damp(G.lowPulse, lowT, 3, dt);
-  if (lowT){
-    G.hbTimer -= dt;
-    if (G.hbTimer<=0){ SFX.heartbeat(); G.hbTimer = 0.95; }
-  }
-  const pulse = G.lowPulse * (0.55 + 0.45*Math.sin(now*0.006));
+  const lowOn = G.running && !player.dead && player.hp>0 && player.hp<=LOW_HEALTH;
+  const near = lowOn ? clamp((LOW_HEALTH-player.hp)/(LOW_HEALTH-10), 0, 1) : 0;   // 1 from 10 health down
+  G.lowPulse = damp(G.lowPulse, lowOn ? .5+.5*near : 0, 3, dt);
+  G.beatT += dt;
+  if (lowOn && G.beatT>=1.05-.45*near){ SFX.heartbeat(near); G.beatT = 0; }
+  const thump = t => t<0 ? 0 : Math.exp(-6*t);                                    // the red swells with each beat
+  const pulse = G.lowPulse * (.62 + .38*Math.max(thump(G.beatT), .72*thump(G.beatT-.19)));
   UI.lowhp.style.opacity = String(pulse*0.8);
   G.killFlash = damp(G.killFlash, 0, 7, dt);
 
   compMat.uniforms.time.value = now*0.001;
   compMat.uniforms.dmg.value  = G.dmgFlash;
-  compMat.uniforms.low.value  = pulse*0.55;
+  compMat.uniforms.low.value  = pulse*0.85;
   compMat.uniforms.flash.value= G.killFlash*0.045;
   compMat.uniforms.ab.value   = 0.18;
 

@@ -19,11 +19,12 @@
    * where it goes for the head, and aimAt how far below the top of it it aims otherwise:
    * the chest, or for the easy bot the belly, where a sniper round doesn't kill. sprint: whether it runs between fights.
    * items: how often it throws a grenade after someone who got away; 0 means it uses none.
-   * knife: how often it stabs someone within reach while its gun still works. */
+   * knife: how often it stabs someone within reach while its gun still works: seldom,
+   * as one stab kills, and never before it has had its time to react. */
   const SKILLS=Object.freeze({
-    easy:Object.freeze({react:.75,lag:15,error:.06,settle:2.4,turnRate:3.2,burst:[2,4],rest:[.6,1.1],tap:.42,head:0,aimAt:.66,strafe:.45,sprint:false,items:0,knife:.15}),
-    regular:Object.freeze({react:.42,lag:10,error:.048,settle:1.3,turnRate:5.5,burst:[3,6],rest:[.3,.6],tap:.27,head:.12,aimAt:.44,strafe:.8,sprint:true,items:.35,knife:.4}),
-    hard:Object.freeze({react:.24,lag:6,error:.028,settle:.7,turnRate:9,burst:[5,10],rest:[.14,.32],tap:.19,head:.35,aimAt:.44,strafe:1,sprint:true,items:.6,knife:.7})
+    easy:Object.freeze({react:.75,lag:15,error:.06,settle:2.4,turnRate:3.2,burst:[2,4],rest:[.6,1.1],tap:.42,head:0,aimAt:.66,strafe:.45,sprint:false,items:0,knife:.08}),
+    regular:Object.freeze({react:.42,lag:10,error:.048,settle:1.3,turnRate:5.5,burst:[3,6],rest:[.3,.6],tap:.27,head:.12,aimAt:.44,strafe:.8,sprint:true,items:.35,knife:.22}),
+    hard:Object.freeze({react:.24,lag:6,error:.028,settle:.7,turnRate:9,burst:[5,10],rest:[.14,.32],tap:.19,head:.35,aimAt:.44,strafe:1,sprint:true,items:.6,knife:.45})
   });
   /* How it likes to use each gun: the distance it tries to keep, and how often it picks it. */
   const KINDS=['rifle','shotgun','pistol','sniper']; // what is on each of the four keys
@@ -198,7 +199,7 @@
       /* ---- looking ---- */
       const engaged=this.sees&&this.onTarget>=s.react;
       // A fight that is getting nowhere is one to move in on.
-      const health=foe.hp+foe.armor;this.stale=engaged&&health===this.foeHealth?this.stale+TICK:0;this.foeHealth=health;
+      const health=foe.hp+foe.armor;this.stale=engaged&&health>=this.foeHealth?this.stale+TICK:0;this.foeHealth=health;
       const keep=me.blade?1.1:this.stale>4?2:NEARER[gun.id]||like.range; // with only a knife left, right up to them
       let lookYaw=this.yaw,lookPitch=0,aimed=false;
       if(this.sees){
@@ -308,7 +309,7 @@
     }
     /** Stabs someone within reach: at once when the gun is no use (out), otherwise now and then. */
     stab({me,foe,dist,tick,out}){
-      if(!this.sees||!foe.alive||foe.shield||this.onTarget<this.skill.react*.6||tick<this.stabAt||tick<me.switchUntil||me.throwAt||me.knifeAt)return;
+      if(!this.sees||!foe.alive||foe.shield||this.onTarget<this.skill.react||tick<this.stabAt||tick<me.switchUntil||me.throwAt||me.knifeAt)return;
       if(dist>Melee.KNIFE.reach-.25||Math.abs(foe.y-me.y)>1||Melee.off(this.yaw,me,foe)>.5)return;
       this.stabAt=tick+(out?12:40);
       if(out||this.random()<this.skill.knife)this.stabs++;

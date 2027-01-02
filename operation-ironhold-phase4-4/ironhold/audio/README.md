@@ -13,6 +13,8 @@ The guns recorded: AR-15/M4 carbine, Walther PPQ 9 mm, Charles Daly 12 gauge pum
 
 The shots of the newer guns (`wr62*`, `ds12*`, `h50*`, `q9*`, `sa8*`, `mp5*`, `uzi*`, `ar10*`) are made from these same recordings by `tools/build-gun-sounds.py`.
 
+Every gun's shots, near and far, then go through `tools/louder-guns.py`, which makes them hit harder. The clean versions it starts from are in this folder at commit 5921689. It also makes `headshot_*`, from Kenney's Impact Sounds and a generated ring.
+
 `tools/build-sounds.py` cuts and mixes these from the two downloads. The game loads them at the start and falls back to generated sounds if a file is missing.
 
 ## Spent cases

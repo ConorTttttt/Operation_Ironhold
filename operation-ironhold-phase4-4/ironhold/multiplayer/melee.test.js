@@ -19,9 +19,10 @@ function match({gap=1.5,wall=Infinity,hooks,...o}={}){
 }
 const hits=sent=>sent.filter(s=>s.type==='hit-confirmed').map(({part,gun,killed,target})=>({part,gun,killed,target}));
 
-test('two stabs kill from the front, one from behind',()=>{
-  const a=match();a.stab();assert.ok(a.p2.alive);assert.ok(a.p2.hp<100);a.stab();assert.equal(a.p2.alive,false);assert.equal(a.p1.kills,1);
-  assert.deepEqual(hits(a.sent),[{part:'chest',gun:'knife',killed:false,target:'p2'},{part:'chest',gun:'knife',killed:true,target:'p2'}]);
+test('one stab kills, from any side',()=>{
+  const a=match();a.stab();assert.equal(a.p2.alive,false);assert.equal(a.p1.kills,1);
+  assert.deepEqual(hits(a.sent),[{part:'chest',gun:'knife',killed:true,target:'p2'}]);
+  const tough=match();tough.p2.hp=200;tough.stab();assert.equal(tough.p2.alive,false,'the hunted, at double health');
   const b=match();b.p2.yaw=0;b.stab();assert.equal(b.p2.alive,false);assert.equal(hits(b.sent)[0].part,'back');
 });
 test('a stab needs someone close, in front, and nothing in between',()=>{
@@ -62,7 +63,7 @@ test('a joining player hits where the other stood on their own screen',()=>{
 test('in co-op it hurts soldiers through the same hook as a shot, and credits the kill',()=>{
   const calls=[],told=[],soldier={id:'ai-0',kind:'ai',team:'axis',alive:true,lifeId:0,y:0,yaw:Math.PI,height:1.72,eye:{x:0,y:1.6,z:-1.4},hitboxes:bodyBoxes({x:0,y:0,z:-1.4})};
   const a=match({mode:'coop',hooks:{actors:()=>[soldier],hitActor:(id,hit,aim,by,gun)=>{calls.push([id,hit.damage,hit.back,by,gun]);return {killed:true};},hit:h=>told.push(h)}});
-  a.p2.x=20;a.stab();assert.deepEqual(calls,[['ai-0',KNIFE.front,false,'p1','knife']]);assert.equal(told[0].gun,'knife');assert.equal(told[0].killed,true);
+  a.p2.x=20;a.stab();assert.deepEqual(calls,[['ai-0',KNIFE.damage,false,'p1','knife']]);assert.equal(told[0].gun,'knife');assert.equal(told[0].killed,true);
 });
 test('gun game: after the last gun only the knife works, and its kill wins',()=>{
   const a=match({rules:'gungame'}),{core,p1,p2}=a,last=RULES.gungame.winKills-1;

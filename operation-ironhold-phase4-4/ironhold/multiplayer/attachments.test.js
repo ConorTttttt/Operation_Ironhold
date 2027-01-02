@@ -60,14 +60,14 @@ test('a match uses what was fitted: rounds, range and reloading, through death',
   assert.ok(Math.abs((m.core.tick-from)/60-2.15*1.2)<.06);assert.equal(shot.mag,40);
   m.core.endProtection('p1');m.core.damage('p1',500,'p2');for(let i=0;i<200;i++)m.tick(cmd());
   assert.ok(p1.alive);assert.deepEqual(p1.kit,KIT);assert.equal(p1.mag,40);
-  for(let i=0;i<70;i++)m.tick(cmd({weapon:1}));assert.equal(shot.weaponId,'shotgun');assert.equal(shot.def.falloffStart,7);
+  for(let i=0;i<70;i++)m.tick(cmd({weapon:1}));assert.equal(shot.weaponId,'shotgun');assert.equal(shot.def.falloffStart,10);
 });
 test('a suppressor counts even when nothing else about the gun changed',()=>{
   const {m}=match({kit:[code('suppressor'),0,0,0]});assert.equal(m.shots.peers.get('local-p1').def.falloffStart,25*.75);
 });
-test('nothing can be fitted in gun game, once the match has begun, or where it does not go',()=>{
+test('nothing can be fitted in gun game, during a life, or where it does not go',()=>{
   const gg=match({rules:'gungame'});assert.equal(gg.p1.kit,undefined);assert.equal(gg.p1.mag,30);
-  const {m,p1}=match();assert.equal(m.core.setGuns('p1',[0,1,2,3],[0,0,0,0]),false);assert.deepEqual(p1.kit,KIT);
+  const {m,p1}=match();assert.ok(m.core.setGuns('p1',[0,1,2,3],[0,0,0,0]));assert.deepEqual(p1.kit,KIT);
   const c=new DuoHost({mode:'pvp',...env});assert.equal(c.setGuns('p2',[0,1,2,3],[0,0,0,1]),false);
   assert.ok(c.setGuns('p2',[0,1,2,3],KIT));assert.ok(c.setGuns('p2',[0,1,2,3],[0,0,0,0]));assert.equal('kit' in c.players.p2,false,'nothing extra is sent when nothing is fitted');
 });
@@ -91,4 +91,8 @@ test('the page can show every attachment on every gun that takes it',()=>{
   A.IDS.forEach((id,n)=>{assert.equal(own[id].length,2);for(const a of A.attachmentsFor(n))assert.ok(place[a.id](mounts[id]),`${a.id} on ${id}`);});
   // weapon-accuracy.js needs the list of guns when it loads
   assert.ok(page.indexOf('multiplayer/arsenal.js')<page.indexOf('multiplayer/weapon-accuracy.js'));
+});
+test('only a suppressor or a gun built quiet keeps its owner off the minimap',()=>{
+  const quiet=A.IDS.filter((id,n)=>A.silenced(n));assert.deepEqual(quiet.sort(),['q9','sa8']);
+  A.IDS.forEach((id,n)=>{for(const a of A.attachmentsFor(n))assert.equal(A.silenced(n,a.bit),a.id==='suppressor'||quiet.includes(id),`${a.id} on ${id}`);});
 });
