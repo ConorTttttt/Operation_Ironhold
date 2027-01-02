@@ -1027,7 +1027,8 @@ const SFX = (function(){
     case_small_wet:3, case_rifle_wet:3, case_big_wet:3, hull_wet:3,                     // in a puddle,
     case_settle:3, hull_settle:2, case_eject:3, hull_eject:3,             // coming to rest, leaving the gun
     blast:3, blast_far:2,
-    dying:6                                                              // a man's last cry
+cry:6, fall:4, stab:3, swing:3,                // someone killed, the body landing, the knife
+    dying:6                                                              // this player's own last cry
   };
   const buffers = {}, lastPick = {};
   let fetchSounds = ()=>{};
@@ -1505,12 +1506,14 @@ const SFX = (function(){
   /** An arm and a blade through the air. at: whose, if not this player's. */
   function slash(at){
     const v = at ? .8/(1+away(at)/5) : 1;
+    if (play('swing', {at, gain:.36*v, vary:.06})) return;
     noise({type:'bandpass',freq:900,sweep:3200,q:1.1,gain:.30*v,dur:.15,atk:.05,at});
     noise({type:'highpass',freq:5200,gain:.055*v,dur:.09,atk:.03,at,delay:.03});
   }
-  /** The blade going in: a dull blow, cloth, and a wet end. */
+  /** The blade going in: a punch, cloth, and a wet end. */
   function stabbed(at){
     const v = 1/(1+away(at)/9);
+    if (play('stab', {at, gain:.95*v, vary:.05, verb:.06})) return;
     play('hit_flesh', {at, gain:.55*v, rate:.82, vary:.05});
     tone({type:'sine',f0:120,f1:48,dur:.12,gain:.26*v,at});
     noise({type:'bandpass',freq:1500,sweep:420,gain:.20*v,dur:.11,atk:.004,at,delay:.02});
@@ -1573,12 +1576,13 @@ const SFX = (function(){
     tone({type:'triangle',f0:1900,f1:620,dur:.13,atk:.001,gain:.13,dry:true});
     for (let i=0;i<4;i++) noise({type:'bandpass',freq:rand(3400,6200),q:5,gain:.10-.017*i,dur:.03,atk:.0006,delay:.045+i*.035+rand(0,.015),dry:true});
   }
+  const FALL = .55;                         // seconds from the shot until a soldier's body is on the ground
   /** Someone else going down, enemy or friend: a cry from where he stands, then the fall. */
   function enemyDeath(at){
     const d=away(at), v=1/(1+d/14), wall=d<60&&behindWall(at);
-    if (!play('dying', {at, precise:true, gain:.62/(1+d/11)*(wall?.55:1), delay:.04+d/340, vary:.07, verb:.16, lp:wall?1100:0}))
+    if (!play('cry', {at, precise:true, gain:.66/(1+d/11)*(wall?.55:1), delay:.04+d/340, vary:.07, verb:.16, lp:wall?1100:0}))
       tone({type:'sawtooth',f0:rand(200,260),f1:rand(60,95),dur:.45,gain:.09*v,lp:900,at});
-    if (!play('land', {at, gain:.7*v, delay:.42})) noise({type:'lowpass',freq:500,gain:.22*v,dur:.35,atk:.03,at,delay:.18});
+    if (!play('fall', {at, precise:true, gain:.80*v*(wall?.55:1), delay:FALL+d/340, vary:.05, verb:.10, lp:wall?1100:0})) noise({type:'lowpass',freq:500,gain:.22*v,dur:.35,atk:.03,at,delay:.18});
   }
   /** This player going down. */
   function death(){

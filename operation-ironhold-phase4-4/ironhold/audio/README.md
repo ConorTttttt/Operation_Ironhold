@@ -7,7 +7,7 @@ Every file here is made from CC0 recordings: no royalty, no credit required, com
 | `rifle*`, `pistol*`, `shotgun*`, `sniper*` | [The Free Firearm Sound Library](https://opengameart.org/content/the-free-firearm-sound-library) by Ben Jaszczak, Brian Nelson, Kevin Heras and Matthew Nanney (Still North Media), taken from [this copy](https://github.com/buddingmonkey/FreeFirearmsSFXLibrary) of the original tracks | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | `step*`, `land*`, `hit*`, `kill*`, `shell*`, and a quiet knock under some gun handling sounds | [Impact Sounds](https://kenney.nl/assets/impact-sounds) by Kenney | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | `case_*`, `hull_*` (spent cases and shotgun shells) | Seven Freesound recordings, listed below, and Kenney's Impact Sounds for the steel under them. The splashes are generated | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
-| `dying_*` (someone killed) | Freesound [547184](https://freesound.org/s/547184/), [547185](https://freesound.org/s/547185/), [547186](https://freesound.org/s/547186/), [547188](https://freesound.org/s/547188/), [547189](https://freesound.org/s/547189/) and [547190](https://freesound.org/s/547190/), "Voice AdultMale DeathScream" by MrFossy, cut by `tools/build-death-sounds.py` | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| `dying_*` (your own death) | Freesound [547184](https://freesound.org/s/547184/), [547185](https://freesound.org/s/547185/), [547186](https://freesound.org/s/547186/), [547188](https://freesound.org/s/547188/), [547189](https://freesound.org/s/547189/) and [547190](https://freesound.org/s/547190/), "Voice AdultMale DeathScream" by MrFossy, cut by `tools/build-death-sounds.py` | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 
 The guns recorded: AR-15/M4 carbine, Walther PPQ 9 mm, Charles Daly 12 gauge pump (loading: Benelli Nova) and Tikka T3 .30-06 bolt action.
 
@@ -68,3 +68,24 @@ They come from the same copy of Freesound as the cases above. How loud each is, 
 | [182429](https://freesound.org/s/182429/) | Explosion | qubodup | the weight under it |
 
 They come from the same copy of Freesound as the cases above.
+
+## Deaths and the knife
+
+`cry_*` (someone killed), `fall_*` (his body landing), `stab_*` and `swing_*`, made by `tools/build-fight-sounds.py`. Each is marked CC0 by the person who shared it:
+
+| Freesound number | Recording | By | Used for |
+| --- | --- | --- | --- |
+| [474650](https://freesound.org/s/474650/) | Voice Male Grunt | Nox_Sound | `cry_*` |
+| [610991](https://freesound.org/s/610991/) | Short Male Pain Grunts | unfa | `cry_*` |
+| [181177](https://freesound.org/s/181177/) | Body falling to floor | jmdh | `fall_1` |
+| [455536](https://freesound.org/s/455536/) | bodyfall on carpet | kooust | `fall_2` |
+| [504617](https://freesound.org/s/504617/) | Body falling | NeoSpica | `fall_3` |
+| [395331](https://freesound.org/s/395331/) | Body falling on the ground 1 | ihitokage | `fall_4` |
+| [187136](https://freesound.org/s/187136/) | BodyFall | 000600 | the thump in `fall_*` and `stab_*` |
+| [411743](https://freesound.org/s/411743/) | Knife Stab | neilsher | the blade in `stab_*` |
+| [329358](https://freesound.org/s/329358/) | Knife on Jeans | bassoonrckr | the cloth in `stab_*` |
+| [522091](https://freesound.org/s/522091/), [528263](https://freesound.org/s/528263/) | Pound of Flesh 1 and 2 | magnuswaker | the wet end of `stab_*` |
+| [422512](https://freesound.org/s/422512/), [422513](https://freesound.org/s/422513/) | Swinging staff whoosh (strong) | Nightflame | `swing_1`, `swing_2` |
+| [181906](https://freesound.org/s/181906/) | Short Swooshes2 | CapsLok | `swing_3` |
+
+The script can also make two other cries, kept in case they are wanted: a groan, from [482790](https://freesound.org/s/482790/) Male Grunts by craigsmith and [464679](https://freesound.org/s/464679/) MaleDeepGrunt1 by BranndyBottle, and a last breath, from [579309](https://freesound.org/s/579309/) Male exhale by nuncaconoci. They come from the same copy of Freesound as the cases above.
