@@ -28,5 +28,5 @@ test('nothing known, or a blow from the same spot, gives plain numbers',()=>{
 test('the game tells every body what struck it',()=>{
  const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
  a.match(html,/s\.die\(e\.blow && fallOf\(e\.obj\.position, e\.blow\)\)/);a.match(html,/s\.die\(fallFor\(s\)\)/);
- a.match(html,/function tell\(target,by,part,gun\)\{\n    struck\(target,by,part,gun\);/);
+ a.match(html,/function tell\(target,by,part,gun,seq,wall\)\{\n    struck\(target,by,part,gun\);/);
 });
