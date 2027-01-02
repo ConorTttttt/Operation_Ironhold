@@ -227,7 +227,7 @@
     const upTo=distance=>passed.filter(p=>p.in<distance);
     if (!selected && block<=range) return Object.freeze({status:'blocked',targetId:null,distance:block,passed:upTo(block),
       end:addScaled(origin,d,block),rewindTick:targetTick});
-    if (!selected) return Object.freeze({status:'miss',targetId:null,passed,
+    if (!selected) return Object.freeze({status:'miss',targetId:null,distance:range,passed,
       end:addScaled(origin,d,range),rewindTick:targetTick});
     return Object.freeze({...selected,status:selected.friendly?'friendly-blocked':'hit',
       passed:upTo(selected.distance),left:Materials.leftAt(passed,selected.distance),
