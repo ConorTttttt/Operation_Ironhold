@@ -1510,18 +1510,17 @@ const SFX = (function(){
     if (head) tone({type:'sine',f0:2550,dur:.05,gain:.11,delay:.045});
   }
   /** This player's kill: a sharp snap, a blow you feel and two bright notes, with a third for a headshot.
-      quick: how many in quick succession, which lifts all of it. run: a run worth calling out, which rings on below.
+      The same however many there are in a row: the user turned down sounds for kill streaks.
       soft: for when everyone else is being quiet. Past the compressor, so the shot itself doesn't push it down. */
-  function killChime({head, quick=1, run, soft, delay=0}={}){
-    const k = Math.pow(2, [0,2,4,7,9][clamp(quick,1,5)-1]/12), v = soft ? .4 : 1, o = {dry:true};
-    play('kill', {gain:.42*v, rate:Math.sqrt(k), vary:.01, lp:600, delay:delay+.03});   // its bell would hide the notes
+  function killChime({head, soft, delay=0}={}){
+    const v = soft ? .4 : 1, o = {dry:true};
+    play('kill', {gain:.42*v, vary:.01, lp:600, delay:delay+.03});   // its bell would hide the notes
     noise({...o,type:'highpass',freq:4300,gain:.26*v,dur:.028,atk:.0005,delay:delay+.03});
-    noise({...o,type:'bandpass',freq:2300*k,q:1.2,gain:.22*v,dur:.045,atk:.0008,delay:delay+.032});
-    tone({...o,type:'triangle',f0:1047*k,dur:.10,atk:.001,gain:.20*v,delay:delay+.035});
-    tone({...o,type:'triangle',f0:1568*k,dur:soft?.12:.20,atk:.001,gain:.23*v,delay:delay+.10});
+    noise({...o,type:'bandpass',freq:2300,q:1.2,gain:.22*v,dur:.045,atk:.0008,delay:delay+.032});
+    tone({...o,type:'triangle',f0:1047,dur:.10,atk:.001,gain:.20*v,delay:delay+.035});
+    tone({...o,type:'triangle',f0:1568,dur:soft?.12:.20,atk:.001,gain:.23*v,delay:delay+.10});
     if (soft) return;
-    if (head) tone({...o,type:'triangle',f0:2093*k,dur:.28,atk:.001,gain:.19,delay:delay+.165});
-    if (run) tone({...o,type:'triangle',f0:523*k,dur:.55,atk:.004,gain:.12,lp:2600,delay:delay+.165});
+    if (head) tone({...o,type:'triangle',f0:2093,dur:.28,atk:.001,gain:.19,delay:delay+.165});
   }
   /** The plate of someone this player shot giving way: a dry crack, then splinters. */
   function armourBreak(){
@@ -7504,23 +7503,23 @@ const finale = (() => {
 /** Kills in a row and the last one standing: see callouts.js. */
 const callouts = (() => {
   const {Runs, Standing, Rival} = window.IronholdCallouts, runs = new Runs(), standing = new Standing(), rival = new Rival();
-  let run = false, soundsAt = 0;
+  let soundsAt = 0;
   const me = () => localMP ? localMP.me : 'me';
   return {
     /** A kill, by anyone. Tells the others about a long run. Returns what to say if it was this player's. */
     kill(by, target, soldiers){
       const c = runs.kill(by, target, performance.now(), soldiers);
-      if (by===me()){ run = !!c?.run; return c; }
+      if (by===me()) return c;
       if (c && c.run>=5 && !soldiers) feedNote(localMP.nameOf(by)+': '+c.run+' KILLS IN A ROW');
       return null;
     },
     died:id => runs.died(id),
     /** How many this player has just killed in quick succession. */
     get quick(){ return runs.quick(me()); },
-    /** The sound of this player's kill, which says what the large line says. Several at once follow each other. */
+    /** The sound of this player's kill. Several at once follow each other. */
     sound(head){
       const now = performance.now(), at = Math.max(now, Math.min(soundsAt, now+360)); soundsAt = at+90;
-      SFX.killChime({head, quick:runs.quick(me()), run, soft:stealth.on, delay:(at-now)/1000});
+      SFX.killChime({head, soft:stealth.on, delay:(at-now)/1000});
     },
     /** Whoever last killed this player. Only players, and only if there is more than one enemy. */
     rival,
@@ -7538,7 +7537,7 @@ const callouts = (() => {
       killMessage(mine ? 'LAST ONE STANDING' : localMP.nameOf(s.last)+' IS THE LAST ONE STANDING', !mine ? '' : foes ? foes.length+(foes.length>1 ? ' ENEMIES LEFT' : ' ENEMY LEFT') : 'STAY ALIVE', false, 'gunMsg');
       if (mine){ SFX.notice(false); SFX.heartbeat(1); }
     },
-    clear(){ runs.clear(); standing.clear(); rival.clear(); run = false; }
+    clear(){ runs.clear(); standing.clear(); rival.clear(); }
   };
 })();
 
