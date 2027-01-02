@@ -60,7 +60,7 @@ function openBrowser(url){
 
 /* ---- the app ------------------------------------------------------------- */
 async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairing.PORT}){
-  const maps=require(path.join(game,'multiplayer/maps.js'));
+  const maps=require(path.join(game,'multiplayer/maps.js')),missions=require(path.join(game,'multiplayer/missions.js'));
   const {Modes}=pairing,offered=Modes.LIST.filter(m=>!m.hidden).map(({id,name,group,sides,note,bots,map})=>({id,name,group,sides,note,bots:bots!==false,map,alone:Modes.alone(id)}));
   const page=fs.readFileSync(path.join(__dirname,'page.html'),'utf8')
     .replace('__MODES__',JSON.stringify(offered))
@@ -144,7 +144,7 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
       if(!e.friendly)note(e.stack||e.message);
       stop();state={phase:'error',message:e.message};});
   }
-  const roomOn=map=>maps.roomFor(map,'match-'+crypto.randomBytes(4).toString('hex'));
+  const roomOn=(map,word='')=>maps.roomFor(map,word+'match-'+crypto.randomBytes(4).toString('hex'));
   const host=(choice,map)=>begin(async run=>{
     state={phase:'starting'};
     const ips=await addresses();
@@ -173,10 +173,10 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
   const startGroup=(run,session,go,places)=>connect(run,go.order[0]===go.you?'host':'client',session,null,null,
     {...go,links:go.links.map(l=>({...l,key:places.find(p=>p.mine.endpointId===l.mine.endpointId).key}))});
   /** Three or four players: everyone waits in the lobby until the host starts. */
-  const hostGroup=(game,bots,map)=>begin(async run=>{
+  const hostGroup=(game,bots,map,level)=>begin(async run=>{
     state={phase:'starting'};
     const ips=await addresses();
-    const places=await identities(),secret=pairing.newSecret(),playing=pairing.lobbyMode(game),mode=playing.sides==='squad'?'coop':'pvp',session={room:roomOn(playing.map||map),mode,rules:playing.rules};
+    const places=await identities(),secret=pairing.newSecret(),playing=pairing.lobbyMode(game),mode=playing.sides==='squad'?'coop':'pvp',session={room:roomOn(playing.map||map,playing.file==='mission'?missions.word(level):''),mode,rules:playing.rules};
     if(run.cancelled)return;
     const codes=ips.map(a=>({name:a.name,code:pairing.makeCode(a.ip,secret)}));
     const probe=await measure(run,places[0],pairing.stretch(secret));
@@ -242,7 +242,7 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
       req.on('data',d=>{body+=d;if(body.length>1000)req.destroy();});
       req.on('end',()=>{let v;try{v=JSON.parse(body||'{}');}catch{json(400,{});return;}
         if(pathname==='/api/host'&&Modes.get(v.mode)?.sides==='pair')host(v.mode,v.map);
-        else if(pathname==='/api/lobby'&&pairing.lobbyMode(v.game)&&[null,undefined,'easy','regular','hard'].includes(v.bots))hostGroup(v.game,v.bots||null,v.map);
+        else if(pathname==='/api/lobby'&&pairing.lobbyMode(v.game)&&[null,undefined,'easy','regular','hard'].includes(v.bots))hostGroup(v.game,v.bots||null,v.map,v.level);
         else if(pathname==='/api/bots')current?.lobby?.setBots(v.bots||null);
         else if(pathname==='/api/partner')current?.lobby?.setPartner(v.id);
         else if(pathname==='/api/start')current?.go?.();

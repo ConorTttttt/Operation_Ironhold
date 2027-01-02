@@ -75,7 +75,15 @@ are in `survival.js`, and what the soldiers do is the SURVIVAL block in `index.h
 `modes.js` is what switches on the parts of `duo-core.js` and `host-match.js` that only it needs: one life a wave, guns
 from the soldiers, and a match that goes on while anyone is left. Its state goes out as `survival` in a snapshot.
 
-The stealth mission uses the same parts, and adds its own. `mode-stealth.js` has the charges, checkpoints and way out,
-`stealth.js` has what guards see and hear and where they walk, and the STEALTH block in `index.html` puts both to work on
-the soldiers. Its line in `modes.js` has `quiet:true`, which fits everyone's guns with suppressors, and `map:'night'`,
-which makes the launcher offer that map only. `allDown(core)` in its rules returns true to go on when nobody is standing.
+## Missions
+
+The campaign's missions use the same parts. They are all in `missions.js`: where each is, what to do in which order, and
+where the guards walk. `mode-mission.js` plays any of them, `stealth.js` has what guards see and hear, and the MISSIONS
+block in `index.html` puts it all to work on the soldiers. To add one:
+
+1. Describe it in `missions.js`; the top of that file explains each setting. Every place has to be open floor that soldiers
+   can walk to, in every room, as the yard's crates move. Where everyone starts again must be out of the guards' sight.
+2. Give it a line in `modes.js` with `mission(...)` and the same id. `quiet:true` fits everyone's guns with suppressors.
+
+The launcher numbers them in the order of `missions.js`. The level, easy or hard, is a word in the room's name, and none
+means normal: `night-hard-...`. `LEVELS` in `missions.js` says what it changes.

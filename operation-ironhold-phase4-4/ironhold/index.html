@@ -222,7 +222,7 @@
   #objective b{color:var(--amber);font-size:12px;}
   /* stealth: how well the lamps show you */
   #stealthEye{position:absolute;left:50%;bottom:30px;transform:translateX(-50%);width:170px;text-align:center;font-size:11px;font-weight:700;letter-spacing:.16em;color:#9fb4c8;text-shadow:0 1px 4px #000,0 0 2px #000;display:none;}
-  #hud.stealth #objective{display:none;}
+  #hud.mission #objective{display:none;}
   #stealthEye.on{display:block;} #stealthEye i{display:block;height:4px;margin-bottom:6px;background:currentColor;transform-origin:left;box-shadow:0 0 3px #000;}
   #stealthEye[data-lit="1"]{color:#ffd28a;} #stealthEye[data-lit="2"]{color:#fff6d8;}
 
@@ -746,6 +746,7 @@
   <table id="gunTimes" aria-label="Time spent on each gun"></table>
   <table id="standings" aria-label="Kills and deaths of each player"></table>
   <button class="btn" id="restartBtn">REDEPLOY</button>
+  <a class="btn" href="/" id="nextMission" hidden>NEXT MISSION</a>
   <div id="skinNews" role="status"></div>
   <button type="button" class="btn" id="regunBtn">CHANGE GUNS</button>
   <a class="btn" href="/" data-menu hidden>MAIN MENU</a>
@@ -777,6 +778,7 @@
 <script src="multiplayer/drops.js"></script>
 <script src="multiplayer/survival.js"></script>
 <script src="multiplayer/stealth.js"></script>
+<script src="multiplayer/missions.js"></script>
 <script src="multiplayer/melee.js"></script>
 <script src="multiplayer/smoke-shader.js"></script>
 <script src="multiplayer/effects.js"></script>
@@ -786,7 +788,7 @@
 <script src="multiplayer/mode-case.js"></script>
 <script src="multiplayer/mode-hunted.js"></script>
 <script src="multiplayer/mode-survival.js"></script>
-<script src="multiplayer/mode-stealth.js"></script>
+<script src="multiplayer/mode-mission.js"></script>
 <script src="multiplayer/mode-view.js"></script>
 <script src="multiplayer/duo-core.js"></script>
 <script src="multiplayer/stability.js"></script>
@@ -8560,7 +8562,7 @@ function updateEnemy(e, dt){
   }
 
   /* ---------- perception ---------- */
-  const unaware = stealth.calm(e);             // see STEALTH: he notices by degrees
+  const unaware = stealth.calm(e);             // see MISSIONS: he notices by degrees
   e.losTimer -= dt;
   if (e.losTimer<=0 && !unaware){
     e.losTimer = 0.13 + Math.random()*0.06;
@@ -9872,7 +9874,7 @@ const survival = (() => {
   const shown = {};
   const set = (id, text) => { if (shown[id]!==text){ shown[id] = text; $(id).textContent = text; } };
   const players = () => localMP.count, waveNow = () => (waves ? waves.wave : localMP.survivalState()?.wave) || 1;
-  const rules = () => S.wave(stealth.on ? window.IronholdStealth.CFG.wave : Math.max(1, waveNow()), players());
+  const rules = () => S.wave(stealth.on ? stealth.level.wave : Math.max(1, waveNow()), players());
 
   /* ---- one soldier ---- */
   /** Not on the field yet. */
@@ -10014,28 +10016,29 @@ const survival = (() => {
   function reset(){ stealth.reset(); waves = null; routedAt = -1; fire = []; drawn = {}; was = null; told = {wave:0, next:0}; shown.objective = null; if (localMP?.survival) best = S.readBest(localStorage, mapId, players()); }
   const goal = count => { if (stealth.on) return stealth.goal(); const b = S.readBest(localStorage, mapId, count); return 'HOLD OUT AS LONG AS YOU CAN — '+(b ? 'YOUR BEST IS WAVE '+b.wave : 'NO BEST WAVE YET'); };
   return {get on(){ return !!localMP?.survival; }, wait, enter, entrance, dress, fell, host, step, way, chooseShooters, shot, state, adopt, follow, frame, resting, clock, result, reset, goal,
-    error:e => S.styleOf(e.gun).error*rules().error, pace:() => rules().speed, damage:(e, dist) => S.hitDamage(e.gun, dist, stealth.on ? window.IronholdStealth.CFG.wave : waveNow(), players())};
+    error:e => S.styleOf(e.gun).error*rules().error, pace:() => rules().speed, damage:(e, dist) => S.hitDamage(e.gun, dist, stealth.on ? stealth.level.wave : waveNow(), players())};
 })();
 
 /* =========================================================================
-   STEALTH
+   MISSIONS
    Sneaking past guards. What they see, hear and do, and where they walk, is in
-   multiplayer/stealth.js; the charges, the alarm and starting again are in
-   multiplayer/mode-stealth.js. It runs on the same soldiers as Survival, above, and the
+   multiplayer/stealth.js, the missions themselves in multiplayer/missions.js, and the targets,
+   the alarm and starting again in multiplayer/mode-mission.js. It runs on the same soldiers as Survival, above, and the
    host's page runs them. During an alarm they fight as they always do.
    ========================================================================= */
 const stealth = (() => {
-  const T = window.IronholdStealth, CFG = T.CFG, M = T.MISSION, EVERY = 6;      // ticks between one look around and the next
+  const T = window.IronholdStealth, CFG = T.CFG, Missions = window.IronholdMissions, EVERY = 6;      // ticks between one look around and the next
   const V = new THREE.Vector3(), flat = (a, b) => Math.hypot(a.x-b.x, a.z-b.z);
   let solid = null, paths = null, routedAt = -1, tries = 0, known = null, quietFor = 0, helpAt = 0, helped = 0, kept = [], stepped = {}, light = {}, pace = {};
   // From the address, because Survival asks while the match is still being set up.
-  const query = new URLSearchParams(location.search), mine = /^(host|client)$/.test(query.get('localmp')) && query.get('rules')==='stealth';
-  const on = () => mine, play = () => localMP.core()?.play;
+  const query = new URLSearchParams(location.search), M = /^(host|client)$/.test(query.get('localmp')) ? Missions.get(query.get('rules')) : null;
+  const levelName = Missions.levelOf(query.get('room')), level = Missions.LEVELS[levelName], logic = () => window.IronholdModes.logic(M.id);
+  const on = () => !!M, play = () => localMP.core()?.play;
   const world = () => solid = solid || window.IronholdMapCollision.create({THREE, colliders, worldSolid, groundMesh, ceilMesh, half:HALF});
   /** Nothing solid between two points. */
   function clear(a, b){ const d = Math.hypot(b.x-a.x, b.y-a.y, b.z-a.z)||1e-6; return world().worldRayDistance(a, {x:(b.x-a.x)/d, y:(b.y-a.y)/d, z:(b.z-a.z)/d}, d)>=d-.05; }
   const sees = (a, b) => clear(b, a) && !items.hidden(a, b);                     // from the far end, like hasLOS()
-  const lit = (x, y, z) => T.lightAt(MAP.lamps||[], {x, y, z}, clear);
+  const lit = (x, y, z) => M.light || T.lightAt(MAP.lamps||[], {x, y, z}, clear);
   const bodyOf = e => ({x:e.obj.position.x, y:e.obj.position.y, z:e.obj.position.z, yaw:e.yaw});
   const guardsHere = () => M.guards.filter(g => g.from<=localMP.count).length;
   const calm = e => on() && !e.dead && !!e.mind && e.state===ST.PATROL;
@@ -10044,17 +10047,17 @@ const stealth = (() => {
   /* ---- putting them out ---- */
   function post(e, i, at){
     const round = M.guards[i].round, [x, z] = at ? [at.x, at.z] : round[0].at;
-    survival.enter(e, {x, y:at ? at.y : round[0].y, z, yaw:round[0].face??0, hp:CFG.hp, gun:[0,4,0,0,2,0,1,0,4,0][i]});
-    e.maxHp = CFG.hp; e.mind = T.fresh(round, at ? round.reduce((b, s, k) => flat({x:s.at[0], z:s.at[1]}, at)<flat({x:round[b].at[0], z:round[b].at[1]}, at) ? k : b, 0) : 0); stand(e);
+    survival.enter(e, {x, y:at ? at.y : round[0].y, z, yaw:round[0].face??0, hp:CFG.hp, gun:M.guards[i].gun});
+    e.maxHp = CFG.hp; e.mind = T.fresh(round, at ? round.reduce((b, s, k) => flat({x:s.at[0], z:s.at[1]}, at)<flat({x:round[b].at[0], z:round[b].at[1]}, at) ? k : b, 0) : 0, level); stand(e);
   }
   /** Back to an ordinary guard, who knows nothing. */
   function stand(e){ Object.assign(e, {state:ST.PATROL, alerted:false, hunt:0, canSee:false, lastSeen:99, mayFire:false, steps:[], stepsAt:0, ahead:null, burst:0, suppress:0, foe:null, found:false, idleT:0}); }
   /** Everyone where the last checkpoint left them: who was dead by then stays dead. */
   function again(core){
     enemies.forEach((e, i) => { if (i>=guardsHere()) return; if (kept.includes(i)){ if (!e.dead){ e.dead = true; e.hp = 0; e.state = ST.DEAD; e.diedAt = core.tick; e.obj.visible = false; } e.found = true; } else post(e, i); });
-    rebuildHitMeshes(); tries = core.play.r; known = null; quietFor = helped = 0; stepped = {}; set = core.play.cp;
+    rebuildHitMeshes(); tries = core.play.r; known = null; hunting = false; quietFor = helped = 0; stepped = {}; set = core.play.cp;
   }
-  let set = -1, started = false;                                             // set: the last checkpoint seen here
+  let set = -1, started = false, hunting = false;                                             // set: the last checkpoint seen here
 
   /* ---- what they notice ---- */
   /** A noise that carries r metres, made by a player or a blast. */
@@ -10079,16 +10082,21 @@ const stealth = (() => {
     else if (now===2 && was<2) say(e, 'WHAT WAS THAT?', 'THOUGHT I SAW SOMETHING', 'HOLD ON');
   }
   function raise(e, core){
-    if (!window.IronholdModes.logic('stealth').raise(core)) return;
-    known = {...e.mind.at, tick:core.tick}; quietFor = 0; helpAt = core.tick+360; helped = 0;
+    if (!logic().raise(core)) return;
+    awake(core, e.mind.at);
+  }
+  /** From here on they all hunt, and make for this place first. */
+  function awake(core, at){
+    hunting = true; known = {x:at.x, y:at.y||0, z:at.z, tick:core.tick}; quietFor = 0; helpAt = core.tick+360; helped = 0;
     for (const o of enemies) if (!o.dead) fight(o, core);
   }
   function fight(e, core){ Object.assign(e, {state:ST.COMBAT, alerted:true, hunt:1e9, lastSeen:5, canSee:false, saidLost:true, steps:[], stepsAt:0, ahead:null, engage:0, tacticT:rand(1,3), cover:null, lookAt:null}); }
   /** More men come during an alarm, until there are enough of them again. */
   function help(core){
-    if (core.tick<helpAt || helped>=CFG.most || enemies.filter(e => !e.dead).length>=4+localMP.count) return;
-    helpAt = core.tick+180;
-    const e = enemies.filter((e, i) => e.dead && i<guardsHere() && (e.waiting || core.tick-e.diedAt>240)).sort((a,b) => (a.diedAt||0)-(b.diedAt||0))[0]; if (!e) return;
+    const loud = logic().loud(core), held = logic().held(core), most = loud ? Infinity : 4+level.more, atOnce = Math.min(9, (held ? 4 : 3)+localMP.count+level.more);
+    if (core.tick<helpAt || helped>=most || enemies.filter(e => !e.dead).length>=atOnce) return;
+    helpAt = core.tick+(held ? level.every*.4 : loud ? level.every : 180);
+    const e = enemies.filter((e, i) => e.dead && (loud || i<guardsHere()) && (e.waiting || core.tick-e.diedAt>240)).sort((a,b) => (a.diedAt||0)-(b.diedAt||0))[0]; if (!e) return;
     const at = survival.entrance(core, e); if (!at) return;
     post(e, e.idx, at); fight(e, core); helped++; kept = kept.filter(i => i!==e.idx);
   }
@@ -10105,6 +10113,7 @@ const stealth = (() => {
       pace[id] = {x:p.x, z:p.z}; const speed = Math.hypot(p.vx, p.vz);
       if (!s.al && tick>=(stepped[id]||0)){ const r = T.steps({...p, speed}); if (r){ stepped[id] = tick+24; noise(p, r); } }
       return {id, x:p.x, y:p.y, z:p.z, crouch:p.crouch, grounded:p.grounded, speed, light:light[id].v}; });
+    if (s.al && !hunting) awake(core, players[0] || M.starts[0]); // the mission itself woke them
     if (s.al) return hunt(core, players);
     const bodies = enemies.filter(e => e.dead && !e.waiting && !e.found).map(e => { const p = e.obj.position; e.lit ??= lit(p.x, p.y+.5, p.z); return {e, x:p.x, y:p.y, z:p.z, light:e.lit, age:(tick-e.diedAt)/60}; });
     for (const e of enemies) if (calm(e) && (tick+e.idx)%EVERY===0) lookAround(e, core, players, bodies);
@@ -10120,15 +10129,18 @@ const stealth = (() => {
       if (e.canSee && near){ seen = true; known = {x:near.x, y:near.y, z:near.z, tick:core.tick}; e.steps = []; e.stepsAt = 0; e.lookAt = null; }
     }
     quietFor = seen ? 0 : quietFor+1/60; help(core);
-    if (quietFor>=CFG.lost || !enemies.some(e => !e.dead)){
-      window.IronholdModes.logic('stealth').calm(core);
-      for (const e of enemies){ if (e.dead){ e.found = true; continue; } const i = e.mind.i; e.mind = T.fresh(e.mind.round, i); stand(e); }
+    if (logic().loud(core)){ // they always find out again where someone is
+      const p = players[core.tick%(players.length||1)]; if (quietFor>=5 && p){ known = {x:p.x, y:p.y, z:p.z, tick:core.tick}; quietFor = 0; }
+    } else if (quietFor>=CFG.lost || !enemies.some(e => !e.dead)){
+      logic().calm(core); hunting = false;
+      for (const e of enemies){ if (e.dead){ e.found = true; continue; } const i = e.mind.i; e.mind = T.fresh(e.mind.round, i, level); stand(e); }
     }
     s.g = digits();
   }
   /** Where a guard goes during an alarm while he sees nobody. */
   function way(e){
     const core = localMP.core(), {tick} = core, at = e.obj.position;
+    if (squad.unreached(e)) return squad.hunt(e);                      // someone is upstairs where the paths don't go
     if (!known) return {x:0, z:0, stay:true};
     if (!e.lookAt || e.lookFor!==known.tick && tick-known.tick<90 || flat(e.lookAt, at)<1){
       const wide = Math.min(15, 1.5+quietFor*.8); e.lookFor = known.tick;
@@ -10168,8 +10180,8 @@ const stealth = (() => {
   const eye = document.createElement('div'); eye.id = 'stealthEye'; eye.innerHTML = '<i></i><span></span>';
   let lookAt = 0, shown = '';
   function frame(now){
-    const live = on() && G.started && !G.over && !player.dead; eye.classList.toggle('on', !!live); if (!live) return;
-    if (!eye.parentNode){ UI.hud.appendChild(eye); UI.hud.classList.add('stealth'); }
+    const live = on() && !M.light && G.started && !G.over && !player.dead; eye.classList.toggle('on', !!live); if (!live) return;
+    if (!eye.parentNode) UI.hud.appendChild(eye);
     if (now<lookAt && lookAt<now+500) return; lookAt = now+150;
     const v = lit(player.pos.x, player.pos.y+(player.crouch?.6:1.1), player.pos.z), word = v<.25 ? 'IN SHADOW' : v<.65 ? 'HALF LIGHT' : 'IN THE LIGHT', key = word+Math.round(v*20);
     if (key!==shown){ shown = key; eye.firstChild.style.transform = `scaleX(${Math.max(.03, v)})`; eye.lastChild.textContent = word; eye.dataset.lit = v<.25 ? '0' : v<.65 ? '1' : '2'; }
@@ -10187,21 +10199,23 @@ const stealth = (() => {
     }
   }
   function result(){
-    const w = localMP.world(), s = w?.play, won = !!s?.end, players = localMP.count, before = T.readBest(localStorage, players), secs = won ? Math.max(1, Math.round((s.end-s.from)/60)) : 0;
-    const best = won && T.saveBest(localStorage, players, {alarms:s.n, secs}), time = n => Math.floor(n/60)+':'+String(n%60).padStart(2,'0');
-    const how = s?.n ? `${s.n} ALARM${s.n>1?'S':''}` : 'NEVER FOUND OUT';
-    return {record:won, title:won ? 'MISSION COMPLETE' : 'MISSION ENDED', tag:'STEALTH REPORT // '+(won ? how+(best ? before ? ' · NEW BEST' : '' : before ? ` · BEST ${before.alarms ? before.alarms+' ALARM'+(before.alarms>1?'S':'') : 'UNSEEN'}, ${time(before.secs)}` : '') : `${s ? s.c.filter(Boolean).length : 0} OF 3 CHARGES SET`)};
+    const w = localMP.world(), s = w?.play, won = !!s?.end, players = localMP.count, before = Missions.readBest(localStorage, M.id, levelName, players), secs = won ? Math.max(1, Math.round((s.end-s.from)/60)) : 0;
+    const count = n => M.quiet ? n ? `${n} ALARM${n>1?'S':''}` : 'NEVER FOUND OUT' : n ? `${n+1} TRIES` : 'FIRST TRY';
+    const faults = s ? M.quiet ? s.n : s.r : 0, best = won && Missions.saveBest(localStorage, M.id, levelName, players, {faults, secs}), time = n => Math.floor(n/60)+':'+String(n%60).padStart(2,'0');
+    const next = Missions.next(M.id);
+    return {record:won, title:won ? 'MISSION COMPLETE' : 'MISSION ENDED', next:won && next ? {id:next.id, name:window.IronholdModes.get(next.id).name} : null,
+      tag:`${M.title} · ${level.name.toUpperCase()} // `+(won ? count(faults)+(best ? before ? ' · NEW BEST' : '' : ` · BEST ${count(before.faults)}, ${time(before.secs)}`) : `${s ? s.c.filter(Boolean).length : 0} OF ${M.targets.length} DONE`)};
   }
-  const goal = () => 'SET THREE CHARGES AND GET OUT. CROUCH, KEEP TO THE DARK, AND SHOOT WHEN NO ONE ELSE IS LOOKING';
+  const goal = () => M.brief;
   /** A new host carries on: guards on their rounds from where they stand, or still hunting. */
   function adopt(s, core){
-    paths = squad.ways(); started = true; tries = core.play.r; set = core.play.cp; known = null; quietFor = 0; kept = [];
+    paths = squad.ways(); started = true; hunting = !!core.play.al; tries = core.play.r; set = core.play.cp; known = null; quietFor = 0; kept = [];
     enemies.forEach((e, i) => { if (i>=guardsHere()) return; const at = bodyOf(e), hp = e.hp; if (e.dead){ e.mind = null; e.diedAt = core.tick; e.found = true; return; }
       post(e, i, at); e.hp = hp; e.obj.rotation.y = e.yaw = e.targetYaw = at.yaw; if (core.play.al) fight(e, core); });
     if (core.play.al){ const p = core.ids.map(id => core.players[id]).find(p => p.alive); if (p) known = {x:p.x, y:p.y, z:p.z, tick:core.tick}; }
   }
-  function reset(){ started = false; tries = 0; set = -1; known = null; quietFor = 0; kept = []; stepped = {}; light = {}; pace = {}; routedAt = -1; shown = ''; for (const e of enemies){ e.mind = null; e.level = 0; } }
-  return {get on(){ return on(); }, calm, walk, step, way, noise, fired, harm, hurt, madeOut, frame, follow, levelOf, cones, result, goal, adopt, reset};
+  function reset(){ started = hunting = false; tries = 0; set = -1; known = null; quietFor = 0; kept = []; stepped = {}; light = {}; pace = {}; routedAt = -1; shown = ''; for (const e of enemies){ e.mind = null; e.level = 0; } }
+  return {get on(){ return on(); }, level, calm, walk, step, way, noise, fired, harm, hurt, madeOut, frame, follow, levelOf, cones, result, goal, adopt, reset};
 })();
 
 /* =========================================================================
@@ -10516,6 +10530,8 @@ function endGame(win){
   for (const e of enemies) e.tag.sprite.visible = false;
   const es = UI.endScreen;
   const result = survival.on && survival.result(); if (result) win = result.record;
+  { const n = $('nextMission'), to = new URLSearchParams(location.search).get('menu')==='1' && result?.next; n.hidden = !to;   // it is hosted from the start page, like any other
+    if (to){ n.textContent = 'NEXT: '+to.name.toUpperCase(); n.onclick = () => { try{ localStorage.setItem('ironhold-mode', to.id); }catch{} }; } }
   const draw = !!localMP?.isDraw(), gg = !!localMP?.gunGame, group = localMP?.group;
   if (group) showStandings(localMP.standings());
   if (gg){ const s = localMP.scores(); gunGame.update(s.us, s.them); gunGame.report(); }
@@ -10563,7 +10579,7 @@ const localMP = (() => {
   const Modes=window.IronholdModes,own=Modes.withRules(q.get('rules'));
   const mode=own?own.sides==='squad'?'coop':'pvp':solo||q.get('mode')==='pvp'?'pvp':'coop';
   const rules=own?own.id:mode==='pvp'&&q.get('rules')==='gungame'?'gungame':'duel',gunGameOn=rules==='gungame';
-  const stealthOn=rules==='stealth',survivalOn=rules==='survival'||stealthOn;       // see SURVIVAL and STEALTH above: both run on the same soldiers
+  const stealthOn=stealth.on,survivalOn=rules==='survival'||stealthOn;       // see SURVIVAL and MISSIONS above: both run on the same soldiers
   const room=(q.get('room')||'ironhold-demo').replace(/[^A-Za-z0-9_-]/g,'').slice(0,32)||'ironhold-demo';
   const openChannel=(moving=false)=>{
     const bot={room,mode,rules,skill,world:mapCollision,body,weapons:GUNS.map(w=>w.base)};
@@ -11589,6 +11605,7 @@ const localMP = (() => {
     if(many)lobby.querySelector('strong').textContent=own.name.toUpperCase();
     Object.assign($('objective').style,{color:'#f2f5f7',fontWeight:700,textShadow:'0 1px 5px #000,0 0 2px #000'}); // the wave, also readable against the sky
     document.querySelector('.slug.br').textContent=own.name.toUpperCase()+' · '+(count>1?count+' PLAYERS':'ALONE');
+    if(stealthOn)UI.hud.classList.add('mission');
     document.querySelector('#startScreen .hint').textContent=stealthOn?stealth.goal():survival.goal(count);
   }
   if(gunGameOn)document.querySelector('#startScreen .hint').textContent='TWO KILLS WITH EACH GUN, THEN ONE WITH THE KNIFE, WINS';

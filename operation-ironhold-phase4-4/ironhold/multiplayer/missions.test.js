@@ -1,8 +1,8 @@
-/* The stealth mission: what guards notice, and how charges, alarms, falling and the way out work. */
+/* The campaign: what guards notice, and how targets, alarms, holding a place, falling and the way out work. */
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict');
-const T=require('./stealth.js'),logic=require('./mode-stealth.js'),Modes=require('./modes.js'),Arsenal=require('./arsenal.js'),{DuoHost}=require('./duo-core.js');
-const {CFG,MISSION}=T,{targets,exit}=MISSION;
+const T=require('./stealth.js'),Missions=require('./missions.js'),all=require('./mode-mission.js'),Maps=require('./maps.js'),Modes=require('./modes.js'),Arsenal=require('./arsenal.js'),{DuoHost}=require('./duo-core.js');
+const {CFG}=T,MISSION=Missions.get('stealth'),logic=all.stealth,{targets,exit}=MISSION;
 const env={ground:()=>0,move:(p,dx,dz)=>({x:p.x+dx,y:p.y,z:p.z+dz})};
 const guard=(yaw=0)=>({x:0,y:0,z:0,yaw}),mind=()=>T.fresh(MISSION.guards[0].round);
 const man=(z,o={})=>({x:0,y:0,z,crouch:false,speed:0,light:0,...o}); // ahead of a guard with yaw 0 when z<0
@@ -41,15 +41,16 @@ test('a dead man is found in the light, or right as he falls, but not far off in
   assert.equal(T.notice(guard(),mind(),[],[{...b,light:1}],.1),'body');assert.equal(T.notice(guard(),mind(),[],[{...b,age:.2}],.1),'body');
 });
 test('every gun and attachment is as quiet as it can be',()=>{
-  const all=[...Array(Arsenal.SLOTS).keys()].map(slot=>[...Array(40).keys()].filter(n=>Arsenal.slotOf(n)===slot&&n<Arsenal.SLOTS+Arsenal.NEW_GUNS.length));
-  for(let slot=0;slot<Arsenal.SLOTS;slot++)for(const n of all[slot]){
-    const pick=[...Arsenal.DEFAULT];pick[slot]=n;const {guns,kit}=Arsenal.quiet(pick,null);assert.ok(Arsenal.validPick(guns)&&Arsenal.validKit(kit,guns));
-    const g=Arsenal.NEW_GUNS[guns[slot]-Arsenal.SLOTS];assert.ok(kit[slot]||g.suppressed||g.noise<=16,'gun '+n+' is quiet');
+  const guns=[...Array(Arsenal.SLOTS).keys()].map(slot=>[...Array(40).keys()].filter(n=>Arsenal.slotOf(n)===slot&&n<Arsenal.SLOTS+Arsenal.NEW_GUNS.length));
+  for(let slot=0;slot<Arsenal.SLOTS;slot++)for(const n of guns[slot]){
+    const pick=[...Arsenal.DEFAULT];pick[slot]=n;const {guns:own,kit}=Arsenal.quiet(pick,null);assert.ok(Arsenal.validPick(own)&&Arsenal.validKit(kit,own));
+    const g=Arsenal.NEW_GUNS[own[slot]-Arsenal.SLOTS];assert.ok(kit[slot]||g.suppressed||g.noise<=16,'gun '+n+' is quiet');
   }
 });
 const IDS=['p1','p2'];
-function start(ids=IDS){
-  const core=new DuoHost({mode:'coop',rules:'stealth',ids,...env,spawnPoints:MISSION.starts,onThrow(){}});
+function start(ids=IDS,id='stealth'){
+  const {targets,starts}=Missions.get(id),logic=all[id];
+  const core=new DuoHost({mode:'coop',rules:id,ids,...env,spawnPoints:starts,onThrow(){}});
   core.startImmediately();const using=new Set();core.using=id=>using.has(id)&&core.players[id].alive;
   const put=(id,[x,z])=>Object.assign(core.players[id],{x,y:0,z,vx:0,vz:0,grounded:true});
   const run=(n,f)=>{for(let i=0;i<n;i++){f?.();logic.step(core);core.tick++;}};
@@ -84,16 +85,45 @@ test('the HUD and the news describe each step, and the state stays small',()=>{
   const was=JSON.parse(JSON.stringify(s));logic.raise(core);assert.equal(hud().tone,'them');assert.equal(logic.news(was,s)[0].text,'ALARM');
   assert.ok(JSON.stringify(s).length<200);
 });
-test('the mission is always on the night map, and fits it',()=>{
-  const mode=Modes.get('stealth');assert.equal(mode.map,'night');assert.equal(mode.sides,'squad');
-  for(const n of [1,2,3,4])assert.ok(MISSION.guards.filter(g=>g.from<=n).length>=8);
-  assert.equal(MISSION.guards.length,10);
-  // Nobody is seen where they start, whatever the guards' first stops.
+test('every mission is complete, on a map of its own, and has a line in the list of modes',()=>{
+  for(const m of Missions.LIST){
+    const mode=Modes.get(m.id);assert.equal(mode.map,m.map);assert.equal(mode.rules,m.id);assert.equal(mode.sides,'squad');assert.equal(!!mode.play.quiet,!!m.quiet);assert.ok(Maps.has(m.map));
+    assert.equal(m.guards.length,10);assert.ok(m.guards.filter(g=>g.from===1).length>=6);assert.equal(m.starts.length,4);assert.ok(m.brief&&m.title);
+    const steps=m.targets.map(t=>t.step);assert.deepEqual([...new Set(steps)],[...Array(Math.max(...steps)+1).keys()],'no step is missing');
+    for(const t of m.targets){assert.equal(t.back.length,4);assert.ok(t.do==='hold'?t.secs>0:t.charge.length===3);}
+    assert.ok(m.exit||m.targets.at(-1).do==='hold','it has to end somewhere');
+  }
+  assert.equal(Missions.next('raid').id,'stealth');assert.equal(Missions.next(Missions.LIST.at(-1).id),null);
+});
+test('nobody at the start of a quiet mission is in any guard\u2019s view',()=>{
   for(const at of MISSION.starts)for(const g of MISSION.guards)for(const stop of g.round)
     assert.equal(T.sight({x:stop.at[0],y:stop.y||0,z:stop.at[1],yaw:stop.face??0},{...at,crouch:true,speed:0,light:0}),0);
 });
-test('only a better result replaces the best one, kept apart for alone and together',()=>{
-  const box={},store={getItem:k=>box[k]??null,setItem:(k,v)=>{box[k]=v;}};
-  assert.equal(T.saveBest(store,1,{alarms:1,secs:100}),true);assert.equal(T.saveBest(store,1,{alarms:2,secs:50}),false);
-  assert.equal(T.saveBest(store,1,{alarms:0,secs:900}),true);assert.equal(T.readBest(store,2),null);assert.deepEqual(T.readBest(store,1),{alarms:0,secs:900});
+test('the next step opens when the one before is done, and holding a place ends the mission',()=>{
+  const g=start(IDS,'raid'),{core,s,put,charge}=g,raid=Missions.get('raid'),own=all.raid;
+  const go=n=>{for(let i=0;i<n;i++){own.step(core);core.tick++;}},hud=()=>own.hud(s,{players:core.players,me:'p1',name:id=>id});
+  const plant=i=>{put('p1',raid.targets[i].at);g.using.add('p1');go(155);g.using.delete('p1');};
+  put('p1',raid.targets[3].at);go(200);assert.equal(s.hd,0,'not open yet');assert.equal(hud().marks.filter(m=>/^target/.test(m.key)).length,3);
+  for(const i of [2,0,1])plant(i);assert.deepEqual(s.c,[1,1,1,0]);assert.match(hud().line,/SOUTH GATE/);
+  go(5);assert.ok(s.al,'they all come');assert.equal(own.loud(core),true);own.calm(core);assert.ok(s.al,'and don\u2019t give up');
+  put('p1',[20,-20]);put('p2',[20,-20]);go(300);assert.equal(s.hd,0);
+  put('p2',raid.targets[3].at);go(1800);assert.equal(s.end,0);assert.ok(hud().bar.k>.45);go(1900);assert.ok(s.end);
+});
+test('blowing up the plant room wakes everyone, which doesn\u2019t count as being found out',()=>{
+  const g=start(IDS,'papers'),{core,s,put}=g,papers=Missions.get('papers'),own=all.papers;
+  const does=(i,n)=>{put('p1',papers.targets[i].at);g.using.add('p1');for(let k=0;k<n;k++){own.step(core);core.tick++;}g.using.delete('p1');};
+  does(0,95);does(1,95);assert.deepEqual(s.c,[1,1,0,0],'taking is quicker');assert.equal(s.al,0);assert.equal(own.loud(core),false);
+  const was=JSON.parse(JSON.stringify(s));does(2,155);assert.ok(s.al);assert.equal(s.n,0);assert.ok(own.news(was,s).some(n=>n.sound==='siren'));
+});
+test('the level is a word in the room, and doesn\u2019t change the map',()=>{
+  for(const level of ['easy','hard'])for(const map of ['yard','night']){const room=Maps.roomFor(map,Missions.word(level)+'match-1a2b');assert.equal(Missions.levelOf(room),level);assert.equal(Maps.mapOf(room),map);}
+  assert.equal(Missions.levelOf('night-match-1a2b'),'normal');assert.equal(Missions.levelOf(null),'normal');
+  const time=level=>{const g=guard(),m=T.fresh(MISSION.guards[0].round,0,Missions.LEVELS[level]);for(let t=0;t<900;t++){if(t%6===0)T.notice(g,m,[man(-5)],[],.1);if(T.next(g,m,1/60).raise)return t;}return 900;};
+  assert.ok(time('easy')>time('normal')&&time('normal')>time('hard'));
+});
+test('only a better result replaces the best one, kept apart by mission, level, and alone or together',()=>{
+  const box={},store={getItem:k=>box[k]??null,setItem:(k,v)=>{box[k]=v;}},save=(level,n,faults,secs)=>Missions.saveBest(store,'raid',level,n,{faults,secs});
+  assert.equal(Missions.finished(store,'raid'),false);assert.equal(save('easy',1,1,100),true);assert.equal(save('easy',1,2,50),false);assert.equal(save('easy',1,0,900),true);assert.equal(save('hard',1,3,900),true);
+  assert.equal(Missions.readBest(store,'raid','easy',2),null);assert.deepEqual(Missions.readBest(store,'raid','easy',1),{faults:0,secs:900});
+  assert.equal(Missions.finished(store,'raid'),true);assert.equal(Missions.finished(store,'quay'),false);
 });
