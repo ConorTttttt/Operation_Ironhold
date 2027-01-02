@@ -114,7 +114,7 @@ class Soldier{
     this.pos=new V();this.vel=new V();this.acc=new V();this.setLod(0);this.reset();
   }
   reset(){
-    Object.assign(this,{fresh:true,dead:false,rag:null,phase:0,moving:false,speed:0,crouchK:0,aimK:1,sprintK:0,airK:0,airT:0,land:0,landV:0,
+    Object.assign(this,{fresh:true,dead:false,rag:null,phase:0,moving:false,speed:0,crouchK:0,slideK:0,aimK:1,sprintK:0,airK:0,airT:0,land:0,landV:0,
       hipYaw:0,yaw:0,pitch:0,kick:0,kickV:0,hurt:0,hurtV:0,hurtTurn:0,hurtSide:0,hurtBack:1,cycleT:-1,throwT:-1,stabT:-1,stabbing:false,bladeK:0,throwArmed:false,healK:0,healT:0,leanF:0,leanS:0,reloadT:-1,time:Math.random()*20,drawnY:0,vy:0,swapT:0});
     this.vel.set(0,0,0);this.acc.set(0,0,0);
     if(this.wanted&&this.wanted!==this.weapon)this.equip(this.wanted);
@@ -159,7 +159,7 @@ class Soldier{
   setLod(i){i=Math.min(i,this.lods.length-1);if(i===this.lod)return;this.lod=i;this.lods.forEach((l,j)=>l.forEach(m=>{m.visible=j===i;}));this.shade.forEach(m=>{m.visible=i===0;});}
   dispose(){this.scene.remove(this.root);if(this.weapon)this.scene.remove(this.weapon.object);this.skeleton.dispose();}
 
-  /** s: {x,y,z,yaw,pitch,crouch,grounded,aim,reloading,throwing,healing,stabbing,blade}. blade: a knife is all he has. Call once per drawn frame.
+  /** s: {x,y,z,yaw,pitch,crouch,grounded,aim,reloading,throwing,healing,stabbing,blade,sliding}. blade: a knife is all he has. Call once per drawn frame.
       reloading is also true while throwing or healing. */
   update(s,dt){
     if(dt<=0)return;
@@ -179,6 +179,7 @@ class Soldier{
     this.pitch=damp(this.pitch,clamp(s.pitch||0,-1.3,1.3),20,dt);
     const speed=this.speed=Math.hypot(this.vel.x,this.vel.z);
     this.crouchK=damp(this.crouchK,s.crouch?1:0,26,dt);
+    this.slideK=damp(this.slideK,s.sliding?1:0,s.sliding?20:13,dt);
     this.sprintK=damp(this.sprintK,s.aim!==false&&speed<6.3||s.crouch||s.grounded===false?0:s.aim===false?1:clamp((speed-6.1)/.8,0,1),9,dt);
     this.aimK=damp(this.aimK,s.aim===false?0:1,8,dt);
     if(s.reloading&&!s.throwing&&!s.healing){if(this.reloadT<0)this.reloadT=0;this.reloadT+=dt/(s.reloadSeconds||2.15);}else this.reloadT=-1;
@@ -211,7 +212,7 @@ class Soldier{
     if(speed>.5){const a=Math.atan2(-lx,-lz);hip=Math.abs(a)<1.85?a*.55:wrap(a-PI)*.5;hip*=clamp((speed-.5)/1.2,0,1);}
     else if(!this.fresh)hip=clamp((wrap(this.feet.l.yaw-s.yaw)+wrap(this.feet.r.yaw-s.yaw))*.25,-.5,.5);
     this.hipYaw=damp(this.hipYaw,hip,9,dt);
-    this.stepFeet(dt,speed,air);
+    this.stepFeet(dt,speed,air||!!s.sliding);
     this.pose(speed,dt);
     this.fresh=false;
   }
@@ -230,7 +231,7 @@ class Soldier{
   stepFeet(dt,speed,air){
     const {l,r}=this.feet;
     if(this.fresh){this.plantAll();this.phase=0;}
-    if(air){ // hanging legs; see pose
+    if(air){ // hanging legs, or a slide; see pose
       this.moving=false;for(const f of [l,r]){this.neutral(f,2,f.at);this.toWorld(f.at);f.yaw=this.yaw+this.hipYaw*.5;f.planted=false;f.lift=0;f.heel=damp(f.heel,.6,14,dt);f.u=0;}return;}
     const k=this.crouchK,go=speed>(this.moving?.22:.38);
     if(go){
@@ -342,6 +343,10 @@ class Soldier{
       const fq=turn(-heel,yaw,0,tq[1]),ball=tmp[2].copy(f.at);this.toModel(ball);ball.y=R.at('ball_'+sd).y+f.lift;
       if(air>.01){const rise=clamp(this.vy/7,-1,1);
         const hang=tmp[3].set(sgn*.13,wp['thigh_'+sd].y-lerp(.81,.68,clamp(rise*.5+.5,0,1))+(sd==='l'?.16:0),(sd==='l'?-.22:.20)*lerp(.6,1,clamp(rise*.5+.5,0,1)));ball.lerp(hang,air);}
+      if(this.slideK>.01){ // the left leg out in front, the right one folded under him
+        const v=Math.hypot(this.lx,this.lz)||1,far=sd==='l'?.62:.02,hip=wp['thigh_'+sd];
+        ball.lerp(tmp[3].set(hip.x+this.lx/v*far+sgn*.03,R.at('ball_'+sd).y+(sd==='l'?.05:0),hip.z+this.lz/v*far),this.slideK);
+        fq.slerp(turn(sd==='l'?.55:-.95,yaw,0,tq[3]),this.slideK);}
       const ankle=tmp[4].copy(R.at('foot_'+sd)).sub(R.at('ball_'+sd)).applyQuaternion(fq).add(ball);
       /* a knee goes the way its foot points, and outwards when low */
       const out=lerp(.10,lerp(.32,.55,go),k)*sgn,pole=tmp[5].set(-Math.sin(yaw)*.8-Math.sin(hipYaw)*.2+out,kneel*-.9+k*go*.7,-1);

@@ -81,3 +81,53 @@ test('the eyes follow a kerb smoothly, and a slope at once',()=>{
   assert.ok(last>.29);
   const s=new LocalView();for(let i=0;i<20;i++)s.tick(at(i*.05,i*.1));assert.ok(Math.abs(s.sample(1).y-.95)<1e-9);
 });
+
+/* ---- sliding ---- */
+const flat=()=>({...world(),half:200});
+test('crouching at a sprint slides: faster at first, slower by the end, then up again',()=>{
+  const env=flat(),p=createPlayer(0,0);run(p,env,40,{sprint:true});const from=p.z,wind=p.wind;let top=0,n=0;
+  run(p,env,2,{sprint:true,crouch:true});assert.ok(p.slide>0&&p.crouch&&p.height===1.08);assert.ok(p.wind<=wind-285);
+  while(p.slide>0){run(p,env,1,{sprint:true},q=>{top=Math.max(top,Math.hypot(q.vx,q.vz));});n++;}
+  assert.ok(top>9.5&&Math.hypot(p.vx,p.vz)<5.6,'top '+top);assert.ok(n>=39&&n<=42,n+' steps');
+  const far=p.z-from;assert.ok(far>4.5&&far<(n+2)*7.9/60,'slid '+far); // never further than sprinting would be
+  run(p,env,20,{sprint:true});assert.equal(p.crouch,false);assert.ok(Math.hypot(p.vx,p.vz)>7.8);
+});
+test('no slide from a walk, while aiming, or by holding crouch',()=>{
+  const env=flat();
+  for(const o of [{},{sprint:true,ads:true}]){const p=createPlayer(0,0);run(p,env,40,o);run(p,env,10,{...o,crouch:true},q=>assert.equal(q.slide,0));}
+  const p=createPlayer(0,0);run(p,env,40,{sprint:true});run(p,env,200,{sprint:true,crouch:true});assert.equal(p.slide,0);assert.ok(p.crouch);assert.ok(Math.hypot(p.vx,p.vz)<2.4);
+});
+test('crouch pressed in the air slides on landing, and a jump ends a slide with its speed',()=>{
+  const env=flat(),p=createPlayer(0,0);run(p,env,40,{sprint:true});run(p,env,10,{sprint:true,jump:true});
+  let slid=0;run(p,env,50,{sprint:true,crouch:true},q=>{if(!q.grounded)assert.ok(q.slide<=0);slid+=q.slide>0;});assert.ok(slid>10);
+  const q=createPlayer(0,0);run(q,env,40,{sprint:true});run(q,env,6,{sprint:true,crouch:true});run(q,env,1,{sprint:true,jump:true});
+  assert.equal(q.slide,0);assert.equal(q.crouch,false);assert.ok(q.vy>6&&Math.hypot(q.vx,q.vz)>8.5);
+});
+test('a slide can be steered a little, pulled up short, and stops at a wall',()=>{
+  const slide=(o,env=flat())=>{const p=createPlayer(0,0);run(p,env,40,{sprint:true});run(p,env,2,{sprint:true,crouch:true});const a=p.z;let n=0;while(p.slide>0){run(p,env,1,o);n++;}return {far:p.z-a,side:Math.abs(p.x),n};};
+  const on=slide({}),turned=slide({strafe:1}),back=slide({forward:-1});
+  assert.ok(turned.side>1&&turned.side<4,'side '+turned.side);assert.ok(back.far<on.far*.6);
+  assert.ok(slide({},{...world([0,9,6,1,3]),half:200}).n<30);
+});
+test('nobody stands up where there is no room, and nobody slides or climbs in a low place',()=>{
+  const c=[{minX:-3,maxX:3,minZ:5,maxZ:9,minY:1.2,maxY:3}],p=createPlayer(0,0); // a gap to slide under
+  const env={...flat(),move:(q,dx,dz)=>({x:q.x+dx,y:q.y,z:q.z+dz}),fits:(q,h)=>!(q.z>4.7&&q.z<9.3&&h>1.2)};
+  run(p,env,40,{sprint:true});run(p,env,3,{sprint:true,crouch:true});
+  run(p,env,200,{},q=>{if(q.z>4.7&&q.z<9.3)assert.ok(q.crouch,'stood up at '+q.z);});assert.ok(p.z>9.3&&!p.crouch);assert.ok(c);
+  const q=createPlayer(0,0),low={...flat(),low:x=>x.z>4};run(q,low,40,{sprint:true});run(q,low,40,{sprint:true,crouch:true},x=>{if(x.z>4.2)assert.equal(x.slide,0);});
+});
+
+/* ---- over walls ---- */
+test('jumping at a wall and holding on goes over it, up to twice a man\'s reach',()=>{
+  for(const h of [1,2,3]){
+    const env=world();const c=world([0,0,6,.3,h]);
+    const p=createPlayer(0,-3);let top=0;run(p,c,150,()=>({jump:p.z>-1.2&&p.z<1}),q=>{top=Math.max(top,q.y);});
+    assert.ok(p.z>1,`${h} m: stopped at ${p.z}`);assert.equal(p.y,0);assert.ok(top>=h-.05,'top '+top);assert.ok(env);
+  }
+  const p=createPlayer(0,-3);run(p,world([0,0,6,.3,4.4]),150,()=>({jump:p.z>-1.2}));assert.ok(p.z<0);
+});
+test('a tap only jumps, and a post, a thick block or no room behind is not climbed over',()=>{
+  const tap=createPlayer(0,-.6);run(tap,world([0,0,6,.3,2.6]),90,i=>({jump:i===2}));assert.ok(tap.z<0);
+  const post=createPlayer(0,-.6);run(post,world([0,0,.12,.12,2]),60,{jump:true},q=>assert.equal(q.mantleT,0));
+  const shut=createPlayer(0,-.6);run(shut,world([0,0,6,.3,2],[0,1.3,6,1.9,6]),90,{jump:true});assert.ok(shut.z<0,'ended at '+shut.z);
+});
