@@ -181,10 +181,12 @@ function create({THREE,colliders,worldSolid,groundMesh,ceilMesh,half=30,sites=nu
   return {blocked,moveSlide,groundAt,ceilingAt,worldRayDistance,bulletThrough,surfaceAt,half,sites};
 }
 /** What the shared player movement needs to know about the map. */
-function motorEnv({blocked,moveSlide,groundAt,ceilingAt,half},{radius,standHeight}){
+function motorEnv({blocked,moveSlide,groundAt,ceilingAt,half},{radius,standHeight,crouchHeight=1.08}){
   return {half,
     move:(p,dx,dz,height)=>{const v={x:p.x,y:p.y,z:p.z};moveSlide(v,dx,dz,radius,height);return v;},
     ground:groundAt,ceiling:ceilingAt,
+    /** Is there room for someone this tall where they are? A hair thinner than what walls keep away. */
+    fits:(p,height)=>!blocked(p.x,p.z,p.y+.30,p.y+height-.05,radius-.02),
     /** A ledge to climb onto, or null. dir: the way the player pushes, or null to go by where
      *  they look. most: how far above their feet it may be. */
     mantle:(p,dir=null,most=1.95)=>{
@@ -202,9 +204,34 @@ function motorEnv({blocked,moveSlide,groundAt,ceilingAt,half},{radius,standHeigh
         }
         return {x:px+fx*.28,y:top+.02,z:pz+fz*.28};
       }
-      return null;
+      return dir&&over(p,dir,most);
     }
   };
+  /** Over a wall with nothing to stand on: where it is cleared, or null. It has to be as wide as
+   *  a body, no thicker than .8 m, and have room above it and a floor to come down to behind. */
+  function over(p,dir,most){
+    const at=(d,side=0)=>[p.x+dir.x*d-dir.z*side,p.z+dir.z*d+dir.x*side];
+    const wall=side=>{for(let d=.4;d<.75;d+=.1)if(blocked(...at(d,side),p.y+.32,p.y+.5,.08))return true;return false;};
+    if(!wall(-.25)||!wall(.25))return null;
+    let tall=standHeight;
+    const room=(d,y)=>!blocked(...at(d),y,y+tall-.05,radius*.92);
+    const clear=y=>{for(let d=.1;d<=.95;d+=.17)if(!room(d,y))return false;return true;};
+    const lowest=()=>{for(let y=p.y+.45;y<=p.y+most-.02;y+=.12)if(clear(y))return y;return null;};
+    let top=lowest();
+    if(top===null&&crouchHeight){tall=crouchHeight;top=lowest();} // through a window, tucked in
+    if(top===null)return null;
+    for(let i=0;i<5&&top-.02>=p.y+.45&&clear(top-.02);i++)top-=.02;
+    for(let d=.8;d<1.7;d+=.1){
+      const [x,z]=at(d);
+      if(Math.max(Math.abs(x),Math.abs(z))>(half||30)-.8||!room(d,top))return null;
+      const floor=groundAt(x,z,top);
+      if(floor===null||top-floor>6||blocked(x,z,floor+.3,floor+standHeight-.05,radius))continue;
+      // Something to stand on is a ledge, and a ceiling that isn't solid to walk into still counts.
+      if(top-floor<.4||ceilingAt(x,z,top+.3)-top<tall)return null;
+      return {x,y:top+.02,z,...(tall<standHeight&&{tuck:true})};
+    }
+    return null;
+  }
 }
 return Object.freeze({describe,fromData,create,bulletLook,motorEnv});
 });

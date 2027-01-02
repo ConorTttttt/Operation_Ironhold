@@ -13,7 +13,7 @@
  * brief (see multiplayer/net-snapshot.js), and times are counted from the snapshot's own.
  */
 const {isDeepStrictEqual}=require('node:util'),zlib=require('node:zlib');
-const FORMAT=19,GROUP_FORMAT=21,IDS=['p1','p2','p3','p4','p5','p6','p7','p8'],STATES=['lobby','countdown','playing','finished'],{IDS:WEAPONS}=require('../multiplayer/arsenal.js');
+const FORMAT=20,GROUP_FORMAT=22,IDS=['p1','p2','p3','p4','p5','p6','p7','p8'],STATES=['lobby','countdown','playing','finished'],{IDS:WEAPONS}=require('../multiplayer/arsenal.js');
 class Writer{
  constructor(){this.b=[];}
  byte(v){this.b.push(v&255);}
@@ -61,12 +61,13 @@ function putPlayer(w,p,tick=null){
  const brief=tick!==null&&p.inventory===undefined;
  // The joining player's own motion is sent at full precision; see net-snapshot.js.
  const exact=MOTION.some(k=>Math.round(p[k]*1000)/1000!==p[k]);
- w.flags(p.grounded,p.crouch,p.sprint,p.prevJump,p.alive,exact,p.mantleFrom,p.mantleTo,p.mantleT||p.mantleDur,p.shield,p.guns,p.kit,p.throwAt,p.healT,p.skins,p.own,p.pace!==undefined,p.most!==undefined,p.only!==undefined,p.knifeAt,p.blade,brief);
+ w.flags(p.grounded,p.crouch,p.sprint,p.prevJump,p.alive,exact,p.mantleFrom,p.mantleTo,p.mantleT||p.mantleDur,p.shield,p.guns,p.kit,p.throwAt,p.healT,p.skins,p.own,p.pace!==undefined,p.most!==undefined,p.only!==undefined,p.knifeAt,p.blade,brief,p.slide);
  for(const k of MOTION)exact?w.double(p[k]):w.milli(p[k]);
  for(const k of ['yaw','pitch','height','hp','armor'])w.milli(p[k]);
  for(const k of COUNTS)if(TIMES.has(k))putTime(w,p[k],tick);else if(!brief||!SLOW.has(k))w.uint(p[k]);
  if(!brief){w.int(p.reloadWeapon);w.int(p.wind);
   w.uint(p.inventory.length);for(const s of p.inventory){w.uint(s.mag);w.uint(s.reserve);}}
+ if(p.slide)w.int(p.slide);
  if(p.mantleT||p.mantleDur){w.milli(p.mantleT);w.milli(p.mantleDur);}
  if(p.mantleFrom)point(w,p.mantleFrom);if(p.mantleTo)point(w,p.mantleTo);
  if(p.shield){w.uint(p.shield.until);w.milli(p.shield.yaw);}
@@ -78,13 +79,14 @@ function putPlayer(w,p,tick=null){
  if(p.own)for(const k of OWN)for(const n of p.own[k])w.uint(n); // what they chose, while they carry a gun from the ground
 }
 function getPlayer(r,tick=null){
- const [grounded,crouch,sprint,prevJump,alive,exact,from,to,climb,shield,guns,kit,throwing,healing,skins,own,pace,most,only,stabbing,blade,brief]=r.flags(22),p={grounded,crouch,sprint,...(!brief&&{prevJump}),alive};
+ const [grounded,crouch,sprint,prevJump,alive,exact,from,to,climb,shield,guns,kit,throwing,healing,skins,own,pace,most,only,stabbing,blade,brief,sliding]=r.flags(23),p={grounded,crouch,sprint,...(!brief&&{prevJump}),alive};
  for(const k of MOTION)p[k]=exact?r.double():r.milli();
  for(const k of ['yaw','pitch','height','hp','armor'])p[k]=r.milli();
  for(const k of COUNTS)if(TIMES.has(k))p[k]=readTime(r,tick);else if(!brief||!SLOW.has(k))p[k]=r.uint();
  if(!brief){p.reloadWeapon=r.int();p.wind=r.int();
   const n=r.uint();if(n>16)throw Error('too many weapons');
   p.inventory=Array.from({length:n},()=>({mag:r.uint(),reserve:r.uint()}));}
+ p.slide=sliding?r.int():0;
  p.mantleT=climb?r.milli():0;p.mantleDur=climb?r.milli():0;
  p.mantleFrom=from?readPoint(r):null;p.mantleTo=to?readPoint(r):null;
  if(shield)p.shield={until:r.uint(),yaw:r.milli()};

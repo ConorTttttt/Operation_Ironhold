@@ -51,8 +51,8 @@
     const rate=CFG.slow+(CFG.fast-CFG.slow)*(1-d/far)**1.5;
     return off<=CFG.ahead?rate:d<far*.5?rate*.35:0;
   }
-  /** How far a footstep carries: nothing when crouched. */
-  const steps=p=>p.crouch||!p.grounded||p.speed<1?0:p.speed>6?9:3.5;
+  /** How far a footstep carries: nothing when crouched, but a slide scrapes. */
+  const steps=p=>p.slide>0?7:p.crouch||!p.grounded||p.speed<1?0:p.speed>6?9:3.5;
   /** Does he see this dead man? age: seconds since he fell. */
   const seesBody=(g,b)=>flat(g,b)<(CFG.body[1]+(CFG.body[0]-CFG.body[1])*b.light)*(b.age<CFG.fall?2:1)&&Math.abs(g.y-b.y)<2.5&&aside(g,b)<CFG.ahead+.15;
 
