@@ -65,3 +65,10 @@ in `mesh.userData.hides` and they are drawn first, which took about a sixth off 
   a gap between two solid things should be either under 0.7 m or over 0.9 m.
 - Keep what stands solid under stairs at least 0.5 m below them, and stairs no steeper than 0.8 m up for each metre along,
   or bots can't find the way up.
+
+## The war around it, and weather
+
+What is heard and seen beyond a map, and how often, is in `PLACES` in `multiplayer/war-schedule.js`. It follows from the
+match's clock and the room's name, so everyone gets the same at the same time. `assets/war` shows and sounds it. Rain
+falls on `night`; it looks at the finished map from above once, as it loads, and leaves out whatever is under a roof.
+Fog is part of a map's settings (`fog`), and thicker fog costs nothing to draw. Rain and fog must never depend on the graphics choices.
