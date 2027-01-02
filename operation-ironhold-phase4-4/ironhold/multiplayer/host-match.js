@@ -22,7 +22,7 @@
    *   actors()                  enemies' hitboxes, and y, yaw and height for the knife
    *   hitActor(id,pellet,aim,by,gun) damage an enemy; true if it counted. For a stab gun is 'knife',
    *                             and pellet.back says whether it came from behind
-   *   hit({part,seq,killed,target,broke}) the host player's shot landed; broke: and used up their armour
+   *   hit({part,seq,killed,target,broke}) the host player's shot landed; broke: and used up their armour; late: a kill after the host's own death
    *   hurt({part,seq,killed,from,by}) the host player was hit, from that spot
    *   news({shooter,target,part,gun}) one joining player killed another
    *   fired(id,p)               anyone fired, with what they have in hand
@@ -358,14 +358,14 @@
     blast(item){
       const {core,hooks}=this,{by}=item,seq=Items.blastSeq(item.id),from={x:item.x,y:item.y,z:item.z};
       const clear=(a,b)=>this.clear(a,b);
-      const hits=[];
+      const hits=[],late=!!core.players[by]&&!core.players[by].alive; // thrown by someone who has died since
       for(const target of this.ids){
         const p=core.players[target];if(!p.alive||target!==by&&!core.areEnemies(by,target))continue;
         const damage=Math.round(Items.blastDamage(item,p,p.height,clear));
         if(!(damage>0))continue;
-        const {hit,killed,broke}=this.harm(target,damage,by);if(hit)hits.push({target,killed,broke});
+        const {hit,killed,broke}=this.harm(target,damage,by);if(hit)hits.push({target,killed,broke,late:killed&&late});
       }
-      hits.push(...(hooks.blast?.(item,clear)||[]));
+      hits.push(...(hooks.blast?.(item,clear,late)||[]).map(h=>({...h,late:h.killed&&late})));
       this.tell(hits,{seq,by,from,part:'blast'});
     }
     /** A knife lands. It hits what was in front of the attacker on their own screen, like a shot. */
@@ -391,8 +391,8 @@
     /** Word of what a blast or a knife did, to whom it concerns. */
     tell(hits,{seq,by,from,part,gun}){
       const {core,hooks}=this;
-      for(const {target,killed,broke} of hits){
-        const how={...(gun?{gun}:{}),...(broke?{broke}:{})};
+      for(const {target,killed,broke,late} of hits){
+        const how={...(gun?{gun}:{}),...(broke?{broke}:{}),...(late?{late}:{})};
         if(killed&&target.startsWith('ai-'))core.creditKill(by);
         for(const to of this.clients)if(!this.many||killed||to===by||to===target)
           this.send('hit-confirmed',{seq,shooter:by,part,target,killed,...how},to);
