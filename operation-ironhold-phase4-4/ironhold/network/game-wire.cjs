@@ -74,7 +74,7 @@ function validateMessage(m,source){
     (m.you!==undefined&&!PLAYER.test(m.you))||(m.readyRevision!==undefined&&!goodInt(m.readyRevision))))return false;
  if(m.type==='snapshot'&&(!goodInt(m.snapshot.matchRevision)))return false;
  if(m.type==='match-end'&&!ID.test(m.matchId||''))return false;
- if(m.type==='hit-confirmed'&&(!goodInt(m.seq)||!PLAYER.test(m.shooter)||!ID.test(m.target||'')||m.gun!==undefined&&!ID.test(m.gun)||['broke','late','wall','through'].some(k=>m[k]!==undefined&&m[k]!==true)))return false;
+ if(m.type==='hit-confirmed'&&(!goodInt(m.seq)||!PLAYER.test(m.shooter)||!ID.test(m.target||'')||m.gun!==undefined&&!ID.test(m.gun)||['broke','late','wall'].some(k=>m[k]!==undefined&&m[k]!==true)))return false;
  return true;
 }
 /** source: the role the sender must have, or null when it may be either. */

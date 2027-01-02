@@ -13,7 +13,7 @@ function start({three,config,weapons,map,body}){
   self.window=self; // the shared modules publish themselves on window
   importScripts('modes.js');
   if(IronholdModes.withRules(config.rules))importScripts('mode-'+config.rules+'.js');
-  importScripts('arsenal.js','gun-skins.js','items.js','drops.js','survival.js','melee.js','duo-core.js','hit-authority.js','weapon-accuracy.js','net-snapshot.js','shot-repeat.js','link-health.js','remote-shots.js',
+  importScripts('arsenal.js','gun-skins.js','items.js','drops.js','survival.js','melee.js','duo-core.js','materials.js','hit-authority.js','weapon-accuracy.js','net-snapshot.js','shot-repeat.js','link-health.js','remote-shots.js',
     'map-collision.js','spawn-points.js','host-match.js','host-handover.js','ws-bridge.js','moq-bridge.js','group-tabs.js',
     ...(config.transport==='bot'||config.bots.length||config.standIns?['bot-player.js']:[]));
   const {role,mode,rules,ids,me,bots,standIns,teams,room,transport}=config,many=ids.length>2,people=ids.filter(id=>!bots.includes(id));
@@ -23,7 +23,7 @@ function start({three,config,weapons,map,body}){
     transport==='ws'?IronholdLAN.connect({role,room,mode,ticket:config.ticket,url:config.gateway}):
     many?IronholdGroupTabs.connect({room,me}):new BroadcastChannel('ironhold-phase35-'+room);
   if(bots.length||standIns)channel=IronholdBot.fill(channel,{...bot,world,ids:bots});
-  match=new IronholdHostMatch.HostMatch({mode,rules,ids,bots,host:me,teams,bufferHost:true,weapons,worldRayDistance:world.worldRayDistance,surfaceAt:world.surfaceAt,
+  match=new IronholdHostMatch.HostMatch({mode,rules,ids,bots,host:me,teams,bufferHost:true,weapons,worldRayDistance:world.worldRayDistance,bulletThrough:world.bulletThrough,surfaceAt:world.surfaceAt,
     env:{...IronholdMapCollision.motorEnv(world,body),...IronholdSpawns.duelOptions(world,body,rules,ids.length)},
     rivals:transport==='bot'?ids.filter(id=>id!==me):[],send:(type,payload,to)=>channel.postMessage({type,role,mode,room,...payload},to),standIn:standIns?(id,yes)=>channel.standIn(id,yes):null,
     hooks:{hit:e=>post('hit',e),hurt:e=>post('hurt',e),news:e=>post('news',e),shot:shot=>post('remote-shot',{shot}),
