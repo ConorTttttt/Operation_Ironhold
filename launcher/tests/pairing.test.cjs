@@ -144,6 +144,32 @@ test('gun game starts with two people and no bots, hosted by whoever made the lo
   const three=await lobby('ffa');await three.join('1');await until(()=>three.last().players.length===2,'joining');assert.equal(three.h.start(),null,'the others still need three');three.h.close();
 });
 
+test('the host changes the game while people wait, and everyone sees it and plays it',async()=>{
+  const l=await lobby('pvp','hard',own('a',7)),a=await l.join('1');await until(()=>l.last().set,'everyone known');
+  assert.deepEqual([l.last().most,l.last().skill,l.last().teams],[2,null,null]);
+  await assert.rejects(p.joinPairing({code:l.code,build:'b1',mine:{endpointId:ID('9'),udpPort:47444},port:l.port}),/already full.*more players/);
+  assert.equal(l.h.setGame('teams','depot-match-2'),true);
+  await until(()=>a.views.at(-1).game==='teams','the new game');
+  assert.deepEqual([a.views.at(-1).map,a.views.at(-1).most,a.views.at(-1).bots,a.views.at(-1).skill],['depot',4,['p3','p4'],'hard'],'bots as chosen before');
+  await l.join('2');await until(()=>l.last().set&&l.last().players.length===3,'a third');
+  for(const small of ['pvp','coop','rubbish'])assert.equal(l.h.setGame(small,'match-3'),false,small);
+  assert.equal(l.last().game,'teams');
+  l.h.setGame('raid','hard-match-4');assert.deepEqual([l.last().level,l.last().least,l.last().teams,l.last().skill],['hard',1,null,null]);
+  const go=l.h.start(),got=await a.done;
+  assert.deepEqual([go.game,go.room,got.game,got.links[0].session.room,got.links[0].session.mode,got.links[0].session.rules],['raid','hard-match-4','raid','hard-match-4','coop','raid']);
+  assert.equal(l.h.setGame('ffa','match-5'),false,'too late');
+});
+test('co-op starts from the lobby as a pair',async()=>{
+  const l=await lobby('coop'),a=await l.join('1');await until(()=>l.last().set,'everyone known');
+  const go=l.h.start(),got=await a.done;
+  assert.deepEqual([go.links[0].role,got.links[0].role,got.links[0].session.mode,got.links[0].session.rules],['host','client','coop','duel']);
+});
+test('someone coming back to a lobby is told apart when its host is not there yet',async()=>{
+  const l=await lobby('pvp');l.h.close();
+  await assert.rejects(p.joinPairing({code:l.code,build:'b1',mine,port:l.port}),e=>e.away===true);
+  const m=await lobby('pvp');await assert.rejects(p.joinPairing({code:l.code,build:'b1',mine,port:m.port}),e=>!e.away&&/did not accept/.test(e.message));m.h.close();
+});
+
 /* Eight players. */
 const SEVEN=own('a',7);
 test('eight players join with one code in two teams of four, and every pair gets a link',async()=>{

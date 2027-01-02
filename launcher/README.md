@@ -16,13 +16,21 @@ Every mode on the first page has a **Play alone** button, which opens the game a
 
 ## Bots in empty places
 
-In the lobby of any mode for three players or more, the host chooses who takes the places nobody joins: easy, regular or hard bots, or nobody. Someone who joins takes a bot's place until the match starts. With bots on, the host can also start with nobody else.
+In the lobby of any mode but 1v1 and those against the computer, the host chooses who takes the places nobody joins: easy, regular or hard bots, or nobody. Someone who joins takes a bot's place until the match starts. With bots on, the host can also start with nobody else.
 
 Bots run in the background match on the host's PC and use no connection, so they take the last player numbers and can't host. If another player takes over as host, their PC runs the bots from then on. `multiplayer/bot-player.js` has the bots, and `tests/bots.cjs` plays whole matches with them.
 
 Someone who leaves a match, or is out of contact for six seconds, is replaced by a bot of the same level. It takes over their place, score and guns. They get the place back with a new life as soon as they return. In a rematch the bot readies up for them. With empty places left empty, nobody is replaced. If only two people are playing and the one who hosts leaves, the match still ends.
 
 **Leave match**, on the pause screen (Esc), the guns screen and the lobby, goes back to the first page, where you can host or join again. The others are told at once. With two players that ends the match. With more, the others play on, under a new host if the host left.
+
+## Changing the game
+
+Every game is hosted from a lobby, 1v1 and co-op too. Whoever opened it can change the game, the map and a mission's level while people wait, and everyone sees it at once. Games without room for everyone there can't be picked. Going from a large game to 1v1 means someone has to leave first.
+
+The lobby can be used again after a match, with the same code. **Change game**, on the ready-up screen, the results and the pause screen (Esc), takes everyone back to it. Only whoever opened the lobby has that button. In the middle of a match it ends the match for all, so it has to be pressed twice. The others have **Back to lobby** on the ready-up screen and the results, and wait there up to 15 minutes until the lobby is open again.
+
+The page goes to `/?lobby`, and `/api/again` opens or joins the same lobby. The others hear of it from a `leave` message with `lobby: true`, which counts only from p1. People are numbered again in the order they come back. `tests/change-game.cjs` goes through all of it.
 
 ## Who is ready
 
@@ -32,12 +40,12 @@ The lobby on the first page lists every place: who has joined, who is still conn
 
 - `main.cjs` unpacks the game, launcher and network driver to the player's app data folder and starts `app.cjs`.
 - `app.cjs` serves the game to this PC only, and runs the existing sidecar and native driver unchanged.
-- `pairing.cjs` replaces swapping session and offer files. The code holds the host's address on the home network and a one-off 40-bit secret. Both sides prove they know it before exchanging public keys. Private keys never leave a PC. Codes work for one match, and 10 wrong tries cancel one.
+- `pairing.cjs` replaces swapping session and offer files. The code holds the host's address on the home network and a one-off 40-bit secret. Both sides prove they know it before exchanging public keys. Private keys never leave a PC. A code works for as long as the host keeps the group together: also for the next match from the same lobby, until the host leaves or closes the app. 10 wrong tries cancel it.
 - Both PCs must have the same build. The app compares versions and says so if they differ.
 - A connection lasts up to 4 hours. Only for a home network: there is no relay and no Holochain admission.
 - No internet address is shown or sent (`home-network.cjs`). Codes hold only addresses that the internet doesn't route, and only PCs with such an address can connect or be connected to. The network driver uses just the one address a match needs, because it tells the other player every address it has, and it never asks the router to open a port. The page shows no addresses and the log leaves them out. A private network such as Tailscale, Hamachi or Radmin VPN counts as a home network. To play with someone elsewhere without that, use Game Hub, which has a relay.
 
-Network use: TCP 47445 on the host while it waits for a player, and UDP from 47443 up on both PCs for the match. With more than two players every PC uses one UDP port per other player, from 47443 in steps of 10, and one more to measure connections in the lobby. That is 47443 to 47473 with four players and 47443 to 47513 with eight.
+Network use: TCP 47445 on the host while it waits for a player, and UDP from 47443 up on both PCs for the match. Every PC uses one UDP port per other player, from 47443 in steps of 10. In the lobby it measures connections on UDP 47513, because the game can still change to one for eight.
 
 ## Three to eight players
 
@@ -60,4 +68,4 @@ The files land in `dist/`. Neither is signed. From the repository, with a driver
 
 ## Test
 
-`node --test launcher/tests/*.test.cjs` checks pairing. `launcher/tests/group-link.cjs` runs four copies through a lobby and a match with real network drivers and no browser, and `launcher/tests/group-match.cjs` plays a whole match in four browser pages. `launcher/tests/leave.cjs` leaves matches from each screen, then hosts and joins again. `launcher/tests/host-handover.cjs` cuts off and then closes the host in such a match. `launcher/tests/two-player.cjs` plays a short match between two running copies. The `Playtest app` workflow builds both files and does this on a real Windows machine.
+`node --test launcher/tests/*.test.cjs` checks pairing. `launcher/tests/group-link.cjs` runs four copies through a lobby and a match with real network drivers and no browser, and `launcher/tests/group-match.cjs` plays a whole match in four browser pages. `launcher/tests/change-game.cjs` changes the game in the lobby and after matches. `launcher/tests/leave.cjs` leaves matches from each screen, then hosts and joins again. `launcher/tests/host-handover.cjs` cuts off and then closes the host in such a match. `launcher/tests/two-player.cjs` plays a short match between two running copies. The `Playtest app` workflow builds both files and does this on a real Windows machine.

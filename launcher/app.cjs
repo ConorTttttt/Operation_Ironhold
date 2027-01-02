@@ -8,7 +8,7 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),cryp
 const http=require('node:http'),net=require('node:net'),dgram=require('node:dgram'),cp=require('node:child_process');
 const {THREE,sourceFiles,fingerprint,sha256}=require('./files.cjs');
 const pairing=require('./pairing.cjs'),{createProber}=require('./quality.cjs'),{isLocal,whyNotHost,withoutAddresses}=require('./home-network.cjs');
-const HOURS=4;
+const HOURS=4,BACK_MS=15*60000;
 const TYPES={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.cjs':'text/javascript; charset=utf-8','.glb':'model/gltf-binary','.jpg':'image/jpeg','.png':'image/png','.flac':'audio/flac'};
 
 /* ---- the connection, in its own process ---------------------------------- */
@@ -71,7 +71,8 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
   const logFile=path.join(data,'ironhold.log');fs.mkdirSync(data,{recursive:true});
   fs.writeFileSync(logFile,`Ironhold ${build} on ${process.platform} ${os.release()}, ${new Date().toISOString()}\n`);
   const note=text=>{const m=withoutAddresses(text);log(m);try{fs.appendFileSync(logFile,m+'\n');}catch{}};
-  let state={phase:'idle'},current=null,port=0;
+  // party: how to meet the same people again after a match, {secret, game, bots, map, level} for whoever opened the lobby and {code} for the others.
+  let state={phase:'idle'},current=null,party=null,port=0;
 
   // These follow the page's port, so two copies on one PC never pick the same one.
   // In a match of more than two everyone uses one port per other player, ten apart, and one more to measure with.
@@ -126,14 +127,18 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
         if(!run.cancelled)note(`The connection process stopped (code ${c}).`);});
     });
     if(run.cancelled)return;
-    const q=new URLSearchParams({localmp:role,mode:session.mode,room:session.room,transport:'moq',moqToken:token,menu:1});
+    const q=new URLSearchParams({localmp:role,mode:session.mode,room:session.room,transport:'moq',moqToken:token,menu:1,lobby:1});
     if(session.rules!=='duel')q.set('rules',session.rules);
     if(sidecarPort!==9564)q.set('sidecar',`ws://127.0.0.1:${sidecarPort}/game`);
     if(group)describe(q,group);
     state={phase:'ready',role,mode:session.mode,url:`/index.html?${q}`};
     note('Paired. Opening the game.');
   }
+  // Resolves when the last match's connection has let go of its ports, so that the next one gets the same ones.
+  let released=Promise.resolve();
   function stop(){
+    const old=current?.child;
+    if(old&&old.exitCode===null&&old.signalCode===null)released=Promise.race([new Promise(r=>old.once('exit',r)),new Promise(r=>setTimeout(r,4000))]);
     if(current){current.cancelled=true;current.pair?.close();current.prober?.close();current.abort?.abort();current.child?.stdin.end();}
     current=null;state={phase:'idle'};
   }
@@ -144,23 +149,8 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
       if(!e.friendly)note(e.stack||e.message);
       stop();state={phase:'error',message:e.message};});
   }
-  const roomOn=(map,word='')=>maps.roomFor(map,word+'match-'+crypto.randomBytes(4).toString('hex'));
-  const host=(choice,map)=>begin(async run=>{
-    state={phase:'starting'};
-    const ips=await addresses();
-    // Gun game is a 1v1 match with its own rules; the network only knows 1v1 and co-op.
-    const mode=choice==='coop'?'coop':'pvp',{rules}=Modes.get(choice);
-    const me=await identity(await udpPort()),secret=pairing.newSecret();
-    const session={id:crypto.randomBytes(12).toString('hex'),room:roomOn(map),
-      mode,rules,expires:Math.floor(Date.now()/1000)+HOURS*3600};
-    if(run.cancelled)return;
-    run.pair=pairing.hostPairing({secret,build,session,mine:me.mine,port:pairPort});
-    await run.pair.listening.catch(e=>{throw e.code==='EADDRINUSE'?Error('Another copy of Ironhold is already hosting on this PC.'):e;});
-    if(run.cancelled){run.pair.close();return;}
-    state={phase:'waiting',mode,codes:ips.map(a=>({name:a.name,code:pairing.makeCode(a.ip,secret)}))};
-    const peer=await run.pair.done;
-    if(!run.cancelled)await connect(run,'host',session,me,peer);
-  });
+  /** A new room for a game. Its name says the map, which some games choose themselves, and a mission's level. */
+  const roomOn=(playing,map,level)=>maps.roomFor(playing.map||map,(playing.file==='mission'?missions.word(level):'')+'match-'+crypto.randomBytes(4).toString('hex'));
   /** One per player this PC may be connected to. */
   const identities=async(count,first=null)=>{const ports=[];for(let i=first?1:0;i<count;i++)ports.push(await udpPort(i));
     return [...(first?[first]:[]),...await Promise.all(ports.map(identity))];};
@@ -170,22 +160,24 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
     run.prober?.close();run.prober=prober;if(run.cancelled)prober.close();
     return await prober.listening?port:undefined;
   }
-  const startGroup=(run,session,go,places)=>go.players.length===2&&session.mode==='pvp'?startPair(run,go.links[0],places):connect(run,go.order[0]===go.you?'host':'client',session,null,null,
+  const startGroup=(run,session,go,places)=>go.players.length===2&&pairing.lobbyMode(go.game).sides!=='squad'?startPair(run,go.links[0],places):connect(run,go.order[0]===go.you?'host':'client',session,null,null,
     {...go,links:go.links.map(l=>({...l,key:places.find(p=>p.mine.endpointId===l.mine.endpointId).key}))});
   /** Two who met in the lobby and have no bots play like any other two. */
   const startPair=(run,l,places)=>connect(run,l.role,l.session,{key:places.find(p=>p.mine.endpointId===l.mine.endpointId).key,mine:l.mine},{...l.peer,local:l.local});
-  /** More than two players: everyone waits in the lobby until the host starts. */
-  const hostGroup=(game,bots,map,level)=>begin(async run=>{
-    state={phase:'starting'};
+  /** Everyone waits in the lobby until the host starts, and the host can change the game. With the secret
+   *  of an earlier lobby the code is the same, so the others can come back to it. */
+  const hostGroup=({game,bots,map,level,secret=pairing.newSecret()})=>begin(async run=>{
+    party={secret,game,bots,map,level};
+    state={phase:'starting'};await released;
     const ips=await addresses();
-    const playing=pairing.lobbyMode(game),others=Modes.mostOf(playing)-1,places=await identities(others),secret=pairing.newSecret(),mode=playing.sides==='squad'?'coop':'pvp',session={room:roomOn(playing.map||map,playing.file==='mission'?missions.word(level):''),mode,rules:playing.rules};
+    const others=Modes.LIMIT-1,places=await identities(others);
     if(run.cancelled)return;
     const codes=ips.map(a=>({name:a.name,code:pairing.makeCode(a.ip,secret)}));
     const probe=await measure(run,places[0],pairing.stretch(secret),others);
     if(run.cancelled)return;
     const show=({peers,...view})=>{if(run.cancelled)return;state={phase:'lobby',role:'host',you:'p1',codes,...view};
       run.prober.setPeers(peers.filter(p=>p.ip));};
-    const lobby=run.pair=run.lobby=pairing.hostLobby({secret,build,room:session.room,expires:Math.floor(Date.now()/1000)+HOURS*3600,
+    const lobby=run.pair=run.lobby=pairing.hostLobby({secret,build,room:roomOn(pairing.lobbyMode(game),map,level),expires:Math.floor(Date.now()/1000)+HOURS*3600,
       game,bots,mine:places.map(p=>p.mine),probe,results:run.prober.results,changed:show,port:pairPort});
     await lobby.listening.catch(e=>{throw e.code==='EADDRINUSE'?Error('Another copy of Ironhold is already hosting on this PC.'):e;});
     if(run.cancelled){lobby.close();return;}
@@ -193,32 +185,50 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
     const go=await Promise.race([lobby.failed,new Promise(r=>{run.go=()=>{const g=lobby.start();if(g)r(g);};})]);
     if(run.cancelled)return;
     run.prober.close();
+    const playing=pairing.lobbyMode(go.game),mode=pairing.wireMode(playing),session={room:go.room,mode,rules:playing.rules};
     if(!go.links.length){ // everyone else is a bot, so there is nobody to connect to
-      const q=new URLSearchParams({localmp:'host',mode,room:session.room,transport:'bot',menu:1});if(playing.rules!=='duel')q.set('rules',playing.rules);describe(q,{...go,you:'p1'});
+      const q=new URLSearchParams({localmp:'host',mode,room:session.room,transport:'bot',menu:1,lobby:1});if(playing.rules!=='duel')q.set('rules',playing.rules);describe(q,{...go,you:'p1'});
       state={phase:'ready',role:'host',mode,url:`/index.html?${q}`};return;
     }
     state={phase:'starting'};
     await startGroup(run,session,{...go,you:'p1'},places);
   });
-  const join=code=>begin(async run=>{
-    pairing.readCode(code);state={phase:'joining'};
+  /** The host changes the game, map or level of the lobby. */
+  function change({game,map,level}){
+    const lobby=current?.lobby,to=pairing.lobbyMode(game);
+    if(to&&lobby?.setGame(game,roomOn(to,map,level)))Object.assign(party,{game,map,level});
+  }
+  /** `back`: to a lobby this PC was in before. Its host may not be there yet, so keep trying for a while. */
+  const join=(code,back=false)=>begin(async run=>{
+    pairing.readCode(code);party={code};state={phase:'joining',back};await released;
     const me=await identity(await udpPort());
     if(run.cancelled)return;
     run.abort=new AbortController();
     let places=null,lobbyKey=null,others=[];
-    const peer=await pairing.joinPairing({code,build,mine:me.mine,port:pairPort,signal:run.abort.signal,
+    const attempt=()=>pairing.joinPairing({code,build,mine:me.mine,port:pairPort,signal:run.abort.signal,
       onLobby:({peers,...l},key)=>{if(run.cancelled)return;state={phase:'lobby',role:'client',...l};lobbyKey=key;others=peers;run.prober?.setPeers(peers);},
       details:async most=>{places=await identities(most-1,me);const probe=await measure(run,me,lobbyKey,most-1);run.prober.setPeers(others);return {places:places.map(p=>p.mine),...(probe&&{probe})};},
       results:()=>run.prober?.results()||{}});
+    let peer=null;
+    for(const until=Date.now()+(back?BACK_MS:0);!peer;){
+      try{peer=await attempt();}
+      catch(e){if(run.cancelled)return;if(!e.away||Date.now()>=until)throw e;await new Promise(r=>setTimeout(r,1000));if(run.cancelled)return;}
+    }
     run.prober?.close();
     if(run.cancelled)return;
     state={phase:'joining'};
     const now=Math.floor(Date.now()/1000);
-    const session=peer.session||peer.links[0].session;
+    const {session}=peer.links[0];
     if(session.expires<=now||session.expires>now+24*3600)
       throw Error('The clocks on the two PCs are hours apart. Set both to the right time and try again.');
-    if(peer.links)await startGroup(run,session,peer,places);else await connect(run,'client',session,me,peer);
+    await startGroup(run,session,peer,places);
   });
+  /** After a match: the lobby it came from, with the same code. */
+  function again(){
+    if(!party)stop();
+    else if(party.code)join(party.code,true);
+    else hostGroup(party);
+  }
 
   const files=new Map();
   for(const f of ['index.html',...fs.readdirSync(path.join(game,'multiplayer')).filter(f=>/\.js$/.test(f)&&!/\.test\./.test(f)).map(f=>'multiplayer/'+f)])
@@ -242,14 +252,15 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
       let body='';req.setEncoding('utf8');
       req.on('data',d=>{body+=d;if(body.length>1000)req.destroy();});
       req.on('end',()=>{let v;try{v=JSON.parse(body||'{}');}catch{json(400,{});return;}
-        if(pathname==='/api/host'&&Modes.get(v.mode)?.sides==='pair')host(v.mode,v.map);
-        else if(pathname==='/api/lobby'&&pairing.lobbyMode(v.game)&&[null,undefined,'easy','regular','hard'].includes(v.bots))hostGroup(v.game,v.bots||null,v.map,v.level);
-        else if(pathname==='/api/bots')current?.lobby?.setBots(v.bots||null);
+        if(pathname==='/api/lobby'&&pairing.lobbyMode(v.game)&&[null,undefined,'easy','regular','hard'].includes(v.bots))hostGroup({game:v.game,bots:v.bots||null,map:v.map,level:v.level});
+        else if(pathname==='/api/game')change(v);
+        else if(pathname==='/api/again')again();
+        else if(pathname==='/api/bots'){if(current?.lobby){current.lobby.setBots(v.bots||null);party.bots=v.bots||null;}}
         else if(pathname==='/api/partner')current?.lobby?.setPartner(v.id);
         else if(pathname==='/api/team')current?.lobby?.setTeam(v.id,v.side);
         else if(pathname==='/api/start')current?.go?.();
         else if(pathname==='/api/join')join(v.code);
-        else if(pathname==='/api/stop')stop();
+        else if(pathname==='/api/stop'){party=null;stop();}
         else{json(404,{});return;}
         json(200,state);});
       return;

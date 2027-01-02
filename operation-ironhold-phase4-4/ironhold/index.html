@@ -484,6 +484,7 @@
     color:#fff;padding:15px 42px;background:rgba(255,179,64,.1);border:1px solid rgba(255,179,64,.55);transition:all .18s;}
   .btn:hover{background:rgba(255,179,64,.24);box-shadow:0 0 30px rgba(255,179,64,.25);}
   .btn:active{transform:translateY(1px);}
+  .ways-out{display:flex;gap:16px;justify-content:center;pointer-events:none;} .ways-out a.btn{pointer-events:auto;}
   a.btn{display:inline-block;text-decoration:none;} .btn[hidden]{display:none;}
 
   /* Hybrid V1 — graphics settings are available before launch and while paused.
@@ -647,7 +648,7 @@
 
 <div id="pause"><div class="t">PAUSED</div><div class="s" id="resumeHint" tabindex="-1">CLICK OUTSIDE SETTINGS TO RESUME</div>
   <button type="button" class="btn" id="rearmBtn" hidden>CHANGE LOADOUT</button>
-  <a class="btn" href="/" data-menu hidden>MAIN MENU</a>
+  <div class="ways-out"><a class="btn" href="/?lobby" data-lobby hidden>CHANGE GAME</a><a class="btn" href="/" data-menu hidden>MAIN MENU</a></div>
   <div class="visual-panel set-panel gfx-panel" data-visual-panel>
     <div class="visual-heading">GRAPHICS <span data-graphics-current>MEDIUM</span></div>
     <div class="visual-buttons" role="group" aria-label="Graphics quality">
@@ -826,11 +827,11 @@
   <a class="btn" href="/" id="nextMission" hidden>NEXT MISSION</a>
   <div id="skinNews" role="status"></div>
   <button type="button" class="btn" id="regunBtn">CHANGE GUNS</button>
-  <a class="btn" href="/" data-menu hidden>MAIN MENU</a>
+  <div class="ways-out"><a class="btn" href="/?lobby" data-lobby hidden>CHANGE GAME</a><a class="btn" href="/" data-menu hidden>MAIN MENU</a></div>
 </div>
 
 <div id="mpLobby"><strong>MULTIPLAYER STAGING</strong><div id="mpLobbyText" role="status">Waiting for both players to connect.</div><div id="mpRoster"></div>
-    <button type="button" id="mpReady">READY UP</button><a class="btn" href="/" data-menu hidden>MAIN MENU</a><div>Both players must ready up to start the countdown.</div></div>
+    <button type="button" id="mpReady">READY UP</button><div class="ways-out"><a class="btn" href="/?lobby" data-lobby hidden>CHANGE GAME</a><a class="btn" href="/" data-menu hidden>MAIN MENU</a></div><div>Both players must ready up to start the countdown.</div></div>
 <div id="mpShield"></div><div id="mpLife" role="status" aria-live="polite"></div><pre id="mpPerf" aria-label="Multiplayer diagnostics" aria-live="off"></pre>
 <div id="boot">LOADING ORDNANCE…</div>
 <div id="err"></div>
@@ -11540,8 +11541,13 @@ const localMP = (() => {
     linkChanged(link.update({active:!ended&&snap?.state==='playing',quietMs:now-(snap?.arrival??now),frameMs}));
   }
   /** Another player chose to leave. Silence would mean waiting for them to come back. */
-  function playerLeft(from=others[0].id){
-    if(quit.has(from))return;
+  function playerLeft(from=others[0].id,toLobby=false){
+    if(quit.has(from)||following)return;
+    if(toLobby&&from==='p1'&&fromLobby){
+      following=true;G.running=false;lobby.classList.add('on');roster.replaceChildren();readyButton.disabled=true;
+      lobbyText.textContent=(many?'PLAYER 1':'THE OTHER PLAYER')+' IS CHANGING THE GAME. GOING BACK TO THE LOBBY…';
+      setTimeout(()=>{location.href='/?lobby';},1200);return;
+    }
     const state=(isHost?hostCore:snap)?.state;quit.add(from);council?.left(from);match?.leave(from);
     if(!['countdown','playing'].includes(state)){showStatus((many?nameOf(from):'THE OTHER PLAYER')+' LEFT');updateLobby(state||'lobby',0);return;}
     // The host's own match has just ended, if it had to. Nobody takes over from a host when only one is left.
@@ -11549,10 +11555,13 @@ const localMP = (() => {
       const {us,them}=scores();connected=false;hostFinished(mode==='pvp'&&us>them);
     }
   }
-  /** Say so to everyone, and then nothing more. */
-  function leave(){
-    if(inWorker)workerLink.post('leave');
-    else if(channel){for(const id of people)if(id!==me)send('leave',{},many?id:undefined);channel={postMessage(){},close(){},nudge(){}};}
+  const fromLobby=q.get('lobby')==='1',leads=many?me==='p1':isHost; // leads: opened the lobby
+  let following=false;                     // on the way back to the lobby with whoever opened it
+  /** Say so to everyone, and then nothing more. `toLobby` takes them along to the lobby. */
+  function leave(toLobby=false){
+    const more=toLobby?{lobby:true}:{};
+    if(inWorker)workerLink.post('leave',more);
+    else if(channel){for(const id of people)if(id!==me)send('leave',more,many?id:undefined);channel={postMessage(){},close(){},nudge(){}};}
   }
   function linkChanged(change){
     if(change==='resumed'){
@@ -11719,7 +11728,7 @@ const localMP = (() => {
     else if(m.type==='finished'){if(G.started)hostFinished(m.win);}
     else if(m.type==='change')linkChanged(m.change);
     else if(m.type==='link')linkStatus(m.event);
-    else if(m.type==='left')playerLeft(m.from);
+    else if(m.type==='left')playerLeft(m.from,m.lobby);
     else if(m.type==='closed')linkClosed();
     else if(m.type==='handover')stopHosting(m);
   }
@@ -11866,7 +11875,7 @@ const localMP = (() => {
   function receive(ev){
     const m=ev.data;
     if(!m||m.room!==room||m.mode!==mode||typeof m.type!=='string')return;
-    if(m.type==='leave'){if(!ev.bot)playerLeft(ev.from);return;}
+    if(m.type==='leave'){if(!ev.bot)playerLeft(ev.from,m.lobby===true);return;}
     const now=performance.now();
     if(council&&!ev.bot){
       council.heard(ev.from,now);if(isHost)match.heard(ev.from,now);if(m.type==='peer'){council.hear(ev.from,m,now);if(m.epoch>council.epoch&&m.host!==hostId)councilTick();return;}
@@ -12055,7 +12064,7 @@ const localMP = (() => {
   }
   const isPlaying=()=>!link.waiting&&(isHost?hostCore?.state==='playing':clientMatchReady);
   function updateLobby(state,countdown=0){
-    if(!G.started||G.over)return;
+    if(!G.started||G.over||following)return;
     if(state==='playing'&&solo){
       G.running=true;lobby.classList.remove('on');
       if(!enteredMatch){
@@ -12084,7 +12093,7 @@ const localMP = (() => {
     readyButton.disabled=localReady||deserted();
     readyButton.textContent=localReady?'YOU ARE READY ✓':'READY UP';readyButton.classList.toggle('done',localReady&&!deserted());
     const states=lobbyStates();drawRoster(states);
-    const text=deserted()?(many?'EVERYONE ELSE':'THE OTHER PLAYER')+' LEFT. GO BACK TO THE MENU TO PLAY AGAIN.':state==='countdown'?'MATCH BEGINS IN '+Math.ceil(countdown/60)+'…':
+    const text=deserted()?(many?'EVERYONE ELSE':'THE OTHER PLAYER')+' LEFT. GO BACK TO THE '+(fromLobby?'LOBBY':'MENU')+' TO PLAY AGAIN.':state==='countdown'?'MATCH BEGINS IN '+Math.ceil(countdown/60)+'…':
       waitingFor(states);
     if(lobbyText.textContent!==text)lobbyText.textContent=text; // read out only when it changes
   }
@@ -12205,7 +12214,7 @@ const localMP = (() => {
   }
   return {get role(){return role;},life:()=>lifeNow,tellRest,fell:()=>world()?.players?.[me]?.alive===false,get hostId(){return hostId;},mode,solo,own,hud:()=>modeUI?.shown,using:()=>usingNow()||wantsUse(),gunGame:gunGameOn,winKills,scores,foes:foesNow,isDraw,group:many?(survivalOn?'survival':teams?'teams':'ffa'):null,standings,get isHost(){return isHost;},get isClient(){return isClient;},others,laserUsers,step,reset,showLobby,requestReload,requestThrow,requestTake,returnGuns,canRearm,rearm,drops:()=>(isHost?hostCore:snap)?.drops||[],myState:()=>(prediction||hostCore)?.players[me],onClientFired:fire,
     onLocalFired:fire,requestStab,markHit,shown:()=>shown,requestJump,targetForEnemy,presentation,coast,placeOf,drawMarks,recordFrame:ms=>frameMs.add(ms),recordScript:ms=>scriptMs.add(ms),
-    isPlaying,inMatch:()=>enteredMatch||isPlaying(),leave,deserted,viewPos:()=>localView.sample(fixedClock.alpha),
+    isPlaying,inMatch:()=>enteredMatch||isPlaying(),leave,fromLobby,leads,deserted,viewPos:()=>localView.sample(fixedClock.alpha),
     remoteState:()=>(isHost?hostCore:snap)?.players[others[0]?.id],nameOf,me,core:()=>hostCore,
     survival:survivalOn,world,count,survivalState:()=>isHost?survival.state(hostCore):snap?.survival,tick:()=>(isHost?hostCore:snap)?.tick||0,
     /** The soldier e just hit this player. */
@@ -12225,6 +12234,21 @@ const localMP = (() => {
       drawCalls:renderer.info.render.calls,remoteBufferFrames:remoteTimeline.length,remoteDelayMs:isClient?remoteTimeline.delay:null,
       acknowledgedInputSeq:lastInputAck,pendingInputs:unackedInputs.length})};
 })();
+/* A match from a lobby can go back to it, with everyone in it. Whoever opened the lobby, always p1, takes the
+   others along to pick another game; anyone else waits there for them. In the middle of a match only p1 has the
+   button, and has to press it twice, because it ends the match for everyone. */
+if (localMP?.fromLobby)
+  for (const a of document.querySelectorAll('[data-lobby]')){
+    const mid = !!a.closest('#pause'), ends = mid && !localMP.solo;
+    if (mid && !localMP.leads) continue;
+    a.hidden = false; if (!localMP.leads) a.textContent = 'BACK TO LOBBY';
+    let sure = !ends;
+    a.addEventListener('click', e=>{
+      e.stopPropagation(); e.preventDefault();
+      if (!sure){ sure = true; a.textContent = 'END MATCH FOR ALL?'; setTimeout(()=>{ sure = false; a.textContent = 'CHANGE GAME'; }, 4000); return; }
+      localMP.leave(localMP.leads); setTimeout(()=>{ location.href = a.href; }, localMP.solo ? 0 : 300);
+    });
+  }
 /* On your own, the map can be changed here too. It is built as the page opens, so another one is another page. */
 if (!localMP || localMP.solo && !localMP.own?.map){
   const Maps = window.IronholdMaps, row = $('mapRow'), title = document.createElement('h3');
