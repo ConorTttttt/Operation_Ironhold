@@ -7,7 +7,7 @@
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),crypto=require('node:crypto');
 const http=require('node:http'),net=require('node:net'),dgram=require('node:dgram'),cp=require('node:child_process');
 const {THREE,sourceFiles,fingerprint,sha256}=require('./files.cjs');
-const pairing=require('./pairing.cjs'),{createProber}=require('./quality.cjs'),{isLocal,whyNotHost,withoutAddresses}=require('./home-network.cjs');
+const {createProgress}=require('./progress.cjs'),pairing=require('./pairing.cjs'),{createProber}=require('./quality.cjs'),{isLocal,whyNotHost,withoutAddresses}=require('./home-network.cjs');
 const HOURS=4,BACK_MS=15*60000;
 const TYPES={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.cjs':'text/javascript; charset=utf-8','.glb':'model/gltf-binary','.jpg':'image/jpeg','.png':'image/png','.flac':'audio/flac'};
 
@@ -71,6 +71,7 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
   const logFile=path.join(data,'ironhold.log');fs.mkdirSync(data,{recursive:true});
   fs.writeFileSync(logFile,`Ironhold ${build} on ${process.platform} ${os.release()}, ${new Date().toISOString()}\n`);
   const note=text=>{const m=withoutAddresses(text);log(m);try{fs.appendFileSync(logFile,m+'\n');}catch{}};
+  const progress=createProgress({dir:data,XP:require(path.join(game,'multiplayer/xp.js')),note});
   // party: how to meet the same people again after a match, {secret, game, bots, map, level} for whoever opened the lobby and {code} for the others.
   let state={phase:'idle'},current=null,party=null,port=0;
 
@@ -235,10 +236,10 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
     files.set('/'+f,()=>fs.readFileSync(path.join(game,f)));
   for(const dir of ['vendor','assets','audio'])for(const e of fs.readdirSync(path.join(game,dir),{recursive:true,withFileTypes:true}))if(e.isFile()){
     const from=path.join(e.parentPath,e.name);files.set('/'+path.relative(game,from).split(path.sep).join('/'),()=>fs.readFileSync(from));}
-  if(three){ // the copy in the app, so a match doesn't need the internet
-    files.set('/'+THREE.path,()=>fs.readFileSync(three));
-    files.set('/index.html',()=>fs.readFileSync(path.join(game,'index.html'),'utf8').replaceAll(THREE.url,'/'+THREE.path));
-  }
+  // With the key to this app's progress, and the copy of three.js in the app, so a match doesn't need the internet.
+  files.set('/index.html',()=>{const html=fs.readFileSync(path.join(game,'index.html'),'utf8').replace('name="ironhold-app" content=""',`name="ironhold-app" content="${apiToken}"`);
+    return three?html.replaceAll(THREE.url,'/'+THREE.path):html;});
+  if(three)files.set('/'+THREE.path,()=>fs.readFileSync(three));
   const server=http.createServer((req,res)=>{
     const reply=(code,type,body)=>{res.writeHead(code,{'content-type':type,'cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY'});res.end(body);};
     const json=(code,v)=>reply(code,'application/json',JSON.stringify(v));
@@ -248,10 +249,12 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
     if(pathname.startsWith('/api/')){
       if(req.headers['x-ironhold']!==apiToken){json(403,{});return;}
       if(req.method==='GET'&&pathname==='/api/state'){json(200,state);return;}
+      if(req.method==='GET'&&pathname==='/api/progress'){json(200,progress.read());return;}
       if(req.method!=='POST'){json(405,{});return;}
       let body='';req.setEncoding('utf8');
       req.on('data',d=>{body+=d;if(body.length>1000)req.destroy();});
       req.on('end',()=>{let v;try{v=JSON.parse(body||'{}');}catch{json(400,{});return;}
+        if(pathname==='/api/progress'){const p=progress.add(v);json(p?200:400,p||{});return;}
         if(pathname==='/api/lobby'&&pairing.lobbyMode(v.game)&&[null,undefined,'easy','regular','hard'].includes(v.bots))hostGroup({game:v.game,bots:v.bots||null,map:v.map,level:v.level});
         else if(pathname==='/api/game')change(v);
         else if(pathname==='/api/again')again();
@@ -271,8 +274,11 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
     if(!file){reply(404,'text/plain','Not found');return;}
     try{reply(200,TYPES[path.extname(pathname)]||'application/octet-stream',file());}catch{reply(500,'text/plain','');}
   });
-  port=await freePort(8123);
-  await new Promise((a,b)=>{server.once('error',b);server.listen(port,'127.0.0.1',a);});
+  for(let tries=5;;){ // another copy that starts at the same moment may take the port first
+    port=await freePort(8123);
+    try{await new Promise((a,b)=>{server.once('error',b);server.listen(port,'127.0.0.1',()=>{server.off('error',b);a();});});break;}
+    catch(e){if(e.code!=='EADDRINUSE'||!--tries)throw e;}
+  }
   return {url:`http://127.0.0.1:${port}/`,logFile,state:()=>state,
     close(){stop();server.close();server.closeAllConnections();try{fs.rmSync(temp,{recursive:true,force:true});}catch{}}};
 }

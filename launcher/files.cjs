@@ -21,7 +21,7 @@ function sourceFiles(root){
   const assets=dir=>{for(const e of fs.readdirSync(path.join(root,GAME,dir),{withFileTypes:true}).sort((a,b)=>a.name<b.name?-1:1)){
     const at=`${dir}/${e.name}`;if(e.isDirectory())assets(at);else out.push({path:'game/'+at,from:path.join(root,GAME,at)});}};
   assets('assets');assets('audio');
-  add('launcher',f=>['app.cjs','pairing.cjs','quality.cjs','home-network.cjs','files.cjs','page.html'].includes(f),'launcher');
+  add('launcher',f=>['app.cjs','pairing.cjs','quality.cjs','home-network.cjs','progress.cjs','files.cjs','page.html'].includes(f),'launcher');
   return out;
 }
 /** Same text whether Git checked the files out with Windows line endings or not. */

@@ -72,6 +72,11 @@ These get `play` and what is in a snapshot, so they work for the host and everyo
 - `news(before, now, view)`: announcements, `[{text, detail, bad, sound}]`, from what changed in `play`.
   `before` is null the first time. `sound` is `'round'`, or `'boom'` with `at:[x,y,z]`.
 
+## Points for XP
+
+Kills count by themselves. To reward something else a mode asks for, add it to `FOR` in `xp.js`, and to `Watch`, which compares
+`play` with how it was about a fifth of a second ago. So `play` has to say who did it, as `do` and `last` do.
+
 ## Together against the computer
 
 `sides:'squad'` makes it a co-op match (`mode` is `'coop'`), which the lobby lets one to four people into without bots.
