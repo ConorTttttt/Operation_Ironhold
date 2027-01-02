@@ -13,7 +13,8 @@ To add one called `night`:
 Open `index.html?map=night` to play it alone. In a match the map is the first word of the room's name (`night-...`).
 
 `define` takes what is different from the yard. The yard's values, with a note on each, are in `YARD` in `maps.js`;
-groups such as `sun` or `fog` can be given in part. `build(kit)` puts the map together, once, as the page loads.
+groups such as `sun` or `fog` can be given in part. `chargeSites` fixes the two sites of Plant the charge; without it
+they are worked out from the floor. `build(kit)` puts the map together, once, as the page loads.
 
 ## What build() must do
 

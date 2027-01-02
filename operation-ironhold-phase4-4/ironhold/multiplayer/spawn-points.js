@@ -152,10 +152,16 @@
   };
   /** Options for a squad against the computer, who start where the mode says but come back beside each other. */
   const squadOptions=(world,body)=>({beside:placesBeside(world,body),canSee:sight(world)});
+  /** The map's own two sites for Plant the charge, the same in every room, or null when it has none or one can't be walked to. */
+  function fixedSites(world,body,from={x:0,z:24}){
+    if(!world.sites)return null;
+    const g=grid(world),has=new Set(reachable(world,body,from).map(p=>g.cell(p.z)*g.side+g.cell(p.x)));
+    return world.sites.every(([x,z])=>has.has(g.cell(z)*g.side+g.cell(x)))?world.sites.map(([x,z])=>({x,y:0,z,to:walkFrom({x,z},has,g)})):null;
+  }
   /** Options for DuoHost: places to appear, whether two of them can see each other, and protection. */
   function duelOptions(world,body,rules='duel',players=2){
     const pair=players===2&&rules!=='survival'&&world.half>30,spawnPoints=findSpawnPoints(world,body,undefined,pair?PAIR:undefined);
-    return {spawnPoints,zones:['duel','gungame'].includes(rules)?null:findZones(world,body,undefined,world.half>30?pair?PAIR:FOUR:undefined),protectTicks:PROTECT_TICKS,
+    return {spawnPoints,zones:['duel','gungame'].includes(rules)?null:rules==='charge'&&fixedSites(world,body)||findZones(world,body,undefined,world.half>30?pair?PAIR:FOUR:undefined),protectTicks:PROTECT_TICKS,
       beside:placesBeside(world,body),canSee:sight(world)};
   }
   return Object.freeze({PAIR,FOUR,findSpawnPoints,findZones,placesBeside,duelOptions,squadOptions,ZONE});

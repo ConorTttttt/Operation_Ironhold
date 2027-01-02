@@ -33,3 +33,17 @@ test('everything that works out paths or movement knows how large the map is',()
   const html=require('node:fs').readFileSync(require('node:path').join(__dirname,'../index.html'),'utf8'),calls=html.match(/IronholdMapCollision\.(create|describe|motorEnv)\(\{[^}]*\}/g);
   assert.ok(calls.length>=5);for(const c of calls)assert.match(c,/half:HALF/,c);
 });
+test('a map that names its charge sites gets those, and the others work theirs out',()=>{
+  const SP=require('./spawn-points.js'),body={radius:.36,standHeight:1.72};
+  /* an open floor with one box on it, standing in for a map */
+  const room=sites=>({half:30,sites,blocked:(x,z)=>Math.abs(x)>29||Math.abs(z)>29||x>10&&x<16&&z>-20&&z<-14,groundAt:()=>0,ceilingAt:()=>Infinity,worldRayDistance:(a,d,n)=>n});
+  const at=sites=>SP.duelOptions(room(sites),body,'charge',8).zones.map(z=>[z.x,z.z]);
+  assert.deepEqual(at([[-24,2],[0,-16]]),[[-24,2],[0,-16]]);
+  assert.ok(at(null).length>=2);
+  assert.deepEqual(at([[-24,2],[13,-17]]),at(null),'one inside a box is no use');
+  for(const {id} of Maps.LIST){
+    const {chargeSites:s,half}=Maps.get(id);if(id==='yard')assert.equal(s?.length,2);
+    if(s)for(const [x,z] of s)assert.ok(Math.abs(x)<half-2&&Math.abs(z)<half-2&&x*2%1===0&&z*2%1===0,id);
+    if(id!=='yard')assert.ok(!s||s!==Maps.get('yard').chargeSites,'not the yard\'s by accident');
+  }
+});

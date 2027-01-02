@@ -60,6 +60,9 @@
     containers:null,
     /* models standing in for boxes of the same name: [name, x, z, turn] */
     props:[['truck',.5,-1.5,.42],['forklift',17.6,1.2,-.5],['skip',-11.8,17.6,.16]],
+    /* the two sites of Plant the charge, [x, z] of A and B on the half metre, where no crates can land; null works
+       them out from the floor, which on a map that differs from room to room moves them about */
+    chargeSites:[[-24,2],[0,-16]],                // in the warehouse, and behind the container north of the truck
     /* shafts of sun: [x, z, width, length] of where they meet the ground */
     shafts:[[8.6,-14.2,5.2,11],[8.6,4.8,5.2,11],[16,-4.6,4.2,10],[-13.6,10.6,6,12],[.6,-6,6.6,12],[22.4,12,5,10],[-19,-8,5.6,11],[4,20,5.4,11]],
     /* where water stands on the ground, [x0, z0, x1, z1]; null is the yard's (assets/light/mirror.js) */
@@ -69,7 +72,7 @@
     routes:[
       [[16,-22],[16,-6],[16,8],[16,20],[16,4]],                 // corridor north/south
       [[-22,-10],[-18,0],[-22,3],[-26,-6]],                     // second floor (upper)
-      [[-2,6],[5,-4],[0,-10],[-5,-2]],                          // centre / vehicle
+      [[-4,7],[6,-4],[2.5,-10],[-5,-1]],                          // centre / vehicle
       [[16,20],[8,22],[2,16],[10,10]],                          // south-east
       [[-14,-22],[-4,-25],[4,-20],[-6,-16]],                    // north strip
       [[24,-8],[24,-18],[18,-22],[20,-10]],                     // guard shack
@@ -92,7 +95,7 @@
   function define(id,settings){
     if(!has(id))throw Error('not in the list of maps: '+id);
     if(typeof settings.build!=='function')throw Error('a map needs build(): '+id);
-    const all={...YARD,props:[],shafts:[],...settings};
+    const all={...YARD,props:[],shafts:[],chargeSites:null,...settings};
     for(const k in YARD)if(plain(YARD[k])&&plain(settings[k]))all[k]={...YARD[k],...settings[k]};
     defined[id]=all;
   }
