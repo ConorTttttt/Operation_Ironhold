@@ -77,6 +77,14 @@ test('charge: teams of four start together, each player in a place of their own,
     core.matchTicks=1;core.step();assert.equal(core.play.r,round+1);
   }
 });
+test('charge: the teams start out of sight of each other, and the same on a new host',()=>{
+  // A wall from end to end, with a strip of the field behind it.
+  const canSee=(a,b)=>(a.z>16)===(b.z>16),{core}=playing({canSee}),start=Modes.logic('charge').places;
+  const [attack,defend]=core.play.atk===0?['p1','p8']:['p8','p1'];
+  for(const a of start(core,attack))for(const d of start(core,defend))assert.equal(canSee(a,d),false,`${a.x},${a.z} sees ${d.x},${d.z}`);
+  const next=playing({canSee}).core;next.play=json(core.play);
+  for(const id of ['p1','p8'])assert.deepEqual(json(start(next,id)),json(start(core,id)));
+});
 test('only Plant the charge takes more than four',()=>{
   for(const m of Modes.LIST)assert.equal(Modes.mostOf(m),m.id==='charge'?8:m.sides==='pair'?2:4,m.id);
   assert.ok(Modes.LIST.every(m=>Modes.mostOf(m)<=Modes.LIMIT));

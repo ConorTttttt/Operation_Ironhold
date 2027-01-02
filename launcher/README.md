@@ -8,7 +8,7 @@ One file per PC: `Ironhold.exe` for Windows and `Ironhold-linux` for Linux. Play
 
 Every mode on the first page has a **Play alone** button, which opens the game at once, with no code, lobby or connection:
 
-- **1v1 and Gun game** are against one bot, and **2v2, Hold the point, Plant the charge, Steal the case, Free-for-all and Hunted** have three: a teammate and two opponents, or three opponents. The level, easy, regular or hard, is chosen beside the button. Bots (`multiplayer/bot-player.js`) take the place of the connection, so the match itself runs the same code as a real one.
+- **1v1 and Gun game** are against one bot, and **2v2, Hold the point, Steal the case, Free-for-all and Hunted** have three: a teammate and two opponents, or three opponents. **Plant the charge** has seven, for 4v4. The level, easy, regular or hard, is chosen beside the button. Bots (`multiplayer/bot-player.js`) take the place of the connection, so the match itself runs the same code as a real one.
 - **Survival and the stealth mission** are the same as with others, with one player.
 - **Co-op** is the original mission: one life, three minutes, 10 soldiers.
 
@@ -16,7 +16,7 @@ Every mode on the first page has a **Play alone** button, which opens the game a
 
 ## Bots in empty places
 
-In the lobby for 2v2 and free-for-all, the host chooses who takes the places nobody joins: easy, regular or hard bots, or nobody. Someone who joins takes a bot's place until the match starts. With bots on, the host can also start with nobody else.
+In the lobby of any mode for three players or more, the host chooses who takes the places nobody joins: easy, regular or hard bots, or nobody. Someone who joins takes a bot's place until the match starts. With bots on, the host can also start with nobody else.
 
 Bots run in the background match on the host's PC and use no connection, so they take the last player numbers and can't host. If another player takes over as host, their PC runs the bots from then on. `multiplayer/bot-player.js` has the bots, and `tests/bots.cjs` plays whole matches with them.
 
@@ -33,11 +33,11 @@ Someone who leaves a match, or is out of contact for six seconds, is replaced by
 - A connection lasts up to 4 hours. Only for a home network: there is no relay and no Holochain admission.
 - No internet address is shown or sent (`home-network.cjs`). Codes hold only addresses that the internet doesn't route, and only PCs with such an address can connect or be connected to. The network driver uses just the one address a match needs, because it tells the other player every address it has, and it never asks the router to open a port. The page shows no addresses and the log leaves them out. A private network such as Tailscale, Hamachi or Radmin VPN counts as a home network. To play with someone elsewhere without that, use Game Hub, which has a relay.
 
-Network use: TCP 47445 on the host while it waits for a player, and UDP from 47443 up on both PCs for the match. With three or four players every PC uses one UDP port per other player, 47443, 47453 and 47463, and 47473 to measure connections in the lobby.
+Network use: TCP 47445 on the host while it waits for a player, and UDP from 47443 up on both PCs for the match. With more than two players every PC uses one UDP port per other player, from 47443 in steps of 10, and one more to measure connections in the lobby. That is 47443 to 47473 with four players and 47443 to 47513 with eight.
 
-## Three or four players
+## Three to eight players
 
-2v2 needs four players and free-for-all three or four. Everyone joins a lobby with one code, and whoever opened it starts the match. Every pair of players gets its own link, with one network driver per link on each PC, pinned to that one player. The page opens with `players`, `you`, `order` and, for 2v2, `teams` in its address, and every message between a page and its sidecar starts with the other player's id, as in `p3{...}`.
+2v2 needs four players, free-for-all three or four, and Plant the charge takes up to eight, in two teams. With more than four, whoever opened the lobby can move players to the other team. Everyone joins a lobby with one code, and whoever opened it starts the match. Every pair of players gets its own link, with one network driver per link on each PC, pinned to that one player. The page opens with `players`, `you`, `order` and, for 2v2, `teams` in its address, and every message between a page and its sidecar starts with the other player's id, as in `p3{...}`.
 
 **Who hosts.** In the lobby the PCs send each other small signed UDP packets (`quality.cjs`). The player with the best connections on average, slow answers and losses included, hosts, unless whoever opened the lobby is nearly as good. `order` in the address is that ranking. If the host goes silent for 2.5 seconds, or closes the game, the next in `order` who can reach more than half of the players on the field carries on from the last update they received. An old host who comes back plays on as an ordinary player. A grenade in the air at that moment is lost. See `multiplayer/host-handover.js`. In 1v1, gun game and co-op the host never changes.
 

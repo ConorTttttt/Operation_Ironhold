@@ -15,33 +15,60 @@
   const RADIUS=3,PLANT=180,DEFUSE=300,FIGHT=6000,FUSE=2100,REST=300,REACH=1.8,BLAST=7,NAMES=['A','B'];
   const site=(s,i)=>({x:s.sites[i][0],y:0,z:s.sites[i][1]}),bomb=s=>({x:s.bomb[0],y:s.bomb[1],z:s.bomb[2]});
   const standing=(core,team)=>core.ids.filter(id=>core.teams[id]===team&&!core.play.out.includes(id));
-  /** Two sites well apart, and a start for the attackers far from both, on foot. */
-  function layout(core){
-    const zones=core.zones||[],places=core.spawnPoints||zones;let best=null,most=-Infinity;
+  /* Where a match is played: two sites well apart, where the attackers start, and where the defenders may. Good
+   * places are as far for the attackers to one site as to the other, and out of sight of both and of the
+   * defenders, who get to either site first. Small maps don't have it all, so each of these only counts against
+   * a choice. Distances are in metres on foot. */
+  const WISH=Object.freeze({apart:32,far:44,lead:12,clear:24,offSite:5,sight:30,few:25});
+  const planned=new WeakMap();
+  /** sites: those of a match that is under way, for a new host. It works out to the same for everyone. */
+  function plan(core,sites=null){
+    const done=planned.get(core);if(done&&(!sites||String(done.sites)===String(sites)))return done;
+    let zones=core.zones||[];const points=core.spawnPoints||[];
+    if(sites)zones=sites.map(([x,z])=>zones.find(o=>o.x===x&&o.z===z)||{x,y:0,z});
+    const walk=new Map(zones.map(z=>[z,new Map(points.map(p=>[p,Modes.walk(z,p)]))])),seen=new Map();
+    // Each look is a ray through the whole map, so only those that matter are taken, and once.
+    const sees=(a,b)=>{let m=seen.get(a);if(!m)seen.set(a,m=new Map());if(!m.has(b))m.set(b,core.canSee(a,b));return m.get(b);};
+    const pairs=[];
     for(let i=0;i<zones.length;i++)for(let j=i+1;j<zones.length;j++){
-      const a=zones[i],b=zones[j],apart=Modes.walk(a,b);
-      for(const from of places){
-        const p=Modes.walk(a,from),q=Modes.walk(b,from),score=Math.min(p,q,42)-Math.abs(p-q)-Math.abs(apart-32);
-        if(score>most){most=score;best=[a,b];}
-      }
+      const a=zones[i],b=zones[j],A=walk.get(a),B=walk.get(b),apart=Modes.walk(a,b);
+      for(const from of points){const p=A.get(from),q=B.get(from);pairs.push({a,b,A,B,from,score:Math.min(p,q,WISH.far)-Math.abs(p-q)-Math.abs(apart-WISH.apart)});}
     }
-    return best||[{x:-8,z:0},{x:8,z:0}];
+    let best=null,most=-Infinity;
+    for(const t of pairs.sort((x,y)=>y.score-x.score)){
+      if(t.score<=most)break; // the rest can only be worse
+      const {a,b,A,B,from}=t,soon=Math.min(A.get(from),B.get(from));
+      let score=t.score-WISH.sight*(sees(from,a)+sees(from,b));if(score<=most)continue;
+      const near=points.filter(p=>p!==from&&Modes.flat(p,from)>WISH.clear&&Modes.flat(p,a)>WISH.offSite&&Modes.flat(p,b)>WISH.offSite&&Math.max(A.get(p),B.get(p))<=soon-WISH.lead)
+        .sort((p,q)=>Math.max(A.get(p),B.get(p))-Math.max(A.get(q),B.get(q))),hold=[];
+      for(const p of near){if(!sees(from,p))hold.push(p);if(hold.length===3)break;}
+      score-=WISH.few*(3-hold.length);if(score>most){most=score;best={a,b,A,B,from,hold};}
+    }
+    if(!best){const [a,b]=zones.length>1?zones:[{x:-8,z:0},{x:8,z:0}];return {sites:sites||[[a.x,a.z],[b.x,b.z]],attack:null,defend:null};}
+    const {a,b,A,B,from}=best,size=t=>core.ids.filter(id=>core.teams[id]===t).length,n=Math.max(size(0),size(1));
+    let hold=best.hold;
+    if(hold.length<2){ // nowhere better: the nearest to both sites that the attackers don't start at
+      const reach=p=>Math.max(A.get(p),B.get(p))+(sees(from,p)?WISH.sight:0);
+      hold=points.filter(p=>p!==from&&Modes.flat(p,from)>9).sort((p,q)=>reach(p)-reach(q)).slice(0,3);
+    }
+    // Beside the first attacker, the places that see least come first.
+    const open=p=>sees(p,a)+sees(p,b)+hold.reduce((k,q)=>k+sees(p,q),0);
+    const attack=squad(core,from,n>2?n*2:n).map(p=>[p,open(p)]).sort((p,q)=>p[1]-q[1]).slice(0,n).map(p=>p[0]),all=hold.flatMap(p=>squad(core,p,Math.ceil(n/2))),hidden=all.filter(p=>!attack.some(q=>sees(q,p)));
+    const made={sites:[[a.x,a.z],[b.x,b.z]],attack,defend:hidden.length>=n?hidden:all};planned.set(core,made);return made;
   }
-  /** Where each side starts a round: the attackers far away, the others near both sites. A place for everyone,
-   *  and for the defenders one more, so that they aren't always the same. */
-  function starts(core,team){
-    const size=t=>core.ids.filter(id=>core.teams[id]===t).length;
-    const s=core.play,all=core.spawnPoints;if(!all)return null;
-    // A new host has only where the sites are, so their zones are looked up again.
-    const [a,b]=[0,1].map(i=>(core.zones||[]).find(z=>z.x===s.sites[i][0]&&z.z===s.sites[i][1])||site(s,i));
-    const from=p=>{const x=Modes.walk(a,p),y=Modes.walk(b,p);return Math.min(x,y,42)-Math.abs(x-y);};
-    // Side by side, and not one of them behind a wall with twice as far to go.
-    const first=[...all].sort((p,q)=>from(q)-from(p))[0],off=p=>Modes.flat(p,first)+Math.abs(from(p)-from(first));
-    const attack=[...all].sort((p,q)=>off(p)-off(q)).slice(0,size(s.atk));
-    if(team===s.atk)return attack;
-    const reach=p=>Math.max(Modes.walk(a,p),Modes.walk(b,p));
-    return all.filter(p=>!attack.includes(p)).sort((p,q)=>reach(p)-reach(q)).slice(0,size(team)+1);
+  /** n places to stand side by side around one, where there is floor to walk to. */
+  function squad(core,p,n){
+    const out=[p],{move,ground}=core.env;
+    for(const r of [2.3,4.6])for(let i=0;i<8&&out.length<n;i++){
+      const a=p.yaw+Math.PI/2*(i%4)+(i>3?Math.PI/4:0),x=Math.cos(a)*r,z=-Math.sin(a)*r;let at={x:p.x,z:p.z};
+      for(let k=0;k<20;k++)at=move({x:at.x,y:p.y||0,z:at.z},x/20,z/20,1.72);
+      const floor=ground(at.x,at.z,.5);
+      if(Modes.flat(at,{x:p.x+x,z:p.z+z})<.05&&Math.abs(floor||0)<.05&&out.every(o=>Modes.flat(o,at)>2))out.push({...p,x:at.x,z:at.z});
+    }
+    return out;
   }
+  /** Where each side starts a round. */
+  function starts(core,team){const s=core.play,{attack,defend}=plan(core,s.sites);return team===s.atk?attack:defend;}
   function round(core){
     const s=core.play;s.r++;s.ph='fight';s.aim=core.random()<.5?0:1;s.atk=(s.r-1)%2;s.out=[];delete s.bomb;delete s.on;delete s.do;
     core.matchTicks=FIGHT;core.drops=[];
@@ -50,7 +77,7 @@
   }
   function end(core,team,how){const s=core.play;s.won[team]++;s.last=[team,how];s.ph='rest';delete s.do;core.matchTicks=REST;}
   return {
-    begin(core){Object.assign(core.play,{r:0,won:[0,0],sites:layout(core).map(z=>[z.x,z.z])});round(core);},
+    begin(core){Object.assign(core.play,{r:0,won:[0,0],sites:plan(core).sites});round(core);},
     killed:(core,id)=>{core.play.out.push(id);},
     /** Losing contact isn't dying: whoever is back, or the bot in their place, still has their life. */
     away:(core,id,gone)=>{if(!gone&&!core.play.out.includes(id))core.respawn(id);},
