@@ -92,3 +92,7 @@ test('the page can show every attachment on every gun that takes it',()=>{
   // weapon-accuracy.js needs the list of guns when it loads
   assert.ok(page.indexOf('multiplayer/arsenal.js')<page.indexOf('multiplayer/weapon-accuracy.js'));
 });
+test('only a suppressor or a gun built quiet keeps its owner off the minimap',()=>{
+  const quiet=A.IDS.filter((id,n)=>A.silenced(n));assert.deepEqual(quiet.sort(),['q9','sa8']);
+  A.IDS.forEach((id,n)=>{for(const a of A.attachmentsFor(n))assert.equal(A.silenced(n,a.bit),a.id==='suppressor'||quiet.includes(id),`${a.id} on ${id}`);});
+});

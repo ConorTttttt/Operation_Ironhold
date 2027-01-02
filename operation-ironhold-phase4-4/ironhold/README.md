@@ -107,6 +107,12 @@ bullets. When everyone is down you start again from the last target you finished
 
 The rules are in `multiplayer/melee.js`.
 
+## Shots on the minimap
+
+An opponent who fires shows on the minimap for two seconds, at the place they fired from, and at its rim if they are
+further away. Guns with a suppressor, the Q-9 and the SA-8 don't show. Your side's shots are not marked. Hostiles in
+the missions are on the map anyway, and get a ring when they fire.
+
 ## Grenades and medical kits
 
 Pick a frag or a smoke grenade above the weapon racks. In a match against players you carry one
