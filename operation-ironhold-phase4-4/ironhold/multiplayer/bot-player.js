@@ -198,7 +198,7 @@
       /* ---- looking ---- */
       const engaged=this.sees&&this.onTarget>=s.react;
       // A fight that is getting nowhere is one to move in on.
-      const health=foe.hp+foe.armor;this.stale=engaged&&health===this.foeHealth?this.stale+TICK:0;this.foeHealth=health;
+      const health=foe.hp+foe.armor;this.stale=engaged&&health>=this.foeHealth?this.stale+TICK:0;this.foeHealth=health;
       const keep=me.blade?1.1:this.stale>4?2:NEARER[gun.id]||like.range; // with only a knife left, right up to them
       let lookYaw=this.yaw,lookPitch=0,aimed=false;
       if(this.sees){

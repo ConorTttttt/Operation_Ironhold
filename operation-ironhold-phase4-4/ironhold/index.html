@@ -1095,7 +1095,7 @@ const SFX = (function(){
     let prev=null;
     for (const n of nodes){ if (prev) prev.connect(n); prev=n; }
     if (o.at) prev = placed(prev, o.at, o.precise);
-    prev.connect(master);
+    prev.connect(o.dry ? own : master);
     if (o.verb && verbSend){
       const s = ctx.createGain(); s.gain.value = o.verb;
       prev.connect(s); s.connect(verbSend);
@@ -1424,9 +1424,15 @@ const SFX = (function(){
     const f = ears.frequency, t = ctx.currentTime;
     f.cancelScheduledValues(t); f.setValueAtTime(f.value, t); f.exponentialRampToValueAtTime(on?480:ctx.sampleRate/2, t+(on?.5:.2));
   }
-  function heartbeat(){
-    tone({type:'sine',f0:62,f1:34,dur:.16,gain:.42,lp:180});
-    tone({type:'sine',f0:52,f1:30,dur:.20,gain:.30,lp:180,delay:.20});
+  /** Two thumps. much: 0 to 1, how near to dying. Past the compressor, so gunfire doesn't push it down, and
+      with a part that is high enough for small speakers. */
+  function heartbeat(much=1){
+    const v = .5+.34*much;
+    for (const [delay, g, f] of [[0,1,1],[.19,.72,.86]]){
+      tone({type:'sine',f0:74*f,f1:38*f,dur:.20,gain:.62*g*v,delay,dry:true});
+      tone({type:'triangle',f0:170*f,f1:72*f,dur:.13,gain:.34*g*v,lp:420,delay,dry:true});
+      noise({type:'lowpass',freq:260,gain:.20*g*v,dur:.07,atk:.003,delay,dry:true});
+    }
   }
   function damageTaken(){
     play('hit_flesh', {gain:.50, rate:.9});
@@ -6777,7 +6783,7 @@ const player = {
 const G = {
   running:false, over:false, paused:false, started:false,
   time:180, kills:0, headshots:0, shots:0, hits:0, elapsed:0,
-  dmgFlash:0, lowPulse:0, hbTimer:0, killFlash:0,
+  dmgFlash:0, lowPulse:0, beatT:9, killFlash:0,
   grace:GRACE_TIME          // hostiles hold fire while you get your bearings
 };
 
@@ -6800,12 +6806,14 @@ const UI = {
   startScreen:$('startScreen'), endScreen:$('endScreen'), pause:$('pause'), boot:$('boot')
 };
 
+/** From here down the heart is heard and the edges of the screen go red, more so the less there is left. */
+const LOW_HEALTH = 40;
 function updateVitalsUI(){
   UI.hpNum.textContent = Math.max(0,Math.round(player.hp));
   UI.apNum.textContent = Math.max(0,Math.round(player.armor));
   UI.hpFill.style.transform = `scaleX(${clamp(player.hp/(player.most||100),0,1)})`;
   UI.apFill.style.transform = `scaleX(${clamp(player.armor/50,0,1)})`;
-  UI.hpFill.classList.toggle('low', player.hp<=30);
+  UI.hpFill.classList.toggle('low', player.hp<=LOW_HEALTH);
 }
 function updateAmmoUI(){
   const w = WEAPONS[player.weapon], blade = !!player.blade;
@@ -8138,7 +8146,7 @@ function damagePlayer(amount, fromPos, by){
     dmg -= absorbed;
     if (player.armor<0){ dmg += -player.armor; player.armor=0; }
   }
-  player.hp -= dmg;
+  player.hp -= dmg; items.hurt();
   G.dmgFlash = Math.min(0.72, G.dmgFlash + clamp(amount/30,0.22,0.55));
   player.shake = Math.min(1.6, player.shake + clamp(amount/24,0.18,0.6));
   damageIndicator(fromPos);
@@ -9505,7 +9513,7 @@ const items = (() => {
   const stopHealing = () => { healFor = -1; mission.healT = 0; };
 
   /* ---- the mission, which has no match to run it ---- */
-  const mission = {field:null, tick:0, spare:0, throwAt:0, knifeAt:0, healT:0};
+  const mission = {field:null, tick:0, spare:0, throwAt:0, knifeAt:0, healT:0, hurtAt:0};
   const solid = window.IronholdMapCollision.create({THREE, colliders, worldSolid, groundMesh, ceilMesh, half:HALF});
   /** Is there nothing solid between two points? */
   const clearLine = (a, b) => { const d = Math.hypot(b.x-a.x,b.y-a.y,b.z-a.z)||1e-6;
@@ -9546,6 +9554,10 @@ const items = (() => {
       }
       if (mission.knifeAt && mission.tick>=mission.knifeAt){ mission.knifeAt = 0; if (!player.dead) missionStab(); }
       if (healing() && ++mission.healT>=Items.HEAL.ticks){ player.hp = Math.min(100, player.hp+Items.HEAL.health); player.medkits--; updateVitalsUI(); }
+      if (!player.dead){
+        const hp = Items.regrow(player.hp, mission.tick-mission.hurtAt, 'coop');
+        if (hp!==player.hp){ player.hp = hp; updateVitalsUI(); }
+      }
       mission.field.step(mission.tick);
       view.push(mission.tick, mission.field.list(), perfNow);
     }
@@ -9699,6 +9711,8 @@ const items = (() => {
   function clear(){ view.clear(); seen.clear(); clouds = NONE; throwFor = healFor = stabFor = -1; stabWish = 0; lift = blastT = 0; for (const f of FLYING){ f.id = -1; f.mesh.visible = false; } }
   return {
     fxBlast, throwGrenade, useKit, stab, stopHealing, throwing, healing, stabbing, busy:() => throwing() || healing() || stabbing() || !!player.blade, hurtSquad, stepMission, leftHand, clear,
+    /** This player was hurt in the mission, so health waits before it comes back. */
+    hurt:() => { mission.hurtAt = mission.tick; },
     push:(tick, list, now=performance.now()) => view.push(tick, list, now),
     get lift(){ return lift; }, get clouds(){ return clouds; },
     /** Does smoke hide b from a? */
@@ -9706,7 +9720,7 @@ const items = (() => {
     /** Everything thrown that hasn't gone off, for the squad to run from. */
     live:() => (localMP ? view.frames.at(-1)?.list : mission.field?.items)?.filter(i => i.kind===Items.FRAG && !i.off) || NONE,
     reset(){
-      clear(); Object.assign(mission, {tick:0, spare:0, throwAt:0, knifeAt:0, healT:0}); mission.field = new Items.Field({half:HALF, ray:solid.surfaceAt, onBlast:missionBlast});
+      clear(); Object.assign(mission, {tick:0, spare:0, throwAt:0, knifeAt:0, healT:0, hurtAt:0}); mission.field = new Items.Field({half:HALF, ray:solid.surfaceAt, onBlast:missionBlast});
       player.gear = pickedGear(); Object.assign(player, localMP?.gunGame ? Items.SUPPLY.none : localMP?.mode==='pvp' ? Items.SUPPLY[localMP.own?.play.supply||'pvp'] : Items.SUPPLY.coop);
     },
     frame(dt, now){ stepHands(dt); drawItems(dt, now); drawHud(); }
@@ -10260,7 +10274,7 @@ function resetWorldState(){
   UI.feed.innerHTML='';
 
   G.time=180; G.kills=0; G.headshots=0; G.shots=0; G.hits=0; G.elapsed=0;
-  G.over=false; G.dmgFlash=0; G.lowPulse=0; G.hbTimer=0; G.killFlash=0;
+  G.over=false; G.dmgFlash=0; G.lowPulse=0; G.beatT=9; G.killFlash=0;
   G.grace=GRACE_TIME;
   _sweepAt=0; _noiseCd=0;
   UI.killCount.textContent='0';
@@ -10294,7 +10308,7 @@ const racks = $('racks');
   const card = (tag, art, name, blurb, extra='') => `<${tag} class="gear" ${extra}><canvas width="156" height="104" data-art="${art}"></canvas><span><strong>${name}</strong><small>${blurb}</small></span></${tag}>`;
   $('gearRow').innerHTML = '<h3><b data-key-name="grenade"></b>GRENADE</h3><h3><b data-key-name="medkit"></b>MEDICAL KIT</h3>' +
     Items.GEAR.map((g, i) => card('button', g.id, g.name, g.blurb, `type="button" data-gear="${i}"`)).join('') +
-    card('div', 'kit', 'ALWAYS WITH YOU', `Takes ${Items.HEAL.ticks/60} seconds and gives back ${Items.HEAL.health} health. You can't shoot meanwhile.`);
+    card('div', 'kit', 'ALWAYS WITH YOU', `Gives back ${Items.HEAL.health} health in ${Items.HEAL.ticks/60} seconds, without waiting for it to return by itself. You can't shoot meanwhile.`);
   for (const b of $('gearRow').querySelectorAll('button')) b.addEventListener('click', () => {
     try { localStorage.setItem(GEAR_KEY, b.dataset.gear); } catch(_){}
     SFX.pin(); showPick();
@@ -12189,19 +12203,19 @@ function frame(now){
 
   /* damage / low-health post uniforms */
   G.dmgFlash = damp(G.dmgFlash, 0, 4.2, dt);
-  const lowT = (G.running && player.hp<20 && player.hp>0) ? 1 : 0;
-  G.lowPulse = damp(G.lowPulse, lowT, 3, dt);
-  if (lowT){
-    G.hbTimer -= dt;
-    if (G.hbTimer<=0){ SFX.heartbeat(); G.hbTimer = 0.95; }
-  }
-  const pulse = G.lowPulse * (0.55 + 0.45*Math.sin(now*0.006));
+  const lowOn = G.running && !player.dead && player.hp>0 && player.hp<=LOW_HEALTH;
+  const near = lowOn ? clamp((LOW_HEALTH-player.hp)/(LOW_HEALTH-10), 0, 1) : 0;   // 1 from 10 health down
+  G.lowPulse = damp(G.lowPulse, lowOn ? .5+.5*near : 0, 3, dt);
+  G.beatT += dt;
+  if (lowOn && G.beatT>=1.05-.45*near){ SFX.heartbeat(near); G.beatT = 0; }
+  const thump = t => t<0 ? 0 : Math.exp(-6*t);                                    // the red swells with each beat
+  const pulse = G.lowPulse * (.62 + .38*Math.max(thump(G.beatT), .72*thump(G.beatT-.19)));
   UI.lowhp.style.opacity = String(pulse*0.8);
   G.killFlash = damp(G.killFlash, 0, 7, dt);
 
   compMat.uniforms.time.value = now*0.001;
   compMat.uniforms.dmg.value  = G.dmgFlash;
-  compMat.uniforms.low.value  = pulse*0.55;
+  compMat.uniforms.low.value  = pulse*0.85;
   compMat.uniforms.flash.value= G.killFlash*0.045;
   compMat.uniforms.ab.value   = 0.18;
 

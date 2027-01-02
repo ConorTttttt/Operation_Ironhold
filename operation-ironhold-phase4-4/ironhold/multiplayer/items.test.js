@@ -79,10 +79,10 @@ test('a frag hurts the squad through the page, which says whom it hit',()=>{
   assert.equal(g.sent.find(m=>m.type==='hit-confirmed').target,'ai-3');
 });
 test('a medical kit takes three seconds, heals 60, and is kept if you stop',()=>{
-  const g=playing();g.me.hp=30;g.me.armor=0;
+  const g=playing(),hit=()=>{g.core.hurtAt.p1=g.core.tick;};g.me.hp=30;g.me.armor=0;hit(); // so nothing comes back by itself
   g.run(Items.HEAL.ticks-1,{heal:true});assert.equal(g.me.hp,30);g.run(1);assert.deepEqual([g.me.healT,g.me.medkits],[0,1]);
-  g.run(Items.HEAL.ticks,{heal:true});assert.deepEqual([g.me.hp,g.me.armor,g.me.medkits,g.me.healT],[90,0,0,0]);
-  g.run(Items.HEAL.ticks,{heal:true});assert.equal(g.me.hp,90,'there is only one');
+  hit();g.run(Items.HEAL.ticks,{heal:true});assert.deepEqual([g.me.hp,g.me.armor,g.me.medkits,g.me.healT],[90,0,0,0]);
+  hit();g.run(Items.HEAL.ticks,{heal:true});assert.equal(g.me.hp,90,'there is only one');
   const full=playing();full.run(200,{heal:true});assert.equal(full.me.medkits,1,'nothing to heal');
 });
 test('nobody can shoot, sprint or reload while healing',()=>{
@@ -116,4 +116,24 @@ test('a thrown grenade is drawn evenly whatever the gaps between messages',()=>{
   for(let ms=0,t=0;ms<1000;ms+=8){if(ms*.06>=t+3){t=Math.floor(ms*.06);if(t%12)v.push(t,[{id:1,kind:0,off:false,at:900,x:t*.2,y:1,z:0}],ms);}
     const s=v.at(ms);if(ms>300&&s.list[0])x.push(s.list[0].x);}
   const steps=x.slice(1).map((n,i)=>n-x[i]);assert.ok(Math.min(...steps)>=0);assert.ok(Math.max(...steps)<.3,String(Math.max(...steps)));
+});
+test('health comes back by itself after a while without a hit, and armour does not',()=>{
+  const g=playing(),wait=Items.REGEN.wait.pvp;put(g.me,0,20);put(g.foe,20,20);
+  g.core.damage('p1',100);assert.deepEqual([g.me.hp,g.me.armor],[50,0]);
+  g.run(wait-1);assert.equal(g.me.hp,50);g.run(60);assert.ok(Math.abs(g.me.hp-62)<.5,String(g.me.hp));
+  const hp=g.me.hp;g.core.damage('p1',10);g.run(wait-1);assert.ok(Math.abs(g.me.hp-(hp-10))<1e-9,'another hit starts the wait again');
+  g.run(600);assert.deepEqual([g.me.hp,g.me.armor],[100,0]);assert.equal(g.foe.hp,100);
+});
+test('the wait is longer against soldiers, and a dead player stays dead',()=>{
+  const g=playing({mode:'coop'});put(g.me,0,20);put(g.foe,20,20);g.core.damage('p1',100);
+  g.run(Items.REGEN.wait.coop-1);assert.equal(g.me.hp,50);g.run(5);assert.ok(g.me.hp>50);
+  g.core.damage('p2',400);g.run(900);assert.deepEqual([g.foe.hp,g.foe.alive],[0,false]);
+});
+test('the extra health of a mode does not come back by itself, and a lower limit holds',()=>{
+  assert.equal(Items.regrow(150,1e4,'pvp',200),150);assert.equal(Items.regrow(99.9,1e4,'pvp',200),100);assert.equal(Items.regrow(60,1e4,'pvp',60),60);
+});
+test('a new host starts the wait again, and a page that only predicts leaves health alone',()=>{
+  const g=playing();put(g.me,0,20);g.core.damage('p1',100);g.run(200);
+  const next=playing();next.core.restore(g.core.snapshot());next.run(Items.REGEN.wait.pvp-5);assert.equal(next.me.hp,50);next.run(30);assert.ok(next.me.hp>50);
+  const copy=new DuoHost({mode:'pvp',...flat});copy.startImmediately();copy.damage('p1',100);const hp=copy.players.p1.hp;for(let i=0;i<900;i++)copy.step();assert.equal(copy.players.p1.hp,hp);
 });

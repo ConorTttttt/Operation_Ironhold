@@ -275,7 +275,7 @@
       this.inputBuffer=bufferInputs?Object.fromEntries(ids.filter(id=>id!==host).map(id=>[id,new InputBuffer()])):{};
       // The host player is only buffered when their page predicts movement too.
       if(bufferHost)this.inputBuffer[host]=new InputBuffer();
-      this.drops=[];this.nextDrop=1;this.keyBefore={};this.swapped=new Set();this.stabBy={}; // stabBy: until when a press of the knife key waits for free hands
+      this.drops=[];this.nextDrop=1;this.keyBefore={};this.swapped=new Set();this.stabBy={};this.hurtAt=each(()=>0); // hurtAt: the tick of their last wound. stabBy: until when a press of the knife key waits for free hands
       this.tick=0;this.score=each(()=>0);this.state='lobby';this.away=new Set();this.fallen=new Set(); // fallen: away, and already out of this wave
       this.ready=each(()=>false);this.countdownTicks=0;this.matchTicks=this.rules.matchTicks;
     }
@@ -342,6 +342,7 @@
         Object.assign(own,p);this.score[id]=s.score[id];this.ready[id]=true;
         // How often each has pressed jump, reload or throw so far is only known from their next input.
         this.actionCounters[id]=null;
+        this.hurtAt[id]=s.tick; // nor when they were last hurt, so the wait starts again
       }
       Object.assign(this,{tick:s.tick,state:s.state,reason:s.reason,matchTicks:s.remainingTicks,countdownTicks:s.countdownTicks,overtime:!!s.overtime});
       this.away=new Set(s.away||[]);
@@ -440,6 +441,7 @@
           if((this.mode==='pvp'||this.rules.waves)&&p.respawnAt&&this.tick>=p.respawnAt)this.respawn(id);
           continue;}
         if(p.shield&&this.tick>=p.shield.until)this.endProtection(id);
+        if(this.onThrow)p.hp=Items.regrow(p.hp,this.tick-this.hurtAt[id],this.mode,p.most); // a page that only predicts leaves it to the host
         if(p.throwAt&&this.tick>=p.throwAt){p.throwAt=0;this.onThrow?.(id,p);}
         if(p.knifeAt&&this.tick>=p.knifeAt){p.knifeAt=0;this.onStab?.(id,p);}
         if(p.reloadUntil&&this.tick>=p.reloadUntil){
@@ -556,6 +558,7 @@
       const p=this.players[id];if(!p||!finite(damage)||damage<0||damage>500||!p.alive||p.shield||
         (attacker!==id&&this.players[attacker]&&!this.areEnemies(attacker,id)))return false;
       if(this.logic?.harm)damage=this.logic.harm(this,id,damage,attacker);
+      if(damage>0)this.hurtAt[id]=this.tick;
       const absorbed=Math.min(p.armor,damage*.5);p.armor-=absorbed;p.hp=Math.max(0,p.hp-(damage-absorbed));
       if(p.hp===0){p.alive=false;p.deaths++;if(!this.rules.ladder&&this.rules.drops!==false)this.dropFrom(p);if(attacker!==id&&this.players[attacker]){
         this.score[attacker]++;const killer=this.players[attacker];killer.kills++;
