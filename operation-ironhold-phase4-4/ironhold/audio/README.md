@@ -56,3 +56,15 @@ In `war/`, made by `tools/build-war-sounds.py`; each map only loads its own. `gu
 | [468080](https://freesound.org/s/468080/) | Seagull Swarm at Port | Kinoton | `gulls_3` |
 
 They come from the same copy of Freesound as the cases above. How loud each is, and when it is heard, is in `assets/war/war.js` and `multiplayer/war-schedule.js`. Keep distant shots dull and quiet: nobody may take them for someone in the match.
+
+## Grenades
+
+`blast_*` near you and `blast_far_*` across the map, made by `tools/build-blast-sounds.py`. Each is marked CC0 by the person who shared it:
+
+| Freesound number | Recording | By | Used for |
+| --- | --- | --- | --- |
+| [67469](https://freesound.org/s/67469/), [67471](https://freesound.org/s/67471/) | M67 fragmentation grenade explosions, from public domain US military video | qubodup | the crack |
+| [165808](https://freesound.org/s/165808/) | Explosion with debris - authentic | sidohzen | the roar and the falling stones |
+| [182429](https://freesound.org/s/182429/) | Explosion | qubodup | the weight under it |
+
+They come from the same copy of Freesound as the cases above.
