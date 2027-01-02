@@ -66,6 +66,10 @@ bash launcher/build.sh
 
 The files land in `dist/`. Neither is signed. From the repository, with a driver built by `RUN_NATIVE_MOQ_LOOPBACK_LINUX.sh`, `node launcher/app.cjs` runs the same app without packaging it.
 
+## XP
+
+Points in a match add up to XP, levels and ranks. `multiplayer/xp.js` in the game counts them, on each PC for itself, and `progress.cjs` keeps the total in `progress.json` beside the log, which every version of the app shares. The page sends one receipt a match to `/api/progress`; one that doesn't arrive is sent the next time, and none counts twice. The browser only has a copy, as its storage belongs to the page's port, which can change. Anyone can edit their own file, so XP must never give an advantage. `tests/progress.test.cjs` restarts the app, and `tests/xp.cjs` plays three matches in real pages.
+
 ## Test
 
 `node --test launcher/tests/*.test.cjs` checks pairing. `launcher/tests/group-link.cjs` runs four copies through a lobby and a match with real network drivers and no browser, and `launcher/tests/group-match.cjs` plays a whole match in four browser pages. `launcher/tests/change-game.cjs` changes the game in the lobby and after matches. `launcher/tests/leave.cjs` leaves matches from each screen, then hosts and joins again. `launcher/tests/host-handover.cjs` cuts off and then closes the host in such a match. `launcher/tests/two-player.cjs` plays a short match between two running copies. The `Playtest app` workflow builds both files and does this on a real Windows machine.
