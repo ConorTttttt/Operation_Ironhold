@@ -10,11 +10,6 @@ test('levels take more XP one after the other, up to a limit, and ranks follow t
   for(let l=1;l<60;l++)a.ok(X.need(l+1)>=X.need(l));
   a.equal(X.rankOf(1),'Recruit');a.equal(X.rankOf(3),'Private');a.equal(X.rankOf(5),'Private');a.equal(X.rankOf(200),'General');
 });
-test('the bar fills through each level on the way',()=>{
-  const steps=X.climb(X.need(1)/2,X.need(1)+X.need(2)+10);
-  a.deepEqual(steps.map(s=>[s.level,s.from,s.up]),[[1,.5,true],[2,0,true],[3,0,false]]);a.equal(steps[2].to,10/X.need(3));
-  a.deepEqual(X.climb(100,100).length,1);
-});
 test('kills, headshots, assists and quick kills add up to the total of the breakdown',()=>{
   const said=[],t=new X.Tally({me:'p1',said:l=>said.push(...l)});
   t.kill({by:'p1',target:'p2',head:true,far:41.6,now:0});

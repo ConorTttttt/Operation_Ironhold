@@ -38,12 +38,6 @@
   const RANKS=Object.freeze([[1,'Recruit'],[3,'Private'],[6,'Lance corporal'],[10,'Corporal'],[15,'Sergeant'],[20,'Staff sergeant'],[26,'Sergeant major'],
     [32,'Lieutenant'],[38,'Captain'],[44,'Major'],[50,'Colonel'],[60,'Brigadier'],[75,'General']]);
   const rankOf=level=>RANKS.findLast(r=>r[0]<=level)[1];
-  /** The steps of a bar that fills from one amount to another: [{level, from, to, up}], from and to between 0 and 1. */
-  function climb(before,after){
-    const a=levelAt(before),b=levelAt(after),out=[];
-    for(let level=a.level;level<=b.level;level++)out.push({level,from:level===a.level?a.into/a.need:0,to:level===b.level?b.into/b.need:1,up:level<b.level});
-    return out;
-  }
 
   /* ---- what is kept ---- */
   const SUMS=['xp','matches','wins','kills','heads','secs'],BESTS=['kills','streak','shot','heads','score'],KEEP=100;
@@ -177,5 +171,5 @@
       return {best:top(p=>p.points),far:top(p=>p.far),heads:top(p=>p.heads)};
     }
   }
-  return Object.freeze({FOR,RANKS,need,levelAt,rankOf,climb,fresh,valid,validReceipt,add,records,Store,Watch,Tally});
+  return Object.freeze({FOR,RANKS,need,levelAt,rankOf,fresh,valid,validReceipt,add,records,Store,Watch,Tally});
 });

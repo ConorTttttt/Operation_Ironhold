@@ -43,11 +43,11 @@ async function play(b,app,kind){
     await p.waitForTimeout(700);await p.waitForFunction(()=>G.over||document.getElementById('points').classList.contains('on')&&!player.dead,null,{timeout:120000,polling:30});await shot('points');await p.evaluate(()=>{window.__draw=false;});}
   await p.waitForFunction(()=>G.over&&!UI.endScreen.classList.contains('hide'),null,{timeout:240000,polling:100});
   await p.waitForTimeout(900);await shot('filling');await p.waitForTimeout(4200);await p.evaluate(()=>{window.__draw=true;});await p.waitForTimeout(500);await shot('end');
-  const end=await p.evaluate(()=>{const fits=document.getElementById('endScreen');return {rows:[...document.querySelectorAll('#xp tbody tr')].map(tr=>tr.innerText.replace(/\t/g,' ')),total:points.tally.total,sum:document.querySelector('#xp tfoot td:last-child').textContent,
+  const end=await p.evaluate(()=>{const fits=document.getElementById('endScreen');return {rows:[...document.querySelectorAll('#xp tbody tr')].map(tr=>tr.innerText.replace(/\t/g,' ')),total:points.tally.total,sum:document.querySelector('#xp h2 span').textContent,big:document.querySelector('#xpTotal b').textContent,
     level:document.getElementById('level').innerText.replace(/\n/g,' '),up:document.getElementById('levelUp').textContent,awards:document.getElementById('awards').innerText.replace(/\n/g,' '),xp:points.progress.xp,scrolls:fits.scrollHeight-fits.clientHeight,pops:[...new Set(window.__pops)].slice(-8),
     add:points.tally.breakdown().reduce((n,r)=>n+r.points,0)};});
-  if(kind==='charge')check(['planted','won','alone','Victory'].every(w=>end.rows.some(r=>r.includes(w))),'something is missing: '+end.rows);
-  check(end.add===end.total&&end.sum===end.total.toLocaleString('en-US'),'the lines do not add up: '+JSON.stringify(end));
+  if(kind==='charge')check(['planted','won','alone','Victory'].every(w=>end.rows.some(r=>r.toLowerCase().includes(w.toLowerCase()))),'something is missing: '+end.rows);
+  check(end.add===end.total&&end.sum==='+'+end.total.toLocaleString('en-US')&&end.big===end.xp.toLocaleString('en-US'),'the lines do not add up: '+JSON.stringify(end));
   await p.evaluate(()=>{restart();});await p.waitForTimeout(600);check(await p.evaluate(()=>points.tally.total===0),'a rematch starts with points');
   check(!errs.length,'page errors '+errs);console.log('PASS',kind,JSON.stringify(end));await p.close();return end;
 }
