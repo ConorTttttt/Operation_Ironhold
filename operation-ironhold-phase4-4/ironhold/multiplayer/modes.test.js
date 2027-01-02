@@ -21,7 +21,7 @@ test('every mode in the list is complete, and its file is there and loaded by th
   for(const m of Modes.LIST){
     assert.ok(['pair','teams','ffa','squad'].includes(m.sides)&&m.name&&m.group&&(m.hidden||m.note),m.id);assert.ok(RULES[m.rules],m.id);assert.ok(Modes.RULE_NAMES.includes(m.rules));
     if(!m.play)continue;
-    assert.equal(m.rules,m.id);assert.ok(Modes.logic(m.id));assert.ok(page.includes(`multiplayer/mode-${m.id}.js`),m.id);
+    assert.equal(m.rules,m.id);assert.ok(Modes.logic(m.id));assert.ok(page.includes(`multiplayer/mode-${m.file||m.id}.js`),m.id);
   }
   assert.equal(Modes.withRules('duel'),null);assert.equal(Modes.withRules('teams'),null);assert.equal(Modes.withRules('toString'),null);assert.equal(Modes.logic('duel'),null);
 });

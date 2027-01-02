@@ -20,7 +20,7 @@
     make('style','',document.head).textContent=CSS;
     const line=make('div','modeLine',top),layer=make('div','modeMarks',hud),bar=make('div','modeBar',hud),barText=make('span','',bar),fill=make('u','',make('b','',bar));
     const rings=[],objects=new Map(),marks=new Map(),at=new THREE.Vector3();
-    let before=null,now=null,shown=null;
+    let before=null,now=null,shown=null,said='';
     const text=(el,t)=>{if(el.__t!==t)el.textContent=el.__t=t;};
 
     /* ---- in the world ---- */
@@ -98,8 +98,10 @@
       /** view: what the mode's hud() is given; t: seconds. */
       frame(view,t){
         if(!view?.play){this.clear();return;}
-        if(now!==view.play){
-          now=view.play;const copy=JSON.parse(JSON.stringify(now));
+        // Whoever hosts soldiers looks at the match itself, which changes in place, so compare what it says.
+        now=view.play;const text=JSON.stringify(now);
+        if(text!==said){
+          said=text;const copy=JSON.parse(text);
           if(view.state==='playing')for(const n of logic.news?.(before,copy,view)||[])say(n);
           if(view.state==='playing')before=copy;
         }
@@ -109,7 +111,7 @@
       marks(where,eye){drawMarks(shown,where,eye);},
       /** What the mode last asked to show. */
       get shown(){return shown;},
-      clear(){before=now=shown=null;draw(null,0);drawMarks(null);drawText(null);}
+      clear(){before=now=shown=null;said='';draw(null,0);drawMarks(null);drawText(null);}
     };
   }
   root.IronholdModeView={create,COLORS};

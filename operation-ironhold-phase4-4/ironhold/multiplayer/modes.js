@@ -16,6 +16,7 @@
    * rules  whose rules the match is played by: a name in RULES of duo-core.js, or this mode's own (see below)
    * bots   false when bots can't take empty places
    * map    the one map it is played on, when it can't be just any
+   * file   the mode's own rules are in mode-<file>.js, when that isn't its id
    * hidden not offered yet
    *
    * With `play`, the mode has its own rules in mode-<id>.js, and `rules` is its id:
@@ -29,6 +30,9 @@
    *   goal          the short line between the two scores
    *   hint          the line on the start screen */
   const play=o=>Object.freeze({limit:null,matchTicks:18000,overtimeTicks:0,respawnTicks:180,supply:'pvp',drops:true,goal:'',hint:'',...o});
+  /* A mission of the campaign. What happens in it is in missions.js, and mode-mission.js runs them all. */
+  const mission=(id,name,map,note,o)=>({id,name,group:'Campaign',sides:'squad',rules:id,file:'mission',least:1,bots:false,map,note,
+    play:play({waves:true,matchTicks:864000,respawnTicks:0,...o})});
   const LIST=Object.freeze([
     {id:'pvp',name:'1v1',group:'Two players',sides:'pair',rules:'duel',least:2,bots:false,note:'First to 10 kills.'},
     {id:'gungame',name:'Gun game',group:'Two players',sides:'pair',rules:'gungame',least:2,bots:false,note:'Two kills with each gun, then one with the knife. First to finish wins.'},
@@ -50,9 +54,14 @@
     {id:'survival',name:'Survival',group:'Together against the computer',sides:'squad',rules:'survival',least:1,bots:false,
       note:'Waves of soldiers that keep getting harder. Take guns and ammo from the bodies. How many waves can you beat?',
       play:play({waves:true,matchTicks:864000,respawnTicks:0,supply:'coop',goal:'STAY ALIVE',hint:'BEAT AS MANY WAVES AS YOU CAN'})},
-    {id:'stealth',name:'Stealth mission',group:'Together against the computer',sides:'squad',rules:'stealth',least:1,bots:false,map:'night',
-      note:'Sneak through Railhead at night with silenced guns and a knife. Set three charges and get out before the guards raise the alarm.',
-      play:play({waves:true,quiet:true,matchTicks:864000,respawnTicks:0,goal:'STAY UNSEEN',hint:'KEEP TO THE SHADOWS. WAIT UNTIL NO ONE IS LOOKING BEFORE YOU SHOOT'})}
+    mission('raid','Raid the yard','yard','Blow up the radio truck, the guard post and the warehouse. Then hold the south gate until your truck is here.',
+      {goal:'RAID THE YARD',hint:'THREE CHARGES, THEN HOLD THE SOUTH GATE'}),
+    mission('stealth','Stealth at Railhead','night','Sneak through Railhead at night with silenced guns and a knife. Set three charges and get out before the guards raise the alarm.',
+      {quiet:true,goal:'STAY UNSEEN',hint:'KEEP TO THE SHADOWS. WAIT UNTIL NO ONE IS LOOKING BEFORE YOU SHOOT'}),
+    mission('papers','Steal the papers','depot','Sneak into the depot and take the papers that name the ship. Then blow up the plant room and fight your way to dock 3.',
+      {quiet:true,goal:'FIND THE PAPERS',hint:'QUIET AT FIRST. THE PLANT ROOM WAKES EVERYONE'}),
+    mission('quay','Sink the ship','harbour','Knock out the fuel tanks and the crane, blow up the ship, and hold the boathouse until your boat comes.',
+      {goal:'SINK THE SHIP',hint:'FUEL AND CRANE FIRST, THEN THE SHIP, THEN THE BOATHOUSE'})
   ].map(Object.freeze));
   const BY_ID=Object.fromEntries(LIST.map(m=>[m.id,m])),PLAY=LIST.filter(m=>m.play);
   const has=id=>typeof id==='string'&&Object.hasOwn(BY_ID,id);
@@ -68,7 +77,7 @@
   /** What mode-<id>.js says, or null for a mode without one. */
   function logic(rules){
     if(!withRules(rules))return null;
-    if(!made[rules]&&load)define(rules,load(rules));
+    if(!made[rules]&&load){const own=load(BY_ID[rules].file||rules);if(!made[rules])define(rules,own);}
     if(!made[rules])throw Error(`mode-${rules}.js is not loaded`);
     return made[rules];
   }
