@@ -108,7 +108,7 @@ test('it cannot see or shoot through smoke',()=>{
   shots=p.sent.filter(x=>x.type==='shot').length;assert.equal(shots,0);
 });
 test('it heals out of sight, throws grenades after a player who got away, and the easy one does neither',()=>{
-  const wall=()=>yard([[-29,29,17,18]]),hurt=skill=>{const p=practice({skill,world:wall()});p.core.players.p2.hp=30;p.run(400);return p.core.players.p2;};
+  const wall=()=>yard([[-29,29,17,18]]),hurt=skill=>{const p=practice({skill,world:wall()});p.core.players.p2.hp=30;p.core.hurtAt.p2=p.core.tick;p.run(290);return p.core.players.p2;};
   assert.deepEqual([hurt('regular').hp,hurt('regular').medkits],[90,0]);assert.deepEqual([hurt('easy').hp,hurt('easy').medkits],[30,1]);
   const thrown=skill=>{let n=0;for(let seed=1;seed<=8;seed++){const p=practice({skill,seed,world:yard([[4,9,13,14]]),me:{x:-3,z:8},bot:{x:3,z:24}});
     p.run(80,()=>{Object.assign(p.core.players.p1,{hp:100,armor:50});return {};});Object.assign(p.core.players.p1,{x:6.5,z:12});p.run(150);n+=1-p.core.players.p2.grenades;}return n;};

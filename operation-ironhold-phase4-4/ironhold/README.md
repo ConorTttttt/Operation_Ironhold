@@ -119,6 +119,11 @@ grenades and one kit for the whole round. Gun game has neither.
   neither hostiles, practice opponents nor the controller's aim slowdown see through it.
 - **Medical kit** gives 60 health after three seconds. You cannot shoot or sprint meanwhile.
 
+Health also comes back by itself, 12 a second, once you haven't been hurt for five seconds (eight against hostiles).
+It stops at 100, so the hunted's extra health only comes from kills and the kit. Armour doesn't come back, and hostiles
+never heal. The match host works it out for everyone. From 40 health down you hear your heart and the edges of the
+screen go red, faster and deeper the less you have left.
+
 The rules are in `multiplayer/items.js`; the smoke is drawn by `multiplayer/smoke-shader.js`.
 
 Muzzle flashes, sparks, dust and blasts are drawn by `multiplayer/effects.js`; what each surface throws off when
