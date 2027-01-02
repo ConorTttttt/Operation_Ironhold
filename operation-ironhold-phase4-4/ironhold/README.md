@@ -94,7 +94,7 @@ nothing for an enemy behind cover, and does not affect the mouse.
 
 ## Knife
 
-One key stabs someone within about two metres. Two stabs kill from the front and one kills from behind. It works
+One key stabs someone within about two metres. One stab kills, from any side. It works
 with an empty gun and breaks off a reload, and the gun can't fire until your hand is back on it. Practice opponents
 use theirs up close; the hostiles in the mission, co-op and Survival have none. In gun game the knife is the last
 step: after two kills with each of the four guns, one kill with it wins.

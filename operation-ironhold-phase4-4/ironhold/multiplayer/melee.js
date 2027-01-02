@@ -1,7 +1,7 @@
 /* The knife: one key stabs with the left hand while the gun stays in the right.
  *
  * The host (or the page, in the mission against the squad) decides who is hit, a moment
- * after the press. Two hits kill from the front and one from behind. In gun game it is
+ * after the press. One hit kills, from any side. In gun game it is
  * also the last weapon: whoever has finished the guns may use nothing else.
  */
 (function(root,factory){
@@ -11,11 +11,11 @@
 })(typeof globalThis!=='undefined'?globalThis:this,function(){
   'use strict';
   /* In ticks: wind, from the press to the hit; recover, until the gun is back up; hold, how long a
-   * press waits for hands that are still busy. front and back: damage. Two from
-   * the front kill a player in armour and the toughest soldier; only Survival's first, weak ones fall to one. reach: metres between two
+   * press waits for hands that are still busy. damage: enough for
+   * anyone, the hunted with their double health too. reach: metres between two
    * bodies' middles. rise: how much higher or lower the other may stand. wide: how far off the
    * middle of the view, and behind: how far from straight behind, in radians. */
-  const KNIFE=Object.freeze({wind:8,recover:26,hold:10,front:78,back:400,reach:2.1,rise:1.3,wide:.85,behind:1.05,draw:24});
+  const KNIFE=Object.freeze({wind:8,recover:26,hold:10,damage:400,reach:2.1,rise:1.3,wide:.85,behind:1.05,draw:24});
   /** Radians between the way `yaw` looks and the way from a to b. */
   const off=(yaw,a,b)=>{const t=Math.atan2(a.x-b.x,a.z-b.z)-yaw;return Math.abs(Math.atan2(Math.sin(t),Math.cos(t)));};
   /** Is a standing behind b, who looks along b.yaw? */
@@ -33,7 +33,6 @@
     }
     return best;
   }
-  const damageOf=hit=>hit.back?KNIFE.back:KNIFE.front;
   /* A stab is told of like a shot, numbered by its tick and well above any shot or blast. */
   const stabSeq=tick=>2e9+tick;
 
@@ -89,5 +88,5 @@
     const g=new THREE.Group();for(const [geometry,material] of shapes)g.add(new THREE.Mesh(geometry,material));
     return g;
   }
-  return Object.freeze({KNIFE,off,isBehind,strike,damageOf,stabSeq,model});
+  return Object.freeze({KNIFE,off,isBehind,strike,stabSeq,model});
 });

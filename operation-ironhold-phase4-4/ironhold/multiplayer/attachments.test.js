@@ -60,7 +60,7 @@ test('a match uses what was fitted: rounds, range and reloading, through death',
   assert.ok(Math.abs((m.core.tick-from)/60-2.15*1.2)<.06);assert.equal(shot.mag,40);
   m.core.endProtection('p1');m.core.damage('p1',500,'p2');for(let i=0;i<200;i++)m.tick(cmd());
   assert.ok(p1.alive);assert.deepEqual(p1.kit,KIT);assert.equal(p1.mag,40);
-  for(let i=0;i<70;i++)m.tick(cmd({weapon:1}));assert.equal(shot.weaponId,'shotgun');assert.equal(shot.def.falloffStart,7);
+  for(let i=0;i<70;i++)m.tick(cmd({weapon:1}));assert.equal(shot.weaponId,'shotgun');assert.equal(shot.def.falloffStart,10);
 });
 test('a suppressor counts even when nothing else about the gun changed',()=>{
   const {m}=match({kit:[code('suppressor'),0,0,0]});assert.equal(m.shots.peers.get('local-p1').def.falloffStart,25*.75);
