@@ -22,7 +22,7 @@
    *   actors()                  enemies' hitboxes, and y, yaw and height for the knife
    *   hitActor(id,pellet,aim,by,gun) damage an enemy; true if it counted. For a stab gun is 'knife',
    *                             and pellet.back says whether it came from behind
-   *   hit({part,seq,killed,target}) the host player's shot landed
+   *   hit({part,seq,killed,target,broke}) the host player's shot landed; broke: and used up their armour
    *   hurt({part,seq,killed,from,by}) the host player was hit, from that spot
    *   news({shooter,target,part,gun}) one joining player killed another
    *   fired(id,p)               anyone fired, with what they have in hand
@@ -332,15 +332,15 @@
         this.recentShots[id].add(seen);if(id!==this.host)hooks.shot?.(seen);
         for(const pellet of shot.pellets){
           if(pellet.status!=='hit')continue;
-          const target=pellet.targetId;let hit=false,killed=false;
+          const target=pellet.targetId;let hit=false,killed=false,broke=false;
           if(mode==='pvp'&&this.ids.includes(target)){
-            hit=core.damage(target,pellet.damage,id);killed=hit&&!core.players[target].alive;
+            ({hit,killed,broke}=this.harm(target,pellet.damage,id));
             if(hit&&target===this.host)hooks.hurt?.({part:pellet.part,seq:req.seq,killed,from,...(killed?{gun:req.weapon}:{}),...(this.many?{by:id}:{})});
           }else if(mode==='coop'&&target.startsWith('ai-')){
             const result=hooks.hitActor?.(target,pellet,aim,id,req.weapon);hit=!!result;killed=!!result?.killed;if(killed)core.creditKill(id);
           }
           if(!hit)continue;
-          const how=killed?{gun:req.weapon}:{}; // for the list of kills
+          const how=killed?{gun:req.weapon}:broke?{broke}:{}; // gun: for the list of kills
           // Everyone hears of a kill; a hit concerns only the two players in it.
           for(const to of this.clients)if(!this.many||killed||to===id||to===target)
             this.send('hit-confirmed',{seq:req.seq,shooter:id,part:pellet.part,target,killed,...how},to);
@@ -348,6 +348,11 @@
           if(id===this.host)hooks.hit?.({part:pellet.part,seq:req.seq,killed,target,...how});
         }
       }
+    }
+    /** Hurts a player. broke: it used up the armour of someone who is still standing. */
+    harm(target,damage,by){
+      const p=this.core.players[target],armor=p.armor,hit=this.core.damage(target,damage,by),killed=hit&&!p.alive;
+      return {hit,killed,broke:hit&&!killed&&armor>0&&p.armor<=0};
     }
     /** A frag went off. It hurts the thrower and their enemies, never their own side. */
     blast(item){
@@ -357,7 +362,8 @@
       for(const target of this.ids){
         const p=core.players[target];if(!p.alive||target!==by&&!core.areEnemies(by,target))continue;
         const damage=Math.round(Items.blastDamage(item,p,p.height,clear));
-        if(damage>0&&core.damage(target,damage,by))hits.push({target,killed:!p.alive});
+        if(!(damage>0))continue;
+        const {hit,killed,broke}=this.harm(target,damage,by);if(hit)hits.push({target,killed,broke});
       }
       hits.push(...(hooks.blast?.(item,clear)||[]));
       this.tell(hits,{seq,by,from,part:'blast'});
@@ -370,22 +376,23 @@
       const list=past.filter(b=>b.alive&&b.id!==id&&(b.kind==='ai'?mode==='coop':core.areEnemies(id,b.id)&&core.players[b.id].alive&&core.players[b.id].lifeId===b.lifeId)&&now.find(n=>n.id===b.id)?.alive)
         .map(b=>({id:b.id,x:b.eye.x,y:b.y,z:b.eye.z,yaw:b.yaw,height:b.height}));
       const hit=Melee.strike(p,list,(a,b)=>this.clear(a,b));if(!hit)return;
-      const {target}=hit,damage=Melee.KNIFE.damage,body=list.find(b=>b.id===target);let killed=false;
-      if(this.ids.includes(target)){if(!core.damage(target,damage,id))return;killed=!core.players[target].alive;}
+      const {target}=hit,damage=Melee.KNIFE.damage,body=list.find(b=>b.id===target);let killed=false,broke=false;
+      if(this.ids.includes(target)){let hit;({hit,killed,broke}=this.harm(target,damage,id));if(!hit)return;}
       else{
         const n=hit.distance||1,aim={x:(body.x-p.x)/n,y:0,z:(body.z-p.z)/n};
         const result=this.hooks.hitActor?.(target,{damage,part:'chest',back:hit.back,end:{x:body.x,y:body.y+body.height*.7,z:body.z}},aim,id,'knife');
         if(!result)return;killed=!!result.killed;
       }
-      this.tell([{target,killed}],{seq:Melee.stabSeq(core.tick),by:id,from:{x:p.x,y:p.y+p.height*.9,z:p.z},part:hit.back?'back':'chest',gun:'knife'});
+      this.tell([{target,killed,broke}],{seq:Melee.stabSeq(core.tick),by:id,from:{x:p.x,y:p.y+p.height*.9,z:p.z},part:hit.back?'back':'chest',gun:'knife'});
     }
     /** Is there nothing solid between two points? */
     clear(a,b){const d=Math.hypot(b.x-a.x,b.y-a.y,b.z-a.z)||1e-6;
       return this.worldRayDistance(a,{x:(b.x-a.x)/d,y:(b.y-a.y)/d,z:(b.z-a.z)/d},d)>=d;}
     /** Word of what a blast or a knife did, to whom it concerns. */
     tell(hits,{seq,by,from,part,gun}){
-      const {core,hooks}=this,how=gun?{gun}:{};
-      for(const {target,killed} of hits){
+      const {core,hooks}=this;
+      for(const {target,killed,broke} of hits){
+        const how={...(gun?{gun}:{}),...(broke?{broke}:{})};
         if(killed&&target.startsWith('ai-'))core.creditKill(by);
         for(const to of this.clients)if(!this.many||killed||to===by||to===target)
           this.send('hit-confirmed',{seq,shooter:by,part,target,killed,...how},to);
