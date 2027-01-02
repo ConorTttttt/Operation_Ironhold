@@ -29,7 +29,7 @@ const LAMPS = [
   {at:[17.2,5.6,13.4], color:COOL, strength:80, kind:'mast', dir:[0,-1,.5], cone:62},              // the main gate, lit like a stage
   {at:[17,3.9,7], color:SODIUM, strength:22, kind:'bulb'},
   {at:[-6.1,1.9,12.9], color:[1,.16,.08], strength:1.1, kind:'dot'},                                // over the drain
-  {at:[-6.45,.86,9.4], color:WARM, strength:.55, kind:'work'},{at:[-3,.98,7.4], color:WARM, strength:.55, kind:'work'},{at:[.45,.86,4.6], color:WARM, strength:.5, kind:'work'},   // in the drain
+  ...[[-6.42,.86,9.6],[-6.42,.9,6.6],[-3,.99,7.3],[.42,.9,7.4],[.42,.86,4]].map(at => ({at, color:WARM, strength:1, kind:'work'})),   // in the drain
   {at:[-15.6,4.6,-4.5], color:SODIUM, strength:44, kind:'bracket', face:[1,0]},                     // barracks
   {at:[-15.6,4.6,-15.5], color:SODIUM, strength:44, kind:'bracket', face:[1,0]},
   {at:[13,2.9,-12], color:WARM, strength:14, kind:'bulb'},{at:[17.8,2.9,-12], color:WARM, strength:12, kind:'bulb'},   // the office
@@ -353,7 +353,9 @@ function build(kit){
     bit(57,.1,Z1-Z0-.4,0,WALL-.08,mid,M.tar);
     /* the drain: two bends, so that one can't see through it */
     const ring=(len,x,z,turn) => { const g=new THREE.CylinderGeometry(PIPE.r,PIPE.r,len,18,1,true); g.rotateX(PI/2); { const uv=g.attributes.uv; for (let i=0;i<uv.count;i++) uv.setXY(i,uv.getX(i)*2,uv.getY(i)*len/2); } look(g,M.drain,x,PIPE.y,z,0,turn,0,false); for (let u=-len/2+.3;u<len/2;u+=.6){ const t=new THREE.TorusGeometry(PIPE.r-.015,.022,5,18); look(t,M.rust,x+(turn?u:0),PIPE.y,z+(turn?0:u),0,turn,0,false); } };
-    ring(Z1-mid-.45,-6,(Z1+mid+.45)/2,0); ring(5.1,-3,mid,PI/2); ring(mid-Z0-.45,0,(mid+Z0-.45)/2,0); for (const x of [-6,0]){ const s=new THREE.BoxGeometry(1.24,1.16,1.24); s.scale(-1,1,1); { const i=s.index; } look(s.toNonIndexed(),Object.assign(M.pit||(M.pit=std('concrete',0x5c5850,.95,0,{map:TEX.cast})),{}),x,PIPE.y-.01,mid,0,0,0,false); }
+    ring(Z1-mid-.45,-6,(Z1+mid+.45)/2,0); ring(5.1,-3,mid,PI/2); ring(mid-Z0-.45,0,(mid+Z0-.45)/2,0); 
+    /* and a square pit at each, open to the two pipes that meet there */
+    for (const [x,side] of [[-6,-1],[0,1]]){ bit(.06,1.14,1.3,x+side*.63,-.02,mid,M.plaster); bit(1.3,1.14,.06,x,-.02,mid+side*.63,M.plaster); bit(1.3,.06,1.3,x,PIPE.y+PIPE.r,mid,M.plaster); }
     gate('grate','x',Z1-.5,-6-R,-6+R,1.05,M.rust,{kind:'bars'}); wayThrough('x',Z0+.1,[-.55,.55,0,.95],.2,{top:false});
     /* the main gate */
     for (const z of [Z1-.3,Z0+.3]) gate('main'+(z>mid?'S':'N'),'x',z,14.6,19.4,3.5,M.iron,{fill:z>mid ? [mid,Z1-.2,3.6] : [Z0+.2,mid,3.6]}); for (const x of [14.45,19.55]) bit(.3,3.7,10,x,0,mid,MAT.concrete); noWay('x',Z1+.05,[14.6,19.4,0,3.5],.1,[.9,1.7]); sign(['RESTRICTED AREA','NO ENTRY'],3.4,1,17,4.25,Z1+.14,0,{back:'#7a1f16',wear:30});
@@ -419,7 +421,7 @@ function build(kit){
     blades.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0')); };   // lit from above on both sides
     blades.customProgramCacheKey = () => 'valley-grass';
     const tuft = (px,pz,h) => { for (const a of [0,PI/2]){ const g=new THREE.PlaneGeometry(h*1.25,h); g.translate(0,h/2,0); const n=g.attributes.normal; for (let i=0;i<4;i++) n.setXYZ(i,0,1,0); look(g,blades,px,-.03,pz,0,a+rand(0,1.5),0,false); } };
-    for (const [x0,z0,x1,z1] of GRASS){ for (let px=x0+.3;px<x1;px+=.62) for (let pz=z0+.3;pz<z1;pz+=.62) tuft(px+rand(-.25,.25),pz+rand(-.25,.25),rand(.85,1.2)); mapRects.push({x:(x0+x1)/2,z:(z0+z1)/2,w:x1-x0,d:z1-z0,c:'#26382a'}); }
+    for (const [x0,z0,x1,z1] of GRASS){ for (let px=x0+.3;px<x1;px+=.8) for (let pz=z0+.3;pz<z1;pz+=.8) tuft(px+rand(-.25,.25),pz+rand(-.25,.25),rand(.9,1.25)); mapRects.push({x:(x0+x1)/2,z:(z0+z1)/2,w:x1-x0,d:z1-z0,c:'#26382a'}); }
     for (let i=0;i<520;i++){ const north=dice()<.3, pz=north?rand(-73,-44):rand(13,73), l=edge(LEFT,pz)+.5, r=edge(RIGHT,pz)-.5; tuft(rand(l,r),pz,rand(.22,.42)); }
   }
   /* pines on the cliffs, against the sky */
@@ -432,7 +434,8 @@ function build(kit){
   for (const {mat, cast, list} of looks.values()){
     const m = new THREE.Mesh(mergeGeoms(list.map(g => g.index ? g.toNonIndexed() : g)), mat), glows = mat.isMeshBasicMaterial;
     m.geometry.computeBoundingBox(); const {min, max} = m.geometry.boundingBox; slices.push([m, min.z, max.z]);
-    m.userData.area = m.userData.slice = true; m.castShadow = cast && !glows && !mat.transparent && !mat.alphaTest; m.receiveShadow = !glows; scene.add(m);
+    m.userData.area = m.userData.slice = true; if (mat.name==='cloth' && mat.alphaTest) m.renderOrder = -1;   // the ground behind grass needn't be drawn then
+    m.castShadow = cast && !glows && !mat.transparent && !mat.alphaTest; m.receiveShadow = !glows && !mat.alphaTest; scene.add(m);
   }
   kit.slices(slices);
   { /* every sign in one picture, as in night.js */

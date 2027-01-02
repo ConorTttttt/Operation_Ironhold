@@ -43,7 +43,7 @@
 
   const LIST=[
     /* One journey from south to north, where each task opens the way to the next. Quiet until the hostages are free. */
-    {id:'rescue',map:'valley',title:'RESCUE FROM KESSEL VALLEY',quiet:true,journey:true,face:N,opening:'FIND THE HOSTAGES',out:'AND BOTH HOSTAGES TO THE LORRY',
+    {id:'rescue',map:'valley',title:'RESCUE FROM KESSEL VALLEY',quiet:true,journey:true,face:N,opening:'FIND THE HOSTAGES',out:'TO THE LORRY WITH BOTH HOSTAGES',
       brief:'CROSS THE VALLEY, CRAWL INTO THE COMPOUND AND FREE TWO HOSTAGES. STAY UNSEEN UNTIL THEN, AND BRING THEM OUT WITH YOU',
       starts:starts(-.35,[-17,71.5],[-15.4,71.6],[-17,73.2],[-15.4,73.2]),
       radio:[
