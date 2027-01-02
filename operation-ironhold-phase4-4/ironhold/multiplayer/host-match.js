@@ -56,9 +56,9 @@
   const LOOK_TICKS=20; // a change of guns goes to everyone in every snapshot for this long
   const AWAY_MS=3000,MAX_SHOTS=8; // the newest shots in one snapshot, so it fits a packet
   class HostMatch{
-    constructor({mode,rules='duel',env,weapons,worldRayDistance,surfaceAt=()=>null,send,hooks={},bufferHost=false,ids=['p1','p2'],host='p1',teams=null,bots=[],standIn=null,rivals=[]}){
+    constructor({mode,rules='duel',env,weapons,worldRayDistance,bulletThrough=null,surfaceAt=()=>null,send,hooks={},bufferHost=false,ids=['p1','p2'],host='p1',teams=null,bots=[],standIn=null,rivals=[]}){
       // rivals: bots that bring other guns than the host player, who practises alone.
-      Object.assign(this,{rivals,standIn,stood:new Set(),bots,bufferHost,mode,rules,env,weapons,worldRayDistance,surfaceAt,send,hooks,ids,host,teams});
+      Object.assign(this,{rivals,standIn,stood:new Set(),bots,bufferHost,mode,rules,env,weapons,worldRayDistance,bulletThrough,surfaceAt,send,hooks,ids,host,teams});
       this.quit=new Set();this.clockAt=0;this.clients=ids.filter(id=>id!==host);this.peers=Object.fromEntries(this.clients.map(id=>[id,newPeer()]));
       // In Survival the others also play on, even with two players or alone.
       const waves=!!Duo.RULES[rules]?.waves;
@@ -94,8 +94,8 @@
       this.shots=new Hits.ShotAuthority({history:this.history,mode:this.mode,tickRate:60,maxRewindTicks:LAG.maxRewindTicks,
         weapons:this.weapons.map(w=>({id:w.id,rpm:w.rpm,range:w.range,damage:w.damage,
           headMult:w.headMult,lowerMult:w.lowerMult,pellets:w.pellets,magSize:w.magSize,spreadRadians:w.spreadBase,
-          falloffStart:w.falloffStart,falloffRange:w.falloffRange,falloffMin:w.falloffMin})),
-        worldRayDistance:this.worldRayDistance});
+          falloffStart:w.falloffStart,falloffRange:w.falloffRange,falloffMin:w.falloffMin,pierce:w.pierce})),
+        worldRayDistance:this.worldRayDistance,bulletThrough:this.bulletThrough});
       this.accuracy={};
       for(const id of this.ids){this.accuracy[id]=new Accuracy.AccuracyTracker(this.weapons);
         this.shotInbox[id]=new Repeat.Inbox();this.recentShots[id]=new RemoteShots.Recent();

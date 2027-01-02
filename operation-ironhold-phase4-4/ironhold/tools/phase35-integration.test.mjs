@@ -14,7 +14,7 @@ test('multiplayer bootstraps shared simulation and host shot authority',()=>{
 });
 test('multiplayer does not apply renderer-ray player or AI damage',()=>{
  const shooter=html.slice(html.indexOf('function fireWeapon(shown)'),html.indexOf('function damageEnemy('));
- assert.match(shooter,/const targets = localMP \? worldSolid\.slice\(\)/);
+ assert.match(shooter,/const hits = localMP \? \[\] :/);
  assert.doesNotMatch(shooter,/hostDamageRemote\(/);
  assert.match(shooter,/localMP \? localMP\.onLocalFired\(_fwd, /);
 });

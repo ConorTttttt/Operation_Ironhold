@@ -77,6 +77,7 @@ function build(kit){
   const also = (name, of, color, more) => { const m = M[name] = of.clone(); Object.assign(m, {name:of.name, ...more}); m.color = sRGB(color); const r = relief.find(r => r[0]===of); if (r) relief.push([m, r[1]]); };
   also('green', M.red, 0x64825e); also('grey', M.red, 0x8b9090); also('blue', M.red, 0x3d6a98, {roughness:.42}); also('black', M.red, 0x646a6e, {roughness:.38});
   M.tankBlack = std('metal', 0x3a3f43, .36, .14, {map:TEX.paint}); M.tankGrey = std('metal', 0x9aa0a0, .42, .12, {map:TEX.paint});
+  for (const k of ['rail','iron','rust','tankBlack','tankGrey']) M[k].userData.matter = 'thick-metal';   // beams, axles and full tanks: see multiplayer/materials.js
   /* lamps burn well above white, so that they glow */
   const glow = (r,g,b) => new THREE.MeshBasicMaterial({color:new THREE.Color(r,g,b), toneMapped:false, userData:{glows:true}});
   const lit = {sodium:glow(7.5,3.5,.9), cool:glow(5,6.2,7), warm:glow(6,3.7,1.7), head:glow(16,13.5,9.5), red:glow(9,.25,.12), pane:glow(.95,.58,.24), dim:glow(.34,.22,.10)};
@@ -398,7 +399,7 @@ function build(kit){
     /* walkway rails */
     for (const s of [-1,1]){ for (let k=0;k<5;k++) bit(.035,.95,.035, x+s*1.34,P,hz-HL/2+.6+k*(HL-.5)/4, M.white); bit(.035,.035,HL-.4, x+s*1.34,P+.93,hz+.35, M.white); ladder(x+s*1.38, CZ-.2, .3, P+.1, true, M.white);
       sign(['IRONHOLD FREIGHT'], 3.4,.42, x+s*.985,P+1.02,hz+.6, s*PI/2, {wear:30}); sign(['08 117'], 1.1,.36, x+s*(cw/2+.02),P+.66,CZ, s*PI/2, {wear:20}); }
-    hull(1.96,1.74,HL, x,P,hz+.35, M.blue); hull(cw,ch+.1,cd, x,P,CZ, M.blue); hull(2.8,.3,len, x,P-.3,z, M.iron, {collide:false}); addCollider(x,0,z,2.8,P,len);
+    hull(1.96,1.74,HL, x,P,hz+.35, M.blue).userData.matter='thick-metal'; hull(cw,ch+.1,cd, x,P,CZ, M.blue); hull(2.8,.3,len, x,P-.3,z, M.iron, {collide:false}); addCollider(x,0,z,2.8,P,len);
     plan(x-1.4,z-half,x+1.4,z+half,CARS); extraShadows.push({x,z,hw:1.3,hd:half,s:.55});
   }
 
