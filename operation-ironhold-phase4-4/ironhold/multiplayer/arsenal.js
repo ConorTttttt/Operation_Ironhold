@@ -26,10 +26,11 @@
   const NEW_GUNS=[
     {id:'wr62',slot:0,name:'WR-62 WALNUT',blurb:'Hits harder, kicks harder, 20 rounds',
       sound:'wr62',volume:.8,handling:'rifle',handlingRate:.88,
-      magSize:20,reserve:140,maxReserve:140,damage:39,headMult:1.8,rpm:540,auto:true,semiToggle:true,pellets:1,
+      /* four shots to the chest, out to about 50 m; one of them to the head makes it three */
+      magSize:20,reserve:140,maxReserve:140,damage:43,headMult:1.7,rpm:540,auto:true,semiToggle:true,pellets:1,
       spreadBase:.0050,spreadMax:.058,spreadShot:.0086,spreadRecover:.075,moveSpread:.012,airSpread:.024,crouchMult:.60,
-      recoilKick:.050,recoilRot:.075,camPitch:.0190,camYaw:.0064,fovKick:.80,
-      reloadTime:2.55,drawTime:.62,shakeAmt:.24,range:150,falloffStart:32,falloffRange:60,falloffMin:.60,
+      recoilKick:.044,recoilRot:.066,camPitch:.0150,camYaw:.0050,fovKick:.80,
+      reloadTime:2.35,drawTime:.62,shakeAmt:.24,range:150,falloffStart:42,falloffRange:60,falloffMin:.70,
       adsFov:42,adsSpread:.36,adsTime:.24,noise:40,casing:'battle',
       model:{...LONG,file:'wr62_rifle',grips:'wr62',far:.50}},
     {id:'ds12',slot:1,name:'DS-12 DRUM',blurb:'No pump and 12 shells, but two shots to kill',
@@ -85,10 +86,10 @@
       model:{...LONG,file:'uzi_smg',grips:'uzi',far:.34,hip:[.145,-.155,-.500],cues:[.14,.55,.76],left:LEFT_HAND,right:undefined}},
     {id:'ar10',slot:0,name:'AR-10',blurb:'One shot a click, strong far away',
       sound:'ar10',volume:.86,handling:'rifle',handlingRate:.92,
-      magSize:20,reserve:100,maxReserve:100,damage:52,headMult:2.0,rpm:320,auto:false,semiToggle:false,pellets:1,
+      magSize:20,reserve:100,maxReserve:100,damage:54,headMult:1.95,rpm:320,auto:false,semiToggle:false,pellets:1,
       spreadBase:.0060,spreadMax:.060,spreadShot:.0130,spreadRecover:.090,moveSpread:.016,airSpread:.030,crouchMult:.58,
-      recoilKick:.058,recoilRot:.085,camPitch:.0240,camYaw:.0060,fovKick:1.0,
-      reloadTime:2.40,drawTime:.64,shakeAmt:.28,range:180,falloffStart:45,falloffRange:60,falloffMin:.70,
+      recoilKick:.058,recoilRot:.085,camPitch:.0205,camYaw:.0052,fovKick:1.0,
+      reloadTime:2.40,drawTime:.64,shakeAmt:.28,range:180,falloffStart:52,falloffRange:60,falloffMin:.70,
       adsFov:36,adsSpread:.22,adsTime:.24,noise:42,casing:'battle',flash:1.1,
       model:{...LONG,file:'ar10_rifle',grips:'ar10',far:.32}}
   ];
