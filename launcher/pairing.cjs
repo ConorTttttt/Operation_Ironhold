@@ -9,7 +9,7 @@ const {rank}=require('./quality.cjs'),{isLocal}=require('./home-network.cjs');
 // The game is beside this folder in the app, and further away in the repository.
 const shared=f=>require(['../game','../operation-ironhold-phase4-4/ironhold'].map(d=>path.join(__dirname,d,'multiplayer',f)).find(f=>fs.existsSync(f)));
 const Modes=shared('modes.js'),Maps=shared('maps.js');
-const PORT=47445,MAX_LINE=4096,MAX_WRONG=10,VERSION='ironhold-pair-v1';
+const PORT=47445,MAX_LINE=8192,MAX_WRONG=10,VERSION='ironhold-pair-v1';
 const ALPHABET='0123456789ABCDEFGHJKMNPQRSTVWXYZ'; // no I, L, O or U
 const HEX64=/^[0-9a-f]{64}$/,SAFE=/^[A-Za-z0-9_-]{1,32}$/;
 
@@ -75,7 +75,7 @@ function hostPairing({secret,build,session,mine,port=PORT,bind='0.0.0.0',admit=n
     // Somebody on the internet learns nothing, not even that this is Ironhold.
     if(!isLocal(plainIp(s.remoteAddress))){s.destroy();return;}
     open.add(s);s.on('close',()=>open.delete(s));s.on('error',()=>{});
-    if(open.size>8){s.destroy();return;}
+    if(open.size>12){s.destroy();return;}
     s.setTimeout(10000,()=>s.destroy());
     const nonce=crypto.randomBytes(16).toString('hex');
     send(s,{kind:VERSION,nonce});
@@ -100,7 +100,7 @@ function hostPairing({secret,build,session,mine,port=PORT,bind='0.0.0.0',admit=n
   return {listening,done,close,stop:()=>server.close()};
 }
 
-/* ---- three or four players ----
+/* ---- three to eight players ----
  * Everyone uses the same code and waits, still connected, until the host starts.
  * Players are numbered in the order they joined; when one leaves, those behind
  * move up. Every line after joining is signed and counted, both ways.
@@ -114,8 +114,8 @@ const BEAT_MS=2000,QUIET_MS=8000,SKILLS=['easy','regular','hard'];
 /** A mode people meet in the lobby for, by its id in modes.js. */
 const lobbyMode=id=>{const m=Modes.get(id);return m&&m.sides!=='pair'?m:null;};
 const goodPlace=p=>!!p&&HEX64.test(p.endpointId)&&validPort(p.udpPort);
-const goodPlaces=a=>Array.isArray(a)&&a.length>=2&&a.length<=3&&a.every(goodPlace)&&new Set(a.map(p=>p.endpointId)).size===a.length;
-const goodResults=r=>!!r&&typeof r==='object'&&!Array.isArray(r)&&Object.keys(r).length<=3&&Object.entries(r).every(([k,v])=>HEX64.test(k)&&Number.isFinite(v)&&v>=0&&v<=1000);
+const goodPlaces=a=>Array.isArray(a)&&a.length>=2&&a.length<=7&&a.every(goodPlace)&&new Set(a.map(p=>p.endpointId)).size===a.length;
+const goodResults=r=>!!r&&typeof r==='object'&&!Array.isArray(r)&&Object.keys(r).length<=7&&Object.entries(r).every(([k,v])=>HEX64.test(k)&&Number.isFinite(v)&&v>=0&&v<=1000);
 /** `mine` lists this PC's {endpointId, udpPort}, one per joining player; `probe` is its
  *  measuring port and `results` what it has measured. `changed` gets the lobby each time
  *  it changes. `bots` is how good the bots in empty places are, or null for none.
@@ -129,10 +129,21 @@ function hostLobby({secret,build,room,expires,game,mine,bots:skill=null,probe=nu
   const least=()=>skill?1:playing.least;
   /** Just two people in a match that isn't co-op: an ordinary pair, which whoever made the lobby hosts. */
   const asPair=()=>!skill&&members.length===1&&playing.sides!=='squad';
+  /* Teams of more than two. The first to join is with the host, and later ones go where there are fewer people, unless
+   * the host has moved them. Bots fill both teams up. */
+  const big=playing.sides==='teams'&&mine.length>3,half=(mine.length+1)/2,moved=new Map();
+  const bigTeams=()=>{
+    const out={p1:0},count=[1,0],put=(id,side)=>{const to=count[side]<half?side:1-side;out[id]=to;count[to]++;};
+    for(const m of members)if(moved.has(m))put(idOf(m),moved.get(m));
+    for(const [i,m] of members.entries())if(!moved.has(m))put(idOf(m),i&&count[0]>count[1]?1:0);
+    for(const id of botIds())put(id,0);
+    if(!count[1]&&members.length)out[idOf(members.at(-1))]=1; // nobody to play against
+    return out;
+  };
   /** The host's teammate: a player, or the first bot. */
   const mate=()=>{const first=botIds()[0];return playing.sides!=='teams'?null:partner==='bot'&&first?first:members.includes(partner)?idOf(partner)
     :members.length?idOf(members[Math.min(1,members.length-1)]):first||null;};
-  const teams=()=>{const m=mate();return m&&{p1:0,...Object.fromEntries([...people(),...botIds()].slice(1).map(id=>[id,id===m?0:1]))};};
+  const teams=()=>{if(big)return bigTeams();const m=mate();return m&&{p1:0,...Object.fromEntries([...people(),...botIds()].slice(1).map(id=>[id,id===m?0:1]))};};
   const ranked=()=>asPair()?{order:people()}:rank([{id:'p1',key:mine[0].endpointId,results:results()},...members.map(m=>({id:idOf(m),key:m.peer.endpointId,results:m.results}))]);
   // Who to measure. Everyone knows the host's address already, from the code.
   const peers=()=>[{key:mine[0].endpointId,ip:null,port:probe},...members.map(m=>({key:m.peer.endpointId,ip:m.peer.ip,port:m.probe}))].filter(p=>p.port);
@@ -146,7 +157,7 @@ function hostLobby({secret,build,room,expires,game,mine,bots:skill=null,probe=nu
       say(body,last){const row={n:++out,body,mac:sign('lobby',out,body)};last?s.end(JSON.stringify(row)+'\n'):send(s,row);},
       heard(v){
         const b=v.body;
-        if(v.n!==back+1||!same(v.mac,sign('here',v.n,b))||b&&(b.places!==undefined&&!goodPlaces(b.places)||b.probe!==undefined&&!validPort(b.probe)||b.results!==undefined&&!goodResults(b.results))){s.destroy();return;}
+        if(v.n!==back+1||!same(v.mac,sign('here',v.n,b))||b&&(b.places!==undefined&&!(goodPlaces(b.places)&&b.places.length>=mine.length)||b.probe!==undefined&&!validPort(b.probe)||b.results!==undefined&&!goodResults(b.results))){s.destroy();return;}
         back=v.n;if(!b||over)return;
         if(b.results)m.results=b.results;
         if(b.places&&!m.places){m.places=b.places;m.probe=b.probe;update();}
@@ -161,6 +172,16 @@ function hostLobby({secret,build,room,expires,game,mine,bots:skill=null,probe=nu
   return {listening:pair.listening,failed:pair.done,close,view,
     setBots(to){if(!over&&playing.bots!==false&&(to===null||SKILLS.includes(to))){skill=to;update();}},
     setPartner(id){const m=id==='bot'?id:members.find(x=>idOf(x)===id);if(m&&!over){partner=m;update();}},
+    /** In teams of more than two: puts a player on the host's team (0) or the other (1). If that one is
+     *  full of people, the last of them to join goes the other way. */
+    setTeam(id,side){
+      const m=members.find(x=>idOf(x)===id);if(!big||over||!m||![0,1].includes(side))return;
+      const now=bigTeams();if(now[id]===side)return;
+      for(const x of members)moved.set(x,now[idOf(x)]);
+      const there=members.filter(x=>moved.get(x)===side);moved.set(m,side);
+      if(there.length+(side?0:1)>=half)moved.set(there.at(-1),1-side);
+      update();
+    },
     start(){
       if(over||!set())return null;
       over=true;clearInterval(beat);
@@ -175,21 +196,21 @@ function hostLobby({secret,build,room,expires,game,mine,bots:skill=null,probe=nu
       pair.stop();return {game,players,bots,skill,teams:sides,order,links:links[0].map(({place,...l},i)=>({...l,mine:mine[place],...(members[i]&&{local:members[i].peer.local})}))};
     }};
 }
-const goodPlayers=(a,least)=>Array.isArray(a)&&a.length>=least&&a.length<=4&&a.every((id,i)=>id==='p'+(i+1));
+const goodPlayers=(a,least,most=Modes.LIMIT)=>Array.isArray(a)&&a.length>=least&&a.length<=most&&a.every((id,i)=>id==='p'+(i+1));
 /** The last places, never the host's or the only other player's. */
 const goodBots=(g,all)=>Array.isArray(g.bots)&&g.bots.length<=all.length-2&&g.bots.every((id,i)=>id===all[all.length-g.bots.length+i])&&!g.bots.includes(g.you)
   &&(g.skill===null?!g.bots.length:SKILLS.includes(g.skill));
 const goodTeams=(t,players)=>t===null||!!t&&typeof t==='object'&&Object.keys(t).length===players.length&&players.every(id=>t[id]===0||t[id]===1);
 const goodOrder=(o,players)=>Array.isArray(o)&&o.length===players.length&&players.every(id=>o.includes(id));
-const goodPeers=a=>Array.isArray(a)&&a.length<=4&&a.every(p=>!!p&&HEX64.test(p.key)&&validPort(p.port)&&(p.ip===null||isLocal(p.ip)));
+const goodPeers=a=>Array.isArray(a)&&a.length<=Modes.LIMIT&&a.every(p=>!!p&&HEX64.test(p.key)&&validPort(p.port)&&(p.ip===null||isLocal(p.ip)));
 const goodLinks=(a,g)=>Array.isArray(a)&&a.length===g.players.length-g.bots.length-1&&a.every((l,i)=>!!l&&l.id===g.players.filter(id=>id!==g.you)[i]&&l.role===(g.you<l.id?'host':'client')
   &&l.place===i&&goodSession(l.session)&&goodPlace(l.peer)&&(l.peer.ip===null?l.id==='p1':isLocal(l.peer.ip)));
 const goodSession=v=>!!v&&SAFE.test(v.id)&&SAFE.test(v.room)&&['pvp','coop'].includes(v.mode)&&Modes.RULE_NAMES.includes(v.rules)&&Number.isInteger(v.expires);
 
 /** Join with a code. Resolves to {ip, endpointId, udpPort, session} of the host, and the
  *  address this PC reached it from as `local`.
- *  With three or four players `onLobby` first gets each lobby change and the lobby's
- *  key, `details` is asked once for {places, probe}, `results` for what was measured, and
+ *  With more players `onLobby` first gets each lobby change and the lobby's
+ *  key, `details(most)` is asked once for {places, probe}, a place for each of the others there may be, `results` for what was measured, and
  *  the result is {ip, you, players, bots, skill, teams, order, links:[{id, role, mine, peer, session}]}. */
 function joinPairing({code,build,mine,port=PORT,timeout=8000,signal,onLobby=()=>{},details=async()=>({}),results=()=>({})}){
   const {ip,secret}=readCode(code),key=stretch(secret);
@@ -201,14 +222,14 @@ function joinPairing({code,build,mine,port=PORT,timeout=8000,signal,onLobby=()=>
       if(m.n!==count+1||!same(m.mac,mac(key,'lobby',m.n,body,...nonces))||!body){bad();return;}
       count=m.n;
       if(body.lobby){const l=body.lobby,all=[].concat(l.players,l.bots);
-        if(!lobbyMode(l.game)||!goodPlayers(l.players,2)||!l.players.includes(l.you)||l.you==='p1'||!goodPlayers(all,2)||!goodBots(l,all)||!goodTeams(l.teams,all)||!goodOrder(l.order,l.players)||!goodPeers(l.peers)){bad();return;}
+        if(!lobbyMode(l.game)||!goodPlayers(l.players,2)||!l.players.includes(l.you)||l.you==='p1'||!goodPlayers(all,2,Modes.mostOf(lobbyMode(l.game)))||l.most!==Modes.mostOf(lobbyMode(l.game))||!goodBots(l,all)||!goodTeams(l.teams,all)||!goodOrder(l.order,l.players)||!goodPeers(l.peers)){bad();return;}
         if(!beat){let n=0;s.setTimeout(QUIET_MS);
           const here=body=>{if(s.writable)send(s,{n:++n,body,mac:mac(key,'here',n,body,...nonces)});};
           beat=setInterval(()=>here({results:results()}),BEAT_MS);here({});
-          details().then(d=>{if(!d.places)return;places=d.places;here(d);},end);}
+          details(l.most).then(d=>{if(!d.places)return;places=d.places;here(d);},end);}
         onLobby({...l,peers:l.peers.filter(p=>p.key!==mine.endpointId).map(p=>({...p,ip:p.ip??ip}))},key);return;}
       const g=body.start;
-      if(!g||!lobbyMode(g.game)||!goodPlayers(g.players,lobbyMode(g.game).least<3?2:3)||!g.players.includes(g.you)||g.you==='p1'||!goodBots(g,g.players)||!goodTeams(g.teams,g.players)
+      if(!g||!lobbyMode(g.game)||!goodPlayers(g.players,lobbyMode(g.game).least<3?2:3,Modes.mostOf(lobbyMode(g.game)))||!g.players.includes(g.you)||g.you==='p1'||!goodBots(g,g.players)||!goodTeams(g.teams,g.players)
         ||!goodOrder(g.order,g.players.filter(id=>!g.bots.includes(id)))||!goodLinks(g.links,g)||!places||places.length<g.links.length){bad();return;}
       clearInterval(beat);s.removeAllListeners('close');s.destroy();
       resolve({ip,...g,links:g.links.map(({place,...l})=>({...l,mine:places[place],local,peer:{...l.peer,ip:l.peer.ip??ip}}))});

@@ -52,6 +52,7 @@
    * someone who left before a match.                                                   */
   const RESUME_MS=1500; // how long a new host waits for the others to turn to them
   const STAND_IN_MS=6000; // silent for this long, a bot takes over
+  const LOOK_TICKS=20; // a change of guns goes to everyone in every snapshot for this long
   const AWAY_MS=3000,MAX_SHOTS=8; // the newest shots in one snapshot, so it fits a packet
   class HostMatch{
     constructor({mode,rules='duel',env,weapons,worldRayDistance,surfaceAt=()=>null,send,hooks={},bufferHost=false,ids=['p1','p2'],host='p1',teams=null,bots=[],standIn=null,rivals=[]}){
@@ -85,6 +86,7 @@
       this.shotQueue=[];this.shotInbox={};this.recentShots={};this.localShotSeq=0;this.matchId=matchId;this.matchRevision=matchRevision;
       this.core=new Duo.DuoHost({mode:this.mode,bufferInputs:true,rules:this.rules,bufferHost:this.bufferHost,ids:this.ids,host:this.host,teams:this.teams,...this.env,
         onThrow:(id,p)=>this.items.throwFrom(p,p.gear,id,this.core.tick),onStab:(id,p)=>this.stab(id,p)});
+      this.looks={}; // each player's guns, and the tick they last changed
       this.places=[]; // where everyone stood in the last ticks, newest last
       this.items=new Items.Field({half:this.env.half,ray:this.surfaceAt,onBlast:item=>this.blast(item)});
       this.history=new Hits.HitHistory({maxHistoryTicks:LAG.maxHistoryTicks});
@@ -370,6 +372,16 @@
         else if(killed)hooks.news?.({shooter:by,target,part,...how});
       }
     }
+    /** Whose guns, ammunition and the like go out in this snapshot: the receiver's own, one other's in turn, and
+     *  those of anyone whose guns have just changed. See brief() in net-snapshot.js. */
+    fullFor(to){
+      const {ids,core}=this,others=ids.filter(id=>id!==to),turn=others[Math.floor(core.tick/LAG.snapshotTicks)%others.length];
+      return id=>{
+        const p=core.players[id],key=[p.guns,p.kit,p.skins].join('|'),look=this.looks[id]??={key,at:-Infinity};
+        if(look.key!==key){look.key=key;look.at=core.tick;}
+        return id===to||id===turn||core.tick-look.at<LOOK_TICKS;
+      };
+    }
     sendSnapshots(){for(const id of this.clients)this.send('snapshot',{snapshot:this.snapshot(id)},id);}
     /** The match as sent to one joining player: their own motion exact, and others' shots. */
     snapshot(to=this.clients[0]){
@@ -378,6 +390,7 @@
       // `remote` duplicates players.p2; dropping it pays for the exact motion.
       const {core}=this,{remote,...world}=core.snapshot(),shots=(this.many?this.ids.filter(id=>id!==to):[this.host]).flatMap(id=>this.recentShots[id].at(core.tick))
         .sort((a,b)=>a.tick-b.tick).slice(-MAX_SHOTS),items=this.items.list();
+      if(this.ids.length>NetSnapshot.FULL_UP_TO)world.players=NetSnapshot.brief(world,this.fullFor(to)).players;
       return NetSnapshot.compact({...world,ackSeq:core.lastConsumedSeq[to],matchRevision:this.matchRevision,
         time:core.matchTicks/60,kills:0,ai:[],matchId:this.matchId,over:core.state==='finished',
         win:this.mode==='pvp'&&core.leaders().includes(this.host),...(shots.length?{shots}:{}),...(this.stood.size?{standIns:this.ids.filter(id=>this.stood.has(id))}:{}),...(this.stood.has(to)?{ackSeq:-1}:{}),...(items.length?{items}:{}),...this.hooks.world?.(core)},{exactPlayer:to});

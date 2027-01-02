@@ -10590,10 +10590,10 @@ const localMP = (() => {
   const body={radius:P_RADIUS,standHeight:STAND_H};
   const motorEnv=window.IronholdMapCollision.motorEnv(mapCollision,body);
   /* Who is playing. With two, p1 is the host. With three or four, the best connected
-     of them is, and `order` is who takes over from whom. With three or four there are two teams, or everyone
+     of them is, and `order` is who takes over from whom. With more there are two teams, or everyone
      is an enemy. Two players are always p1 and p2, on opposite sides in a duel. */
-  const count=survivalOn?solo?1:/^[234]$/.test(q.get('players'))?+q.get('players'):2:mode==='pvp'&&/^[34]$/.test(q.get('players'))?+q.get('players'):2,many=count>(survivalOn?1:2);
-  const ids=['p1','p2','p3','p4'].slice(0,count),me=many&&ids.includes(q.get('you'))?q.get('you'):isHost?'p1':'p2';
+  const count=survivalOn?solo?1:/^[234]$/.test(q.get('players'))?+q.get('players'):2:mode==='pvp'&&/^[3-8]$/.test(q.get('players'))?+q.get('players'):2,many=count>(survivalOn?1:2);
+  const ids=Array.from({length:count},(_,i)=>'p'+(i+1)),me=many&&ids.includes(q.get('you'))?q.get('you'):isHost?'p1':'p2';
   /* Places nobody took, played by programs on the host's PC. Always the last ones, and
      everyone else when playing alone. Only people connect to each other, or can host. */
   const bots=many?ids.filter(id=>id!=='p1'&&id!==me&&(solo||(q.get('bots')||'').includes(id.slice(1)))):[],people=ids.filter(id=>!bots.includes(id));
@@ -11269,11 +11269,13 @@ const localMP = (() => {
     p.yaw=player.yaw;p.pitch=player.pitch;
     localView.correct(p);
   }
+  const whole=new window.IronholdNetSnapshot.Whole(); // what was in earlier snapshots about everyone: see net-snapshot.js
   function applySnapshot(s){
     if(!s||s.mode!==mode||typeof s.matchId!=='string'||!ids.every(id=>s.players?.[id])||!Array.isArray(s.ai)||
         !Number.isSafeInteger(s.tick))return;
     if(s.matchRevision!==matchRevision||s.matchId!==matchId)return;
         if(s.tick<=lastSnapshotTick)return;
+    if(count>window.IronholdNetSnapshot.FULL_UP_TO&&!(s=whole.add(s)))return;
     lastSnapshotTick=s.tick;matchId=s.matchId;
     if(prediction)hostTickOffset=s.tick-prediction.tick;
     const arrival=performance.now();

@@ -114,7 +114,7 @@ test('co-op with four ends only when all are down, and still pauses for a dropou
 });
 test('players and teams that make no sense are refused',()=>{
   const make=o=>()=>new DuoHost({mode:'pvp',...flat,...o});
-  for(const ids of [['p1'],['p1','p3'],['p2','p1'],[...FOUR,'p5'],'p1'])assert.throws(make({ids}),/invalid players/);
+  for(const ids of [['p1'],['p1','p3'],['p2','p1'],Array.from({length:9},(_,i)=>'p'+(i+1)),'p1'])assert.throws(make({ids}),/invalid players/);
   assert.throws(make({ids:FOUR,teams:{p1:0,p2:1}}),/invalid players/);assert.throws(make({ids:FOUR,teams:{p1:0,p2:0,p3:0,p4:0}}),/invalid players/);
   assert.throws(make({mode:'coop',teams:{p1:0,p2:1}}),/invalid players/);make({ids:FOUR,teams:PAIRS})();
 });
@@ -142,7 +142,7 @@ test('damaged or made-up group snapshots are refused',()=>{
   for(let i=0;i<raw.length*8;i++){const b=Buffer.from(raw);b[i>>3]^=1<<(i&7);
     assert.doesNotThrow(()=>parse(JSON.stringify({...pack(good),b:b.toString('base64')}),'host','r1','pvp'));}
   assert.ok(parse(JSON.stringify(wire('hit-confirmed',{seq:1,shooter:'p4',target:'p3',part:'head',killed:true})),'host','r1','pvp'));
-  assert.equal(parse(JSON.stringify(wire('hit-confirmed',{seq:1,shooter:'p5',target:'p3',part:'head',killed:true})),'host','r1','pvp'),null);
+  assert.equal(parse(JSON.stringify(wire('hit-confirmed',{seq:1,shooter:'p9',target:'p3',part:'head',killed:true})),'host','r1','pvp'),null);
 });
 test('a side is ahead only when no enemy matches it, and gun game plays on until one is',()=>{
   const {core}=playing({teams:null});assert.deepEqual(core.leaders(),[]);
