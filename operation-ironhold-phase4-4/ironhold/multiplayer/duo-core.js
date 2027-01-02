@@ -235,10 +235,11 @@
     /** Drops everything queued and returns the newest input, if any. */
     clear(){const c=this.queue.at(-1)||null;this.queue=[];if(c)this.last=c;this.resetCheck();return c;}
   }
+  const ENEMY_GAP=15; // metres from every enemy for a new life beside a teammate
   class DuoHost{
     constructor({mode='coop',rules='duel',bufferInputs=false,bufferHost=false,move,ground,ceiling=null,mantle=null,half=30,
       spawnPoints=[],canSee=()=>false,protectTicks=0,random=Math.random,
-      ids=['p1','p2'],host='p1',teams=null,scoreLimit=null,spawns=null,onThrow=null,onStab=null,zones=null}={}){
+      ids=['p1','p2'],host='p1',teams=null,scoreLimit=null,spawns=null,onThrow=null,onStab=null,zones=null,beside=null,threats=()=>[]}={}){
       if(!['coop','pvp'].includes(mode)||!Object.hasOwn(RULES,rules)||(mode==='coop'&&rules!=='duel'&&!RULES[rules].squad)||(mode==='pvp'&&RULES[rules].squad)||typeof move!=='function'||typeof ground!=='function'||
           (ceiling!==null&&typeof ceiling!=='function')||
           (mantle!==null&&typeof mantle!=='function'))throw Error('invalid host options');
@@ -258,13 +259,14 @@
       this.mode=mode;this.env={move,ground,ceiling,mantle,half};
       // PvP picks a place for every life. Co-op, or a yard with too few, keeps the fixed row.
       this.spawnPoints=mode==='pvp'&&spawnPoints.length>1?spawnPoints:null;
-      Object.assign(this,{canSee,random,protectTicks:mode==='pvp'?protectTicks:0});
+      // beside(mate,{...}) finds a place near a teammate, and threats() says where the computer's soldiers are; see spawn-points.js.
+      Object.assign(this,{canSee,random,beside,threats,protectTicks:mode==='pvp'?protectTicks:0});
       if(this.spawnPoints){
         spawns={};
         for(const id of ids){const placed=Object.keys(spawns),foes=placed.filter(o=>this.areEnemies(id,o));
-          spawns[id]=this.chooseSpawn(foes.length?foes.map(o=>spawns[o]):[{x:0,y:0,z:0}],placed.map(o=>spawns[o]));}
+          spawns[id]=this.besideTeam(id,spawns)?.[0]||this.chooseSpawn(foes.length?foes.map(o=>spawns[o]):[{x:0,y:0,z:0}],placed.map(o=>spawns[o]));}
       }
-      this.spawns=spawns=spawns||each((_,i)=>({x:[0,3,-3,6,-6,9,-9,12][i],y:0,z:24}));
+      this.spawns=spawns=spawns||each((_,i)=>({x:[0,3,-3,6,-6,9,-9,12][i],y:0,z:24}));this.home={...spawns};
       this.players=each(id=>createPlayer(spawns[id].x,spawns[id].z));
       for(const id of ids){this.restock(id);this.players[id].y=spawns[id].y||0;this.players[id].yaw=spawns[id].yaw||0;}
       this.remote=this.players.p2; // compatibility with Phase 3 adapter
@@ -298,6 +300,23 @@
       const hidden=half.filter(p=>!enemies.some(e=>this.canSee(e,p))),pool=hidden.length?hidden:half;
       const best=Math.max(...pool.map(far));
       return this.pickFrom(pool.filter(p=>far(p)>=best*.6));
+    }
+    /** A place for a new life a short walk from a living teammate, which no enemy is close to or could see. In a list, as
+        respawn() takes it, or null when there is none. The teammate furthest from trouble comes first.
+        standing: where everyone in the game is. */
+    besideTeam(id,standing=Object.fromEntries(this.ids.filter(o=>o!==id&&this.players[o].alive).map(o=>[o,this.players[o]]))){
+      if(!this.beside)return null;
+      const all=Object.keys(standing),foes=[...all.filter(o=>this.areEnemies(id,o)).map(o=>standing[o]),...this.threats()];
+      const gap=(p,q)=>Math.hypot(p.x-q.x,p.z-q.z),trouble=p=>Math.min(1e3,...foes.map(f=>gap(p,f)));
+      const mates=all.filter(o=>!this.areEnemies(id,o)).map(o=>standing[o]).sort((a,b)=>trouble(b)-trouble(a));if(!mates.length)return null;
+      const shut=this.play&&this.logic?.keepOut?.(this,id)||[];
+      const allow=p=>trouble(p)>=ENEMY_GAP&&all.every(o=>gap(p,standing[o])>=2)&&shut.every(q=>gap(p,q)>=q.r),seen=p=>foes.some(f=>this.canSee(f,p));
+      // A squad has no usual places to fall back on, and the start may be right across the map, so it looks further.
+      for(const [min,max] of this.spawnPoints?[[3,12],[12,20]]:[[3,12],[12,20],[20,32]])for(const mate of mates){const p=this.beside(mate,{min,max,allow,seen,random:this.random});if(p)return [p];}
+      if(!this.spawnPoints||this.logic?.places)return null;
+      // Nothing that near: the closest of the usual places that is as safe.
+      const near=p=>Math.min(...mates.map(m=>gap(p,m))),p=this.spawnPoints.filter(allow).sort((a,b)=>near(a)-near(b)).find(p=>!seen(p));
+      return p?[p]:null;
     }
     /** A new life can't be hurt for a moment, or until it shoots. The page also takes its first view from here. */
     protect(id){if(this.protectTicks)this.players[id].shield={until:this.tick+this.protectTicks,yaw:this.spawns[id].yaw||0};}
@@ -412,7 +431,7 @@
         const alive=this.ids.filter(o=>o!==id&&this.players[o].alive),foes=this.ids.filter(o=>this.areEnemies(id,o));
         const near=foes.filter(o=>alive.includes(o)),at=list=>list.map(o=>this.players[o]);
         this.spawns[id]=this.chooseSpawn(at(near.length?near:foes),at(alive),places?.length?places:this.spawnPoints);
-      }
+      }else this.spawns[id]=this.home[id];
       Drops.restore(p);delete this.keyBefore[id]; // a gun picked up is lost with the life
       const chose=this.coming[id];delete this.coming[id];
       if(chose){
@@ -451,7 +470,7 @@
           // Nothing pressed before or during death may carry into the next life.
           const stale=buffer?.clear();
           if(stale){this.useCommand(id,stale);this.pendingActions[id]={jump:false,reload:false,toss:false,stab:false};this.lastConsumedSeq[id]=stale.seq;}
-          if((this.mode==='pvp'||this.rules.waves)&&p.respawnAt&&this.tick>=p.respawnAt)this.respawn(id);
+          if((this.mode==='pvp'||this.rules.waves)&&p.respawnAt&&this.tick>=p.respawnAt)this.respawn(id,this.besideTeam(id)||undefined);
           continue;}
         if(p.shield&&this.tick>=p.shield.until)this.endProtection(id);
         if(this.onThrow)p.hp=Items.regrow(p.hp,this.tick-this.hurtAt[id],this.mode,p.most); // a page that only predicts leaves it to the host

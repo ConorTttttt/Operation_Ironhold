@@ -24,6 +24,8 @@
       s.who=here.size===2?2:here.size?[...here][0]:-1;
       if(s.who===0||s.who===1)s.t[s.who]++;
     },
+    /** Coming back beside a teammate doesn't mean coming back on the point. */
+    keepOut:core=>[{...where(core.play),r:8}],
     points:(s,id,{teams})=>s.t?held(s,teams[id]):0,
     botTask:s=>({go:where(s),near:RADIUS-.7}),
     hud(s,{mine,tick}){

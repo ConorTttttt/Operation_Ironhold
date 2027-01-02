@@ -11382,7 +11382,8 @@ const localMP = (() => {
     updateLobby(hostCore.state,hostCore.countdownTicks);
   }
   function startPageHost(){
-    const duel=mode==='pvp'?window.IronholdSpawns.duelOptions(mapCollision,body,rules,ids.length):{};
+    const duel=mode==='pvp'?window.IronholdSpawns.duelOptions(mapCollision,body,rules,ids.length):
+      survivalOn&&count>1?{...window.IronholdSpawns.squadOptions(mapCollision,body),threats:()=>enemies.filter(e=>!e.dead).map(e=>e.obj.position)}:{};
     match=new window.IronholdHostMatch.HostMatch({mode,rules,ids,bots,rivals:solo?ids.filter(id=>id!==me):[],standIn:standIns?(id,yes)=>channel.standIn(id,yes):null,host:me,teams,env:{...motorEnv,...duel},weapons:GUNS.map(w=>w.base),send,
       worldRayDistance:mapCollision.worldRayDistance,surfaceAt:mapCollision.surfaceAt,hooks:{...enemyHooks,hit:hostHit,hurt,news,shot:s=>other(s.by||'p2').incoming.add([s]),
         ticked(core){items.push(core.tick,match.items.list());noteAway(core.ids.filter(id=>core.away.has(id)),[...match.stood]);for(const o of others)o.showAvatar(isAway(o.id)?null:{...core.players[o.id],pose:stability.poseOf(core.players[o.id],core.tick)});localView.tick(core.players[me]);showHost(core.players[me]);},

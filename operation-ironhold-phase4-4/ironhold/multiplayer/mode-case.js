@@ -35,7 +35,9 @@
   return {
     begin(core){
       const {mid,base}=layout(core);Object.assign(core.play,{mid:[mid.x,mid.z],base:base.map(b=>[b.x,b.z]),won:[0,0]});seat(core.play);
-      for(const id of core.ids)if(!core.away.has(id))core.respawn(id);
+      // The first of a team goes to their base, and the rest beside them.
+      for(const id of core.ids)core.players[id].alive=false;
+      for(const id of core.ids)if(!core.away.has(id))core.respawn(id,core.besideTeam(id)||undefined);
     },
     /** Around their own base, but not where the case is just around the corner. */
     places(core,id){
@@ -43,6 +45,8 @@
       const far=Modes.walk(mid,base)*.7,ok=core.spawnPoints?.filter(p=>Modes.walk(mid,p)>=far);
       return ok?.sort((p,q)=>Modes.walk(base,p)-Modes.walk(base,q)).slice(0,3);
     },
+    /** Nor beside a teammate who is about to take it, or at the enemy's base. */
+    keepOut:(core,id)=>{const s=core.play;return [{...spot(s.base[1-core.teams[id]]),r:14},...(s.at?[{...point(s.at),r:12}]:[])];},
     killed:(core,id)=>drop(core,id),
     away:(core,id,gone)=>{if(gone)drop(core,id);},
     step(core){
