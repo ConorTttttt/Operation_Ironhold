@@ -30,7 +30,7 @@ const rule=(on,...r)=>{execFileSync('iptables',[on?'-I':'-D','INPUT','-p','udp',
     const code=await h.textContent('#groupShow');
     if(process.env.WEAK)rule(true,'--dport',port(0,3),'-m','statistic','--mode','random','--probability','.5');
     for(const p of js){await p.fill('#code',code);await p.click('#join button');await p.waitForFunction(()=>!lobby.hidden);}
-    await h.waitForFunction(n=>lobbyList.children.length===n&&/will run the match|so your PC/.test(lobbyNote.textContent)&&!go.disabled,count);
+    await h.waitForFunction(n=>lobbyList.querySelectorAll('.in').length===n&&/will run the match|so your PC/.test(lobbyNote.textContent)&&!go.disabled,count);
     const note=await h.textContent('#lobbyNote');await sleep(2500);await h.click('#go');
     for(const p of pages)await p.waitForURL(/index\.html\?/,{timeout:25000,waitUntil:'commit'});
     while(rules.length)rule(false,...rules[0]);

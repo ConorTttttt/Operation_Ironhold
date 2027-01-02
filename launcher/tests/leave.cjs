@@ -20,7 +20,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms)),check=(ok,what)=>{if(!ok)throw 
     await h.check('#'+mode);await h.click('#hostGo');const box=group?'groupShow':'show';
     await until(h,'a code',id=>document.getElementById(id).textContent.length>10,box);const code=await h.textContent('#'+box);
     for(const p of js){await p.fill('#code',code);await p.click('#join button');if(group)await until(p,'the lobby',()=>!lobby.hidden);}
-    if(group){await h.selectOption('#fill','');await until(h,'everyone in',n=>lobbyList.children.length===n&&!go.disabled,count);await sleep(1500);await h.click('#go');}
+    if(group){await h.selectOption('#fill','');await until(h,'everyone in',n=>lobbyList.querySelectorAll('.in').length===n&&!go.disabled,count);await sleep(1500);await h.click('#go');}
     const all=[h,...js];
     await Promise.all(all.map(async p=>{await p.waitForURL(/index\.html\?/,{timeout:25000,waitUntil:'commit'});
       await until(p,'loading',()=>document.readyState==='complete'&&typeof localMP!=='undefined'&&typeof startGame==='function');

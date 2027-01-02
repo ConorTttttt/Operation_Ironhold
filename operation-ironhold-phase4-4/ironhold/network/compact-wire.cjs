@@ -103,7 +103,8 @@ function putSnapshot(w,s){
  w.uint(s.tick);w.int(s.ackSeq);w.uint(s.matchRevision);group?putId(w,s.matchId):w.text(s.matchId);
  w.uint(STATES.indexOf(s.state)+1);w.uint(s.remainingTicks);w.uint(s.countdownTicks);w.milli(s.time);
  w.uint(s.kills);for(const id of ids)w.uint(s.score[id]);
- w.flags(s.over,s.win,s.mode==='pvp',s.reason!==undefined,s.shots,s.overtime,s.items,s.drops,s.play,s.survival);
+ w.flags(s.over,s.win,s.mode==='pvp',s.reason!==undefined,s.shots,s.overtime,s.items,s.drops,s.play,s.survival,s.ready&&s.here);
+ if(s.ready&&s.here)for(const list of [s.ready,s.here])w.flags(...ids.map(id=>list.includes(id))); // in the lobby only
  if(s.reason!==undefined)w.text(s.reason);
  if(s.play)group?putJson(w,s.play):w.text(JSON.stringify(s.play)); // what a mode of its own remembers: see modes.js
  for(const id of ids)putPlayer(w,s.players[id],group?s.tick:null);
@@ -127,7 +128,8 @@ function getSnapshot(r,group){
   if(standIns){const b=r.flags(count);extra.standIns=ids.filter((_,i)=>b[i]);}}
  const s={...extra,tick:r.uint(),ackSeq:r.int(),matchRevision:r.uint(),matchId:group?readId(r):r.text(),state:STATES[r.uint()-1],
   remainingTicks:r.uint(),countdownTicks:r.uint(),time:r.milli(),kills:r.uint(),score:each(()=>r.uint())};
- const [over,win,pvp,reason,shots,overtime,items,drops,play,survival]=r.flags(10);Object.assign(s,{over,win,mode:pvp?'pvp':'coop'});
+ const [over,win,pvp,reason,shots,overtime,items,drops,play,survival,lobby]=r.flags(11);Object.assign(s,{over,win,mode:pvp?'pvp':'coop'});
+ if(lobby)for(const k of ['ready','here']){const has=r.flags(count);s[k]=ids.filter((_,i)=>has[i]);}
  if(reason)s.reason=r.text();
  if(play)s.play=group?readJson(r):JSON.parse(r.text());
  if(overtime)s.overtime=true;
