@@ -1,6 +1,6 @@
 # Sounds
 
-Every file here is made from CC0 recordings: no royalty, no credit required, commercial use allowed. Keep this note anyway, so the source of each sound can be shown later.
+Every file here is made from recordings that are CC0 or in the public domain (no royalty, no credit required, commercial use allowed), except `shout_cover*` and `shout_hit*`. Those are Creative Commons Attribution: free to use and change, also commercially, as long as the credit under [Shouts](#shouts) stays with the game. Keep this note, so the source of each sound can be shown later.
 
 | Files | Source | Licence |
 | --- | --- | --- |
@@ -32,3 +32,15 @@ Made by `tools/build-case-sounds.py`. Every one of these is marked CC0 by the pe
 | [403635](https://freesound.org/s/403635/) | Shell Fall Hit Cardboard Plastic | LamaMakesMusic | the hollow plastic of shotgun shells |
 
 They were taken from the [freesound-laion-640k](https://huggingface.co/datasets/benjamin-paine/freesound-laion-640k) copy of Freesound, which records the licence of each.
+
+## Shouts
+
+Real people, recorded; none of it is generated speech. Cut, cleaned of wind and evened out by `tools/build-shouts.py`. When each one is heard is in `multiplayer/shouts.js`.
+
+| Files | Recording | Licence |
+| --- | --- | --- |
+| `shout_frag_1` to `5`, "Frag out!" | US Marines on a live grenade range: [Engineer Maintenance Company Live Grenade Range](https://www.dvidshub.net/video/894554/engineer-maintenance-company-live-grenade-range), from DVIDS | Public domain, as a work of the US government. The appearance of U.S. Department of Defense (DoD) visual information does not imply or constitute DoD endorsement |
+| `shout_hole_1` to `3`, "Fire in the hole!" | US military video, cut by qubodup: Freesound [67625](https://freesound.org/s/67625/), [67626](https://freesound.org/s/67626/), [67627](https://freesound.org/s/67627/) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| `shout_cover_1`, "Cover me!" | "Cover Me Soldier" by **dersuperanton**: Freesound [436151](https://freesound.org/s/436151/). Changed: cut and evened out | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| `shout_hit_1` and `2`, "I'm hit!" | "I'm hit! I'm hit!" by **AlienXXX**: Freesound [275009](https://freesound.org/s/275009/) and [274885](https://freesound.org/s/274885/). Changed: cut, cleaned and evened out | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| `shout_hit_3`, "Medic! Medic! We need a medic!" | "medic medic voice" by **CosmicEmbers**: Freesound [387829](https://freesound.org/s/387829/). Changed: cut and evened out | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |

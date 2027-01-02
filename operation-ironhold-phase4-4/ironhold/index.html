@@ -811,6 +811,7 @@
 <script src="multiplayer/stealth.js"></script>
 <script src="multiplayer/missions.js"></script>
 <script src="multiplayer/melee.js"></script>
+<script src="multiplayer/shouts.js"></script>
 <script src="multiplayer/smoke-shader.js"></script>
 <script src="multiplayer/effects.js"></script>
 <script src="multiplayer/modes.js"></script>
@@ -950,7 +951,8 @@ const SFX = (function(){
     case_small_metal:3, case_rifle_metal:3, case_big_metal:3, hull_metal:3,             // on steel,
     case_small_wet:3, case_rifle_wet:3, case_big_wet:3, hull_wet:3,                     // in a puddle,
     case_settle:3, hull_settle:2, case_eject:3, hull_eject:3,             // coming to rest, leaving the gun
-    dying:6                                                              // a man's last cry
+    dying:6,                                                             // a man's last cry
+    shout_frag:5, shout_hole:3, shout_cover:1, shout_hit:3               // see shouts.js
   };
   const buffers = {}, lastPick = {};
   let fetchSounds = ()=>{};
@@ -1366,6 +1368,17 @@ const SFX = (function(){
     tone({...o,type:'sine',f0:96,f1:26,dur:.55,gain:1.05*v});
     for (let i=0;i<5;i++) noise({at,type:'bandpass',freq:rand(1800,4200),q:3,gain:.12*v,dur:.05,atk:.001,delay:d/340+rand(.25,.9)});   // grit coming down
   }
+  /** A soldier shouting, recorded from real ones: see audio/README.md. line: what follows shout_ in SOUNDS. at: who, if not
+      this player. Theirs carry over gunfire from about 45 m, and further off or behind a wall they get thin. */
+  const shouted = new Map();
+  function shout(line, at, who=''){
+    if (silent() || T()-(shouted.get(who)??-9) < 1.2) return;      // one mouth, one shout at a time
+    const d = away(at), v = at ? Math.pow(clamp(1-d/45,0,1), .8) : 1;
+    if (v < .02) return;
+    shouted.set(who, T());
+    if (!at) play('shout_'+line, {gain:.50, vary:.03, verb:.05, dry:true});
+    else { const wall = behindWall(at); play('shout_'+line, {at, precise:true, gain:1.3*v*(wall?.55:1), vary:.03, verb:.20, lp:wall?1400:0, delay:d/340}); }
+  }
   function bounce(at){
     const v = fade(at,26);
     tone({type:'triangle',f0:rand(1500,1900),f1:rand(800,1000),dur:.07,gain:.22*v,at,precise:true}); noise({type:'bandpass',freq:2600,q:2,gain:.20*v,dur:.05,atk:.001,at,precise:true});
@@ -1495,7 +1508,7 @@ const SFX = (function(){
   function resume(){ if (ctx && ctx.state==='suspended') ctx.resume(); }
 
   return { init, setVolume, notice, siren, listen, useGun, gunshot, whizz, radio, dryFire, magOut, magIn, boltClick, draw, select,
-           pumpSound, boltCycle, caseLand, caseSettle, caseEject, gunDrop, footstep, jumpSound, landSound, impactWall, impactFlesh, slash, stabbed, hitBeep, pin, blast, bounce, hiss, kit, ammo,
+           pumpSound, boltCycle, caseLand, caseSettle, caseEject, gunDrop, footstep, jumpSound, landSound, impactWall, impactFlesh, slash, stabbed, hitBeep, pin, blast, bounce, hiss, kit, ammo, shout,
            killChime, enemyDeath, death, muffle, heartbeat, damageTaken, alarm, suspend, resume,
            get state(){ return {context:ctx&&ctx.state, voices, missing:Object.entries(SOUNDS)
              .filter(([n,c])=>(buffers[n]||[]).length!==(c||1)).map(([n])=>n)}; },
@@ -6911,7 +6924,7 @@ const UI = {
 };
 
 /** From here down the heart is heard and the edges of the screen go red, more so the less there is left. */
-const LOW_HEALTH = 40;
+const LOW_HEALTH = 40, Shouts = window.IronholdShouts, ownHurt = new Shouts.Hurt();
 function updateVitalsUI(){
   UI.hpNum.textContent = Math.max(0,Math.round(player.hp));
   UI.apNum.textContent = Math.max(0,Math.round(player.armor));
@@ -9653,6 +9666,7 @@ const items = (() => {
   function throwGrenade(){
     if (!free() || throwing() || stabbing() || player.blade || player.grenades<=0) return;
     stopHealing(); setADS(false); throwFor = 0; SFX.pin();
+    if (!stealth.hushed) SFX.shout(Shouts.forThrow(player.gear));
     if (localMP) localMP.requestThrow(); else { player.reloadT = 0; player.grenades--; mission.throwAt = mission.tick+Items.THROW.wind; }
   }
   /** Starts using the medical kit, or stops if it was being used. */
@@ -10382,7 +10396,9 @@ const stealth = (() => {
     if (core.play.al){ const p = core.ids.map(id => core.players[id]).find(p => p.alive); if (p) known = {x:p.x, y:p.y, z:p.z, tick:core.tick}; }
   }
   function reset(){ started = hunting = false; tries = 0; set = -1; known = null; quietFor = 0; kept = []; stepped = {}; light = {}; pace = {}; routedAt = -1; shown = ''; for (const e of enemies){ e.mind = null; e.level = 0; } }
-  return {get on(){ return on(); }, level, calm, walk, step, way, noise, fired, harm, hurt, madeOut, frame, follow, levelOf, cones, result, goal, adopt, reset};
+  return {get on(){ return on(); },
+    /** No one may hear them: a mission to do unseen, and the alarm hasn't been raised. */
+    get hushed(){ return on() && !!M.quiet && !localMP.world()?.play?.al; }, level, calm, walk, step, way, noise, fired, harm, hurt, madeOut, frame, follow, levelOf, cones, result, goal, adopt, reset};
 })();
 
 /* =========================================================================
@@ -11003,7 +11019,8 @@ const localMP = (() => {
       parts.body.position.y=-CROUCH_DROP*crouchPose;tag.sprite.position.y=1.93-CROUCH_DROP*crouchPose;
       for(const leg of parts.legs){leg.hip.rotation.x=CROUCH_BEND*crouchPose;leg.knee.rotation.x=-CROUCH_BEND*crouchPose;}
     }
-    let bodyShown=null,bodyAt=0,bodyHp,stabbing=false;
+    let bodyShown=null,bodyAt=0,bodyHp,stabbing=false,throwing=false;const hurtShout=new Shouts.Hurt();
+    const mouthOf=s=>({x:s.pos.x,y:s.pos.y+1.6,z:s.pos.z});
     function showAvatar(p){
       self.seen=p;showBody(p);
       if(!p||!p.alive){avatar.visible=false;return;}
@@ -11029,6 +11046,11 @@ const localMP = (() => {
       bodyHp=hp;
       s.root.visible=true;soldierDetail(parts,self.mayBeFull);
       const stabs=p.alive&&!!p.pose?.stabbing;if(stabs&&!stabbing)SFX.slash(s.pos.clone().setY(s.pos.y+1.3));stabbing=stabs;
+      const throws=p.alive&&!!p.pose?.throwing;
+      if(G.running&&throws&&!throwing&&!stealth.hushed)SFX.shout(Shouts.forThrow(p.pose.gear),mouthOf(s),id);
+      throwing=throws;
+      // Only his own side hears that he is hurt: an enemy who heard it would know whom to rush.
+      if(hurtShout.step(p.alive?hp:0,now)&&friend&&G.running&&!stealth.hushed)SFX.shout('hit',mouthOf(s),id);
       const held=GUNS[p.pose?.gun]||GUNS[0];s.update({...p,...p.pose,reloadSeconds:fitOf(held,p.pose?.kit).reloadTime||held.base.reloadTime},dt);
     }
     const self={id,friend,name,avatar,parts,timeline,tickView,incoming,bubble,showAvatar,showTag,drawShots,mayBeFull:true,
@@ -12417,6 +12439,7 @@ function frame(now){
   /* damage / low-health post uniforms */
   G.dmgFlash = damp(G.dmgFlash, 0, 4.2, dt);
   const lowOn = G.running && !player.dead && player.hp>0 && player.hp<=LOW_HEALTH;
+  if (ownHurt.step(G.running && !player.dead ? player.hp : 0, now) && !stealth.hushed) SFX.shout('hit');
   const near = lowOn ? clamp((LOW_HEALTH-player.hp)/(LOW_HEALTH-10), 0, 1) : 0;   // 1 from 10 health down
   G.lowPulse = damp(G.lowPulse, lowOn ? .5+.5*near : 0, 3, dt);
   G.beatT += dt;

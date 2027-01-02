@@ -124,6 +124,10 @@ grenades and one kit for the whole round. Gun game has neither.
 - **Smoke** burns for 12 seconds. Every PC draws the same cloud in the same place at every graphics level, and
   neither hostiles, practice opponents nor the controller's aim slowdown see through it.
 - **Medical kit** gives 60 health after three seconds. You cannot shoot or sprint meanwhile.
+- **Shouts**: whoever throws calls it out ("Frag out!", "Fire in the hole!", or "Cover me!" for smoke), and everyone
+  within 45 m hears it from where they stand, enemies too. Dropping to 40 health or less makes you shout "I'm hit!" or call for a
+  medic; only you and your teammates hear that, at most once every 20 seconds and only after you have recovered to 60.
+  In the two quiet missions you stay silent until the alarm. Recordings and credits: `audio/README.md`.
 
 Health also comes back by itself, 12 a second, once you haven't been hurt for five seconds (eight against hostiles).
 It stops at 100, so the hunted's extra health only comes from kills and the kit. Armour doesn't come back, and hostiles
