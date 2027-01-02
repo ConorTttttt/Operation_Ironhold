@@ -127,3 +127,13 @@ test('every moment has something to show for every player, and bots always get a
     }
   }
 });
+test('every mode can be played alone, by an address the page understands',()=>{
+  const at=Object.fromEntries(Modes.LIST.map(m=>[m.id,Modes.alone(m.id)]));
+  for(const m of Modes.LIST){
+    const {bots,query}=at[m.id];if(m.id==='coop'){assert.deepEqual(at.coop,{bots:0,query:{}});continue;}
+    assert.equal(query.localmp,'host');assert.equal(query.transport,'bot');assert.equal(query.rules||'duel',m.rules);
+    assert.equal(bots,{pair:1,squad:0,teams:3,ffa:3}[m.sides],m.id);assert.equal(query.teams,m.sides==='teams'?'0011':undefined);
+    if(m.sides!=='pair')assert.equal(query.players,bots+1);
+  }
+  assert.equal(Modes.alone('nothing'),null);assert.equal(at.pvp.query.players,undefined);
+});

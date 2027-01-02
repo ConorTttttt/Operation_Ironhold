@@ -16,10 +16,10 @@ function yard(walls=[]){
 }
 const seeded=n=>()=>{n=(n+0x6d2b79f5)|0;let t=Math.imul(n^(n>>>15),1|n);t=(t+Math.imul(t^(t>>>7),61|t))^t;return ((t^(t>>>14))>>>0)/4294967296;};
 /** A match against the bot. The player stands where put, unless `keys` moves them. */
-function practice({world=yard(),skill='regular',seed=5,me={x:0,z:12},bot={x:0,z:24}}={}){
+function practice({world=yard(),skill='regular',seed=5,rules='duel',me={x:0,z:12},bot={x:0,z:24}}={}){
   const sent=[];let now=0,m;
-  const channel=connect({room:'r',world,body,weapons:WEAPONS,skill,random:seeded(seed)});
-  m=new HostMatch({mode:'pvp',env:world.env,weapons:WEAPONS,worldRayDistance:world.worldRayDistance,send:(type,d)=>channel.postMessage({type,role:'host',...d})});
+  const channel=connect({room:'r',rules,world,body,weapons:WEAPONS,skill,random:seeded(seed)});
+  m=new HostMatch({mode:'pvp',rules,env:world.env,weapons:WEAPONS,worldRayDistance:world.worldRayDistance,send:(type,d)=>channel.postMessage({type,role:'host',...d})});
   channel.onmessage=({data})=>{sent.push(data);m.receive(data,now);};
   m.reset({matchId:'m',matchRevision:1});m.setReady();
   const run=(n,each=()=>({}))=>{for(let i=0;i<n;i++){now+=1000/60;
@@ -239,4 +239,11 @@ test('a new host replaces the old one, and keeps bots where they were',()=>{
   n.gone.add('p2').add('p4');n.m.reset({matchId:ID,matchRevision:2,resume:{snapshot:saved,was:'p2'}});
   n.run(.5);assert.ok(n.m.core.away.has('p4'));n.run(3);assert.deepEqual([...n.m.stood].sort(),['p2','p4']);assert.equal(n.m.core.away.size,0);
   const tick=n.m.core.tick;n.run(3);assert.ok(n.m.core.tick>tick+150);assert.ok(n.m.core.players.p4.alive||n.m.core.players.p4.respawnAt);
+});
+test('in gun game it climbs through every gun and finishes with the knife, at every level',()=>{
+  for(const skill of Object.keys(SKILLS)){
+    const p=practice({skill,rules:'gungame'}),guns=new Set();
+    for(let i=0;i<17000&&p.core.state==='playing';i++){p.run(1);guns.add(p.core.players.p2.blade?'knife':p.core.players.p2.weapon);}
+    assert.equal(p.core.players.p2.kills,9,skill);assert.deepEqual([...guns],[0,1,2,3,'knife'],skill);assert.equal(p.core.state,'finished');
+  }
 });

@@ -4,16 +4,19 @@ One file per PC: `Ironhold.exe` for Windows and `Ironhold-linux` for Linux. Play
 
 **Hosting from Linux and joining from Windows is the easiest way round.** The joining PC only makes outgoing connections, so Windows Firewall has nothing to let in. If Windows hosts, it has to allow Ironhold through its firewall.
 
-## Practice alone
+## Playing alone
 
-The first page also opens two kinds of practice, with no code, connection or second PC:
+Every mode on the first page has a **Play alone** button, which opens the game at once, with no code, lobby or connection:
 
-- **Fight a bot** is a 1v1 under the multiplayer rules, against an easy, regular or hard bot. The bot (`multiplayer/bot-player.js`) takes the place of the connection, so the match itself runs the same code as a real one.
-- **Fight the squad** is the original mission: one life, three minutes, 10 soldiers.
+- **1v1 and Gun game** are against one bot, and **2v2, Hold the point, Plant the charge, Steal the case, Free-for-all and Hunted** have three: a teammate and two opponents, or three opponents. The level, easy, regular or hard, is chosen beside the button. Bots (`multiplayer/bot-player.js`) take the place of the connection, so the match itself runs the same code as a real one.
+- **Survival and the stealth mission** are the same as with others, with one player.
+- **Co-op** is the original mission: one life, three minutes, 10 soldiers.
+
+`Modes.alone(id)` in `multiplayer/modes.js` says what goes in the page's address for each, and `tests/alone.cjs` plays them all from the start page.
 
 ## Bots in empty places
 
-In the lobby for 2v2 and free-for-all, the host chooses who takes the places nobody joins: easy, regular or hard bots, or nobody. Someone who joins takes a bot's place until the match starts. With bots on, the host can also start alone.
+In the lobby for 2v2 and free-for-all, the host chooses who takes the places nobody joins: easy, regular or hard bots, or nobody. Someone who joins takes a bot's place until the match starts. With bots on, the host can also start with nobody else.
 
 Bots run in the background match on the host's PC and use no connection, so they take the last player numbers and can't host. If another player takes over as host, their PC runs the bots from then on. `multiplayer/bot-player.js` has the bots, and `tests/bots.cjs` plays whole matches with them.
 

@@ -26,7 +26,7 @@ fieldset{border:0;margin:0;padding:0;min-width:0}legend{padding:0;margin-bottom:
 #panel{overflow:auto;background:var(--panel);border-left:1px solid var(--line);padding:20px 24px 14px;display:flex;flex-direction:column}#panel>small{margin-top:auto;padding-top:14px}
 #idle section+section{border-top:1px solid var(--line);margin-top:16px;padding-top:13px}
 #modes{display:flex;flex-wrap:wrap;gap:9px 12px;margin-bottom:12px}.picks{display:flex;flex-wrap:wrap;gap:7px}.pick{position:relative}.pick span{display:block;padding:6px 10px;border:1px solid var(--edge);border-radius:5px;font-weight:600;font-size:14.5px}
-.pick input:checked+span{background:var(--amber);border-color:var(--amber);color:#14171a}#modeNote{min-height:4.35em;margin-bottom:10px}#hostGo{width:100%;font-size:18px;padding:12px}
+.pick input:checked+span{background:var(--amber);border-color:var(--amber);color:#14171a}#modeNote{min-height:4.35em;margin-bottom:10px}#ways button{flex:1;font-size:17px;padding:12px;white-space:nowrap}#aloneNote{margin:8px 0 0;font-size:14px}
 #join{display:flex;gap:10px}#code{flex:1;min-width:0;font:18px ui-monospace,Consolas,monospace;text-transform:uppercase}
 #groupShow,#show{font:700 clamp(22px,2.1vw,32px) ui-monospace,Consolas,monospace;color:var(--amber);margin:4px 0 10px;white-space:nowrap;user-select:all}#error{color:#ff9d8a}
 @media(max-width:900px){main{display:block;height:auto}#place{min-height:min(620px,88vh)}#place.plan #mapAbout{display:none}#place.plan #views{max-width:none}#view img.plan{object-position:center top;padding:64px 0 262px}#panel{border-left:0;border-top:1px solid var(--line);overflow:visible}#groupShow,#show{font-size:clamp(20px,6.4vw,32px)}}
@@ -40,14 +40,12 @@ fieldset{border:0;margin:0;padding:0;min-width:0}legend{padding:0;margin-bottom:
 <div id="panel">
 <p id="error" role="alert" hidden></p>
 <div id="idle">
-<section><h2>Host a match</h2>
+<section><h2>Play</h2>
 <div id="modes"></div><p id="modeNote" aria-live="polite"></p>
-<button id="hostGo">Host match</button></section>
+<p id="skillRow"><label><span id="skillFor"></span>: <select id="skill"><option value="easy">Easy</option><option value="regular">Regular</option><option value="hard">Hard</option></select></label></p>
+<div class="row" id="ways"><button id="aloneGo">Play alone</button><button id="hostGo" class="plain">Host for others</button></div><p id="aloneNote"></p></section>
 <section><h2>Join with the host's code</h2>
 <form id="join"><input id="code" aria-label="Join code" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false"><button>Join</button></form></section>
-<section><h2>Practice on your own</h2><p>A 1v1 against a bot, or you against 10 soldiers. Map: <b id="soloMap"></b></p>
-<div class="row"><button id="bot">Fight a bot</button><select id="skill" aria-label="How good the bot is"><option value="easy">Easy bot</option><option value="regular">Regular bot</option><option value="hard">Hard bot</option></select>
-<button id="squad" class="plain">Fight the squad</button></div></section>
 </div>
 <section id="waiting" hidden><h2>Join code</h2><div id="show"></div>
 <p>On the other PC, open Ironhold, type this code and click Join. The game then opens on both screens.</p>
@@ -82,6 +80,8 @@ const MODES=__MODES__,modeOf=id=>MODES.find(m=>m.id===id);let mode=MODES[0];
 function pick(id){
   mode=modeOf(id)||MODES[0];$(mode.id).checked=true;
   $('modeNote').textContent=mode.note+(mode.sides==='pair'?'':mode.sides==='squad'?' One to four players.':mode.bots?' Up to four players, and bots can fill in.':' Up to four players.');
+  const {bots}=mode.alone;$('skillRow').hidden=!bots;$('skillFor').textContent=bots>1?'Bots when you play alone':'Bot when you play alone';
+  $('aloneNote').textContent='Alone: '+(mode.sides==='teams'?'you and a bot against two bots.':mode.sides==='ffa'?'you against three bots.':mode.sides==='squad'?'just you, with the same rules.':bots?'you against a bot.':'you against all 10 soldiers, with one life and three minutes.');
   drawMap({phase:'idle'});
 }
 for(const group of new Set(MODES.map(m=>m.group))){
@@ -102,7 +102,7 @@ function look(m,n){
   for(const b of $('views').children)b.setAttribute('aria-pressed',b.value===String(n));
 }
 function show(m){
-  on=m;  $('mapName').textContent=$('soloMap').textContent=m.name;$('mapAbout').textContent=m.about||m.note;
+  on=m;  $('mapName').textContent=m.name;$('mapAbout').textContent=m.about||m.note;
   $('views').replaceChildren(...(m.views?[...m.views.map((v,i)=>[v,i+1]),['From above','plan']]:[]).map(([name,n])=>Object.assign(document.createElement('button'),{textContent:name,value:n,type:'button',onclick:()=>look(m,n)})));
   look(m,1);
 }
@@ -113,11 +113,11 @@ for(const m of MAPS){
 }
 try{chosen=MAPS.find(m=>m.id===localStorage.getItem('ironhold-map'))||chosen;}catch{}
 $('map-'+chosen.id).checked=true;{let was='';try{was=localStorage.getItem('ironhold-mode');}catch{}pick(was);}
-// Practice needs no connection, so it is only a page to open. Each room name makes a different yard; its first word can name another map.
+// Playing alone needs no connection or lobby, so it is only a page to open. Each room name makes a different yard; its first word can name another map.
 try{$('skill').value=localStorage.getItem('ironhold-bot')||'easy';}catch{}
-$('bot').onclick=()=>{const bot=$('skill').value;try{localStorage.setItem('ironhold-bot',bot);}catch{}
-  location.href='/index.html?'+new URLSearchParams({localmp:'host',transport:'bot',mode:'pvp',bot,room:(map()==='yard'?'':map()+'-')+'practice-'+Math.random().toString(36).slice(2,10),menu:1});};
-$('squad').onclick=()=>location.href='/index.html?menu=1&map='+map();
+$('skill').onchange=()=>{try{localStorage.setItem('ironhold-bot',$('skill').value);}catch{}};
+$('aloneGo').onclick=()=>{const {bots,query}=mode.alone,match=!!query.localmp;
+  location.href='/index.html?'+new URLSearchParams({...query,...(bots&&{bot:$('skill').value}),...(match?{room:[map()==='yard'?'':map(),'practice',Math.random().toString(36).slice(2,10)].filter(Boolean).join('-')}:{map:map()}),menu:1});};
 $('join').onsubmit=e=>{e.preventDefault();call('join',{code:$('code').value});};
 document.querySelectorAll('.stop').forEach(b=>b.onclick=()=>call('stop'));
 // Coming back here from a match ends that match's connection.
