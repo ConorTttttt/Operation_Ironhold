@@ -89,3 +89,16 @@ test('the sniper is wild unscoped, exact scoped, and never past the spread the h
   assert.ok(a.spread(p)>=.1);a.aim=1;assert.ok(a.spread(p)<.0005);a.aim=0;
   for(let i=0;i<9;i++)a.fired(p);assert.ok(a.spread({...p,vx:7.9,grounded:false})<.5);
 });
+
+test('the crosshair gap is the edge of where shots can land, for one gun of each kind',()=>{
+  const {pelletDirections}=require('./hit-authority.js');
+  const source=html.match(/const spreadPixels = (.+);/)[1],spreadPixels=Function('PI','return '+source)(Math.PI);
+  const height=1080,fov=75;
+  for(const w of WEAPONS){
+    const gap=spreadPixels(w.spreadBase,fov,height);let far=0;
+    for(let seq=0;seq<3000;seq++)for(const d of pelletDirections({seq,playerId:'p1',aim:{x:0,y:0,z:-1},spread:w.spreadBase,pellets:w.pellets}))
+      far=Math.max(far,Math.hypot(d.x,d.y)/-d.z*(height/2)/Math.tan(fov*Math.PI/360));
+    assert.ok(far<=gap*1.0001&&far>gap*.99,`${w.id}: ${far} of ${gap}`);
+  }
+  assert.match(html,/spreadPixels\(currentSpreadMult\(\), camera\.fov, innerHeight\)/);
+});
