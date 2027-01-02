@@ -33,7 +33,7 @@ const C = 2.85, CONTAINERS = [
   [9,0,-39.7,0,2],[9,C,-39.7,2,0],[9,0,-33.3,0,1],[9,0,-15.7,2,2],
   [15.6,0,-32.6,0,0],[15.6,0,-25.75,2,2],[15.6,C,-25.75,0,1],[15.6,0,-15.4,0,1],
   /* the middle, the south and the road */
-  [5.6,0,-5.4,1,0],[15.4,0,-3.6,0,2],[24.5,0,-1.4,3,1],[30.5,0,-13.4,1,0],
+  [5.6,0,-5.4,1,0],[15.4,0,-3.6,0,2],[24.5,0,-1.4,3,1],[32.4,0,-13.4,1,0],
   [3.2,0,33.6,1,2],[9.4,0,39.6,0,0],[-6.2,0,40.2,1,1],[20.5,0,38.4,3,2],[20.5,C,38.4,1,0],[32.4,0,37,1,1],[41.6,0,26,0,0],
   /* aboard: on the hatches */
   [-40.35,DECK+1.1,-18.6,0,0],[-37.35,DECK+1.1,-18.6,2,2],[-40.35,DECK+1.1,-11.5,0,1],[-40.35,DECK+1.1+C,-18.6,0,1],[-37.35,DECK+1.1,12.4,0,0]
@@ -77,6 +77,7 @@ function build(kit){
     glass : std('glass', 0x2b3c46, .12, .10, {transparent:true, opacity:.46, side:THREE.DoubleSide})
   };
   M.plaster.color.multiplyScalar(2.6);
+  for (const k of ['iron','steel','crane','hull','deck','boot','rust']) M[k].userData.matter = 'thick-metal';   // beams, machines and the ship: see multiplayer/materials.js
   for (const [m, n] of [[M.brick,'brick'],[M.sheet,'sheet'],[M.ribbed,'wagon']]) relief.push([m, picture(n+'_n', false)]);
   const ribbed2 = M.ribbed2 = M.ribbed.clone(); ribbed2.name = 'container'; ribbed2.color = sRGB(0x4f7a8f); relief.push([ribbed2, relief.find(r => r[0]===M.ribbed)[1]]);
   const glow = (r,g,b) => new THREE.MeshBasicMaterial({color:new THREE.Color(r,g,b), toneMapped:false, userData:{glows:true}});
@@ -426,7 +427,7 @@ function build(kit){
     sign(['4'], 1.9,2.3, x0-.25,5.6,19, -PI/2, {wear:30}); sign(['IRONHOLD CARGO'], 8.5,1.1, 26,H+.55,z0-.15, PI, {wear:60}); sign(['IRONHOLD CARGO'], 8.5,1.1, 26,H+.55,z1+.15, 0, {wear:60});
     { /* these boxes stand in for the forklift's model */
       const g=mergeGeoms([[1,.7,1.7,.62,0],[1,.07,1.25,2.2,0],[.8,2.5,.14,1.3,1.02]].map(([w,h,d,y,z]) => { const b=new THREE.BoxGeometry(w,h,d); b.translate(0,y,z); return b; })); g.rotateY(-PI/2); g.translate(26.4,0,9.4);
-      const m=new THREE.Mesh(g,MAT.metal); m.castShadow=m.receiveShadow=true; m.userData.standIn='forklift'; scene.add(m); worldSolid.push(m); addCollider(26.28,0,9.4,2.0,2.4,1.1); mapRects.push({x:26.28,z:9.4,w:2,d:1.1,c:CARS}); }
+      const m=new THREE.Mesh(g,MAT.metal); m.castShadow=m.receiveShadow=true; m.userData.standIn='forklift'; m.userData.matter='thick-metal'; scene.add(m); worldSolid.push(m); addCollider(26.28,0,9.4,2.0,2.4,1.1); mapRects.push({x:26.28,z:9.4,w:2,d:1.1,c:CARS}); }
   }
 
   /* =========================================================================
@@ -450,7 +451,7 @@ function build(kit){
     /* pump house */
     const x0=21.4, x1=27.8, z0=-16.6, z1=-11, T=.3; cut('z',x0,z0-.15,z1+.15,0,3.1,T,M.brick,[[-14.8,-13,0,2.4]]); cut('z',x1,z0-.15,z1+.15,0,3.1,T,M.brick,[[-14.6,-12.8,1,2.2]]); cut('x',z0,x0+.15,x1-.15,0,3.1,T,M.brick,[[24.8,26.4,0,2.4]]); cut('x',z1,x0+.15,x1-.15,0,3.1,T,M.brick,[[22.4,24,0,2.4]]);
     trim('z',x0,[-14.8,-13,0,2.4],M.green); trim('z',x1,[-14.6,-12.8,1,2.2],M.white,{bars:3}); trim('x',z0,[24.8,26.4,0,2.4],M.green); trim('x',z1,[22.4,24,0,2.4],M.green);
-    wall(x1-x0+.8,.24,z1-z0+.8, (x0+x1)/2,3.1,(z0+z1)/2, M.tar, {collide:false,ceiling:true}); rod(.5,1.5, 26.6,.75,-12.2, M.green,'z',16); hull(1.1,1.25,1.6, 26.6,0,-12.2, M.green, {map:LOW}); sign(['PUMPS'], 1.8,.5, 24.6,2.75,z1+.17, 0, {back:'#173246',wear:10});
+    wall(x1-x0+.8,.24,z1-z0+.8, (x0+x1)/2,3.1,(z0+z1)/2, M.tar, {collide:false,ceiling:true}); rod(.5,1.5, 27.08,.75,-11.97, M.green,'z',16); hull(1.1,1.25,1.6, 27.08,0,-11.97, M.green, {map:LOW}); sign(['PUMPS'], 1.8,.5, 24.6,2.75,z1+.17, 0, {back:'#173246',wear:10});
     /* pipes on trestles all the way to the ship */
     for (const y of [4.7,5.15]) rod(.15,39, 2,y,-12.4, y>5?M.green:M.steel,'x',12); rod(.15,5, 21.4,4.7,-12.4, M.steel,'x',12); rod(.15,4.6, -17.5,2.5,-12.4, M.steel,'y',12); rod(.15,4.8, -17.5,2.6,-12.1, M.green,'y',12);
     for (const x of [-17.5,-8.8,-1.6,5.3,12.4,20]){ for (const s of [-.6,.6]){ bit(.16,5.4,.16, x,0,-12.4+s, M.iron); hull(.18,5.4,.18, x,0,-12.4+s, M.iron, {ground:false}); } for (const y of [4.45,5.35]) bit(.16,.1,1.4, x,y,-12.4, M.iron); }
@@ -466,7 +467,7 @@ function build(kit){
     for (const [al,at,l] of [['x',z0,N],['x',z1,S],['z',x1,E],['z',x0,W]]) for (const h of l) trim(al,at,h,M.white,{t:.32});
     hull(x1-x0+.4,.2,z1-z0+.4, cx,H,cz, M.wood, {collide:false,ceiling:true}); bit(x1-x0,.1,z1-z0, cx,H-.05,cz, M.wood); for (const s of [-1,1]) look(block(5.2,.1,z1-z0+.8,M.sheet), M.sheet, cx+s*2.35,H+1.0,cz, 0,0,-s*.42);
     for (const z of [z0,z1]){ const g=new THREE.ExtrudeGeometry(new THREE.Shape([[x0,0],[x1,0],[cx,1.92]].map(p => new THREE.Vector2(...p))),{depth:.2,bevelEnabled:false}), uv=g.attributes.uv; for (let i=0;i<uv.count;i++) uv.setXY(i,uv.getX(i)/1.6,uv.getY(i)/1.6); look(g, M.board, 0,H,z-.1); }
-    wall(2.6,.85,.9, -25.6,0,37.2, M.wood, {map:LOW}); pallet(-20,0,40.4,1.2,M.net); crate(-22.6,0,38.4,.1); sign(['NET LOFT'], 2.6,.5, -21.4,3.3,z0-.14, PI, {wear:30});
+    wall(2.6,.85,.9, -25.6,0,37.2, M.wood, {map:LOW}); pallet(-19.53,0,40.89,1.2,M.net); crate(-22.6,0,38.4,.1); sign(['NET LOFT'], 2.6,.5, -21.4,3.3,z0-.14, PI, {wear:30});
     /** A fishing boat ashore on trestles, bows towards -z, turned by quarter turns. */
     function boat(x, z, len, turn, mat){
       const B=1.5, shape=new THREE.Shape(), low=new THREE.Shape(), ring=(s,k,tip) => { const p=[[-B*k*.85,len/2],[B*k*.85,len/2],[B*k,0]]; for (let i=1;i<=8;i++){ const t=i/8; p.push([B*k*Math.cos(t*PI/2)**.8,-len/2*t*tip]); } for (let i=7;i>=0;i--){ const t=i/8; p.push([-B*k*Math.cos(t*PI/2)**.8,-len/2*t*tip]); } p.forEach(([a,b],i) => i ? s.lineTo(a,-b) : s.moveTo(a,-b)); };

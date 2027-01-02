@@ -16,8 +16,9 @@
   /** Host: one fired shot, from the hit check's answer. */
   function describe({tick,seq,weapon,from,aim,spread,pellets}){
     return {tick,seq,weapon,from:{x:from.x,y:from.y,z:from.z},aim:{x:aim.x,y:aim.y,z:aim.z},spread,
-      // Distance to the body each bullet struck, 0 for none.
-      hits:pellets.map(p=>p.status==='hit'?p.distance:0)};
+      // Distance to the body each bullet struck, 0 for none. Only guns with one bullet go through
+      // someone, so any more distances are the people behind, hit by that same bullet.
+      hits:pellets.map(p=>p.status==='hit'?p.distance:0).concat(pellets.length===1?(pellets[0].beyond||[]).map(b=>b.distance):[])};
   }
   /** Host: the shots each snapshot should still carry. */
   class Recent{

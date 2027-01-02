@@ -24,6 +24,7 @@ fieldset{border:0;margin:0;padding:0;min-width:0}legend{padding:0;margin-bottom:
 .map input,.pick input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer;z-index:1}.map input:hover:not(:checked)+span,.pick input:hover:not(:checked):not(:disabled)+span{border-color:var(--ink)}
 /* what to do on it */
 #panel{overflow:auto;background:var(--panel);border-left:1px solid var(--line);padding:20px 24px 14px;display:flex;flex-direction:column}#panel>small{margin-top:auto;padding-top:14px}
+#head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:10px 24px}#career{width:min(330px,100%);padding:9px 13px;border-radius:6px;background:#0c1014cc}#career div{display:flex;justify-content:space-between;gap:10px;align-items:baseline}#career span{font-size:14px;color:var(--soft);font-variant-numeric:tabular-nums}#career progress{display:block;width:100%;height:8px;margin:5px 0 6px;border:0;background:var(--line);accent-color:var(--amber);appearance:none}#career progress::-webkit-progress-bar{background:var(--line)}#career progress::-webkit-progress-value{background:var(--amber)}#career progress::-moz-progress-bar{background:var(--amber)}
 #idle section+section{border-top:1px solid var(--line);margin-top:16px;padding-top:13px}
 #modes{display:flex;flex-wrap:wrap;gap:9px 12px;margin-bottom:12px}.picks{display:flex;flex-wrap:wrap;gap:7px}.pick{position:relative}.pick span{display:block;padding:6px 10px;border:1px solid var(--edge);border-radius:5px;font-weight:600;font-size:14.5px}
 .pick input:checked+span{background:var(--amber);border-color:var(--amber);color:#14171a}.pick input:disabled{cursor:default}.pick input:disabled+span{opacity:.4}#modeNote{min-height:4.35em;margin-bottom:10px}#ways button{flex:1;font-size:17px;padding:12px;white-space:nowrap}#aloneNote{margin:8px 0 0;font-size:14px}
@@ -37,7 +38,8 @@ fieldset{border:0;margin:0;padding:0;min-width:0}legend{padding:0;margin-bottom:
 @media(max-height:640px) and (min-width:901px){.map i{display:none}.map b{padding-bottom:6px}.map img{aspect-ratio:16/6}#view img.plan{padding-bottom:170px}#place.plan :is(#mapAbout,#views){max-width:max(210px,calc(100% - 100vh + 176px))}}
 @media(prefers-reduced-motion:reduce){#view img{animation:none}}
 </style>
-<main><div id="place"><div id="view"></div><h1>OPERATION IRONHOLD</h1>
+<main><div id="place"><div id="view"></div><div id="head"><h1>OPERATION IRONHOLD</h1>
+<div id="career" role="group" aria-label="Your level" hidden><div><b id="careerLevel"></b><span id="careerLeft"></span></div><progress id="careerBar" max="1" aria-label="Progress to the next level"></progress><span id="careerMore"></span></div></div>
 <div><h2 id="mapName"></h2><p id="mapAbout"></p><div id="views" role="group" aria-label="Pictures of this map"></div>
 <fieldset id="mapPick"><legend>Map</legend><div id="maps"></div></fieldset></div></div>
 <div id="panel">
@@ -61,7 +63,7 @@ fieldset{border:0;margin:0;padding:0;min-width:0}legend{padding:0;margin-bottom:
 <p id="lobbyNote" role="status"></p><div class="row" id="starts"><button id="go">Start match</button><button class="plain stop">Leave</button></div></section>
 <section id="busy" hidden><h2 id="busyText"></h2><p id="firewall">If your firewall asks, allow Ironhold on private networks.</p><button class="plain stop">Cancel</button></section>
 <small>Version __BUILD__. Both PCs need the same one. Log: __LOG__</small></div></main>
-<script src="/multiplayer/missions.js"></script>
+<script src="/multiplayer/missions.js"></script><script src="/multiplayer/xp.js"></script>
 <script>
 const $=id=>document.getElementById(id),headers={'x-ironhold':'__TOKEN__'};let leaving=false,calls=0;
 // Only the newest answer is drawn: one from before the last click would undo it on screen for a moment.
@@ -74,6 +76,16 @@ function draw(s){
   $('idle').hidden=!['idle','error'].includes(s.phase);
   $('busy').hidden=!['starting','joining'].includes(s.phase);$('busyText').textContent=s.phase==='joining'?s.back?'Waiting for Player 1 to open the lobby again…':'Connecting to the host…':'Getting ready…';$('firewall').hidden=!!s.back;
   $('error').hidden=s.phase!=='error';$('error').textContent=s.message||'';
+}
+/* The level this player has reached, from the file the app keeps. See multiplayer/xp.js. */
+{
+  const XP=window.IronholdXP,ask=r=>fetch('/api/progress',{headers,...(r&&{method:'POST',body:JSON.stringify(r)})}).then(a=>a.ok?a.json():null),n=v=>v.toLocaleString('en-US'),some=(v,one,many)=>n(v)+' '+(v===1?one:many);
+  let kept=null;try{kept=localStorage;}catch{}
+  new XP.Store({local:kept,ask}).load().then(p=>{
+    const {level,into,need}=XP.levelAt(p.xp),b=p.best;$('career').hidden=!p.xp;
+    $('careerLevel').textContent=`Level ${level} · ${XP.rankOf(level)}`;$('careerLeft').textContent=`${n(need-into)} XP to level ${level+1}`;$('careerBar').value=into/need;
+    $('careerMore').textContent=[some(p.matches,'match','matches'),some(p.kills,'kill','kills'),b.shot&&`longest kill ${b.shot} m`].filter(Boolean).join(' · ');
+  });
 }
 /* The modes, from multiplayer/modes.js. The one chosen last is offered again. */
 const MODES=__MODES__,modeOf=id=>MODES.find(m=>m.id===id);let mode=MODES[0];
