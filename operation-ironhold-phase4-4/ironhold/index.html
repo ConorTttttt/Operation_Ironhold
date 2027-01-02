@@ -298,6 +298,14 @@
   #finale span{display:block;margin-top:7px;font-size:14px;font-weight:700;letter-spacing:.14em;color:#fff;}
   body.finale #hud>:not(#deathCard){visibility:hidden!important;} body.finale .mpStatus{display:none!important;}
   @media (prefers-reduced-motion:reduce){#finale::before,#finale::after,#finale.on div{transition:none;}}
+  /* a knife, two with one bullet, through cover, or after this player's own death: see SPECIAL */
+  #killMsg.special{padding:9px 26px 10px;font-size:25px;color:#fff;background:linear-gradient(90deg,transparent,rgba(8,11,14,.82) 16% 84%,transparent);
+    border:solid transparent;border-width:2px 0;border-image:linear-gradient(90deg,transparent,var(--amber) 22% 78%,transparent) 1;}
+  #killMsg.special i{display:flex;justify-content:center;height:24px;margin-bottom:5px;} #killMsg.special i svg{height:24px;width:auto;}
+  #killMsg.special.show{animation:special 2.6s ease-out;}
+  @keyframes special{0%{opacity:0;transform:translateX(-50%) scale(1.5)}7%{opacity:1;transform:translateX(-50%) scale(.96)}11%{transform:translateX(-50%)}
+    80%{opacity:1}100%{opacity:0;transform:translateX(-50%)}}
+  #hud.dead #killMsg.special{visibility:visible;top:73%;}
   #killMsg.big{font-size:27px;color:var(--amber);} #killMsg.big small{color:#fff;}
 
   /* damage direction */
@@ -1547,19 +1555,34 @@ const SFX = (function(){
     tone({type:'sine',f0:head?1900:1350,dur:.045,gain:.13});
     if (head) tone({type:'sine',f0:2550,dur:.05,gain:.11,delay:.045});
   }
-  /** This player's kill: a sharp snap, a blow you feel and two bright notes, with a third for a headshot.
-      The same however many there are in a row: the user turned down sounds for kill streaks.
-      soft: for when everyone else is being quiet. Past the compressor, so the shot itself doesn't push it down. */
-  function killChime({head, soft, delay=0}={}){
-    const v = soft ? .4 : 1, o = {dry:true};
-    play('kill', {gain:.42*v, vary:.01, lp:600, delay:delay+.03});   // its bell would hide the notes
-    noise({...o,type:'highpass',freq:4300,gain:.26*v,dur:.028,atk:.0005,delay:delay+.03});
-    noise({...o,type:'bandpass',freq:2300,q:1.2,gain:.22*v,dur:.045,atk:.0008,delay:delay+.032});
-    tone({...o,type:'triangle',f0:1047,dur:.10,atk:.001,gain:.20*v,delay:delay+.035});
-    tone({...o,type:'triangle',f0:1568,dur:soft?.12:.20,atk:.001,gain:.23*v,delay:delay+.10});
-    if (soft) return;
-    if (head) tone({...o,type:'triangle',f0:2093,dur:.28,atk:.001,gain:.19,delay:delay+.165});
+  /** Struck metal: partials that don't belong to one note, the high ones dying first. */
+  function clang(freqs, {gain, dur, delay=0, atk=.0008, verb}){
+    freqs.forEach((f, i) => tone({type:'sine',f0:f,f1:f*.997,dur:dur/(1+i*.28),atk,gain:gain/(1+i*.35),delay,verb,dry:true}));
   }
+  /** Everything else steps back for a moment, so that a kill lands over the gun that made it. */
+  function makeRoom(at, much, hold){
+    const g = master.gain, t = T()+at;
+    g.cancelScheduledValues(t); g.setTargetAtTime(much, t, .010); g.setTargetAtTime(1, t+hold, .10);
+  }
+  /** The blow under every kill: a crack and a punch. All of it goes past the compressor, so the shot doesn't push it down. */
+  function blow(at, g, f=165, lp=1400){
+    noise({type:'highpass',freq:3200,gain:.40*g,dur:.030,atk:.0004,delay:at,dry:true});
+    noise({type:'bandpass',freq:1900,sweep:650,q:.8,gain:.50*g,dur:.08,atk:.0006,delay:at,dry:true});
+    play('kill', {gain:.60*g, rate:.92, vary:.01, lp, delay:at, dry:true});
+    tone({type:'sine',f0:f*1.9,f1:f*.42,dur:.20,atk:.0008,gain:.48*g,delay:at,dry:true});
+    tone({type:'triangle',f0:f*2.6,f1:f,dur:.09,atk:.0006,gain:.34*g,delay:at,dry:true});
+  }
+  /** This player's kill, a moment after the shot, which would hide it. The same however many there are in a row: the
+      user turned down sounds for kill streaks. soft: for when everyone else is being quiet. */
+  function killChime({head, soft, delay=0}={}){
+    if (silent()) return;
+    const v = soft ? .38 : 1, d = delay+.07, verb = soft ? 0 : .28;
+    if (!soft) makeRoom(d-.01, .42, .13);
+    blow(d, .95*v); clang([740,1190,1980,3130], {gain:.20*v,dur:.45,delay:d+.006,verb}); // a punch on steel
+    if (head) clang([2640,4010,5480], {gain:.14*v,dur:.5,delay:d+.05,verb});
+  }
+  /** A kill that gets a pop-up of its own. kind: a name in SPECIAL. Still to be chosen: until then it is any other kill. */
+  function specialKill(kind, how){ killChime(how); }
   /** The plate of someone this player shot giving way: a dry crack, then splinters. */
   function armourBreak(){
     play('hit_metal', {gain:.24, rate:1.55, vary:.04, dry:true});
@@ -1630,7 +1653,7 @@ const SFX = (function(){
 
   return { init, setVolume, notice, siren, listen, useGun, gunshot, whizz, radio, dryFire, reloadStep, draw, select,
            pumpSound, boltCycle, caseLand, caseSettle, caseEject, gunDrop, footstep, jumpSound, slide, landSound, impactWall, impactFlesh, slash, stabbed, hitBeep, pin, blast, glass, lampOut, bounce, hiss, kit, ammo,
-           killChime, armourBreak, enemyDeath, death, muffle, daze, grit, heartbeat, damageTaken, alarm, suspend, resume,
+           killChime, specialKill, armourBreak, enemyDeath, death, muffle, daze, grit, heartbeat, damageTaken, alarm, suspend, resume,
            get state(){ return {context:ctx&&ctx.state, voices, missing:Object.entries(SOUNDS)
              .filter(([n,c])=>(buffers[n]||[]).length!==(c||1)).map(([n])=>n)}; },
            scene(){ return ready ? {ctx, into:master, silent:silent()} : null; },       // for assets/war
@@ -1643,7 +1666,7 @@ const SFX = (function(){
                     {weapon:the gun's id, muzzle:Vector3,
                      bullets:[{end:Vector3, kind:'wall'|'body'|'miss'}], hitMe, friend}
      'hurt'         you were hit, once a shot however many pellets: {from:{x,y,z}}
-     'kill'         you killed someone: {victim, head}
+     'kill'         you killed someone: {victim, head, quick, revenge, one, wall, late, knife}; see SPECIAL
      'death'        someone killed you: {killer, head}; OWN DEATH shows and sounds it
    The effects themselves (fxImpactWall, fxImpactFlesh) already make impact sounds. */
 const combatListeners = { 'remote-shot':[], hurt:[], kill:[], death:[] };
@@ -7593,16 +7616,23 @@ const finale = (() => {
   };
 })();
 /** Kills in a row and the last one standing: see callouts.js. */
+/** What makes a kill special, the rarest first. one and wall come from callouts.js. Each has its sound: see SFX.specialKill. */
+const SPECIAL = [
+  ['late', 'FROM THE GRAVE', `<svg viewBox="0 0 24 24" fill="#ffb340"><path d="M5 21V10a7 7 0 0114 0v11zM3 21h18v2H3z"/><path d="M11 8h2v3h3v2h-3v5h-2v-5H8v-2h3z" fill="#12161a"/></svg>`],
+  ['one', 'COLLATERAL', `<svg viewBox="0 0 48 24" fill="#ffb340"><circle cx="17" cy="5" r="4"/><path d="M11 23V14a6 4 0 0112 0v9z"/><circle cx="33" cy="5" r="4"/><path d="M27 23V14a6 4 0 0112 0v9z"/><path d="M0 14.500h41v-3.500l7 5-7 5v-3.500H0z" fill="#fff" stroke="#12161a"/></svg>`],
+  ['wall', 'WALLBANG', `<svg viewBox="0 0 48 24" fill="#ffb340"><path d="M18 0h6v7h-6zM25 0h5v7h-5zM18 8h3v7h-3zM22 8h8v7h-8zM18 16h6v8h-6zM25 16h5v8h-5z"/><path d="M0 10h39V6.500l9 5-9 5V13H0z" fill="#fff" stroke="#12161a"/></svg>`],
+  ['knife', 'KNIFE KILL', KNIFE_ICON]
+];
 const callouts = (() => {
   const {Runs, Standing, Rival} = window.IronholdCallouts, runs = new Runs(), standing = new Standing(), rival = new Rival();
-  let soundsAt = 0;
+  let soundsAt = 0, special = null;       // special: what the kill just named was, until it has sounded
   const me = () => localMP ? localMP.me : 'me';
   return {
     /** A kill, by anyone. Tells the others about a long run. Returns what to say if it was this player's. */
     kill(by, target, soldiers, shot, wall){
       const c = runs.kill(by, target, performance.now(), soldiers, shot, wall);
       if (by===me()) return c;
-      if (c?.one && !soldiers) feedNote(localMP.nameOf(by)+': '+c.title);
+      if (c?.one && !soldiers) feedNote(localMP.nameOf(by)+': COLLATERAL'+(c.one>2 ? ' x'+c.one : ''));
       if (c && c.run>=5 && !soldiers) feedNote(localMP.nameOf(by)+': '+c.run+' KILLS IN A ROW');
       return null;
     },
@@ -7612,15 +7642,21 @@ const callouts = (() => {
     /** The sound of this player's kill. Several at once follow each other. */
     sound(head){
       const now = performance.now(), at = Math.max(now, Math.min(soundsAt, now+360)); soundsAt = at+90;
-      SFX.killChime({head, soft:stealth.on, delay:(at-now)/1000});
+      const how = {head, soft:stealth.on, delay:(at-now)/1000}, kind = special; special = null;
+      if (kind) SFX.specialKill(kind, how); else SFX.killChime(how);
     },
     /** Whoever last killed this player. Only players, and only if there is more than one enemy. */
     rival,
-    /** The large line for this player's kill. plain: what to say when there is nothing to call out. */
-    say(c, detail, plain){
-      if (!c && !plain) return;
-      killMessage(c ? c.title : plain, [c?.detail, detail].filter(Boolean).join(' · '));
-      if (c) $('killMsg').classList.add('big');
+    /** The large line for this player's kill. plain: what to say when there is nothing to call out.
+        more: {knife, late}, what else is special about it. What is special goes first. */
+    say(c, detail, plain, also){
+      const is = {...c, ...also}, name = ([key, words]) => key==='one' && is.one>2 ? words+' x'+is.one : words;
+      const [first, ...more] = SPECIAL.filter(([key]) => is[key]); special = first ? first[0] : null;
+      if (!c && !plain && !first) return;
+      const words = [...more.map(name), c?.title, c?.detail, detail];
+      if (!first) return killMessage(c ? c.title : plain, words.slice(1).filter(Boolean).join(' · ')), void (c && $('killMsg').classList.add('big'));
+      killMessage(name(first), words.filter(Boolean).join(' · '));
+      const icon = document.createElement('i'); icon.innerHTML = first[2]; $('killMsg').prepend(icon); $('killMsg').classList.add('special');
     },
     /** us, foes: the ids still up, in modes where the dead wait. */
     standing(round, us, foes){
@@ -7630,7 +7666,7 @@ const callouts = (() => {
       killMessage(mine ? 'LAST ONE STANDING' : localMP.nameOf(s.last)+' IS THE LAST ONE STANDING', !mine ? '' : foes ? foes.length+(foes.length>1 ? ' ENEMIES LEFT' : ' ENEMY LEFT') : 'STAY ALIVE', false, 'gunMsg');
       if (mine){ SFX.notice(false); SFX.heartbeat(1); }
     },
-    clear(){ runs.clear(); standing.clear(); rival.clear(); }
+    clear(){ runs.clear(); standing.clear(); rival.clear(); special = null; }
   };
 })();
 
@@ -8708,8 +8744,8 @@ function alertToGunfire(radius){
 
 /** The number of a shot whose bullet can go through people, or null. */
 const bulletOf = (gun, shot) => shot!==undefined && GUNS.find(w => w.id===gun)?.flesh ? shot : null;
-/** by: the player who did it, when there are several. gun: as for killFeed(). shot: its number. wall: it came through cover. part: where it landed. */
-function damageEnemy(e, dmg, head, dir, point, by, gun, shot, wall, part = head ? 'head' : 'chest'){
+/** by: the player who did it, when there are several. gun: as for killFeed(). shot: its number. wall: it came through cover. part: where it landed. late: after that player's own death. */
+function damageEnemy(e, dmg, head, dir, point, by, gun, shot, wall, part = head ? 'head' : 'chest', late){
   if (stealth.on) dmg = stealth.harm(e, dmg, gun);
   e.hp -= dmg;
   e.flinch = Math.min(1, e.flinch + (head?0.9:0.55));
@@ -8718,7 +8754,7 @@ function damageEnemy(e, dmg, head, dir, point, by, gun, shot, wall, part = head 
   if (e.state===ST.PATROL){ e.state=ST.ALERT; e.reactT = rand(0.14,0.30); }
   e.p.soldier?.hit(dir, head ? 1.3 : dmg/40);
   if (e.hp<=0){
-    killEnemy(e, head, dir, by, gun, shot, wall, part);
+    killEnemy(e, head, dir, by, gun, shot, wall, part, late);
     return true;
   }
   if (stealth.on) stealth.hurt(e, by);
@@ -8726,7 +8762,7 @@ function damageEnemy(e, dmg, head, dir, point, by, gun, shot, wall, part = head 
   return false;
 }
 
-function killEnemy(e, head, dir, by, gun, shot, wall, part){
+function killEnemy(e, head, dir, by, gun, shot, wall, part, late){
   e.dead = true; e.hp=0; e.state=ST.DEAD; e.deathT=0;
   e.blow = {gun, part, dir, from:localMP ? localMP.whereIs(by||localMP.me) : player.pos};
   e.tag.sprite.visible = false;
@@ -8735,7 +8771,7 @@ function killEnemy(e, head, dir, by, gun, shot, wall, part){
   const c = callouts.kill(localMP ? by||localMP.me : 'me', 'ai-'+e.idx, true, bulletOf(gun, shot), wall);
   finale.saw('ai-'+e.idx, localMP ? by||localMP.me : 'me', [localMP && by ? localMP.nameOf(by) : 'YOU', e.name]);
   points.kill(localMP ? by||localMP.me : 'me', 'ai-'+e.idx, {part:head ? 'head' : '', gun, call:c});
-  callouts.say(c, '');
+  if (!localMP || !by || by===localMP.me) callouts.say(c, '', '', {knife:gun==='knife', late});
   if (survival.on) return survival.fell(e, head, by, gun);
   if (missionGuns.on) missionGuns.fell(e);
   if (head && !localMP) G.headshots++;   // multiplayer credits the shooter, see countHit
@@ -10201,12 +10237,12 @@ const items = (() => {
   const clearLine = (a, b) => { const d = Math.hypot(b.x-a.x,b.y-a.y,b.z-a.z)||1e-6;
     return solid.worldRayDistance(a, {x:(b.x-a.x)/d,y:(b.y-a.y)/d,z:(b.z-a.z)/d}, d)>=d; };
   /** A frag hurts the squad, in the mission and for the host of a co-op match. */
-  function hurtSquad(item, clear=clearLine){
+  function hurtSquad(item, clear=clearLine, late=false){
     const hit = [];
     for (const e of enemies){
       if (e.dead) continue;
       const p = e.obj.position, dmg = Items.blastDamage(item, p, STAND_H, clear);
-      if (dmg>=1) hit.push({target:'ai-'+e.idx, killed:damageEnemy(e, dmg, false, {x:p.x-item.x, y:0, z:p.z-item.z}, null, item.by, 'blast')});
+      if (dmg>=1) hit.push({target:'ai-'+e.idx, killed:damageEnemy(e, dmg, false, {x:p.x-item.x, y:0, z:p.z-item.z}, null, item.by, 'blast', undefined, false, undefined, late)});
     }
     alertToGunfire(34); stealth.noise(item, 34);
     return hit;
@@ -11717,14 +11753,14 @@ const localMP = (() => {
     }
   }
   /** This player killed someone, as confirmed by the host. */
-  function killed({part,target,gun,seq,wall}){
+  function killed({part,target,gun,seq,wall,late}){
     const head=part==='head',victim=mode==='pvp'?nameOf(target):ENEMY_NAMES[Number(String(target).slice(3))]||'HOSTILE';
     if(mode==='coop'&&isHost)return;           // killEnemy() has already said so
     const revenge=callouts.rival.id===target,c=tell(target,me,part,gun,seq,wall);showHitmark(true,head);
     clearTimeout(breaking.get(target));breaking.delete(target); // the kill says it all
-    const how=gun==='barrel'?'EXPLODING BARREL':part==='blast'?'GRENADE':part==='back'?'KNIFE, FROM BEHIND':gun==='knife'?'KNIFE':head?'HEADSHOT':'';
-    callouts.say(c,[c&&revenge&&'REVENGE',how].filter(Boolean).join(' · '),revenge?'REVENGE':mode==='pvp'&&'ENEMY DOWN');
-    emitCombat('kill',{victim,head,quick:callouts.quick,revenge,one:c?.one||0,wall:!!wall});
+    const how=gun==='barrel'?'EXPLODING BARREL':part==='blast'?'GRENADE':part==='back'?'FROM BEHIND':head?'HEADSHOT':'',knife=gun==='knife';
+    callouts.say(c,[(c||knife||late)&&revenge&&'REVENGE',how].filter(Boolean).join(' · '),revenge?'REVENGE':mode==='pvp'&&'ENEMY DOWN',{knife,late});
+    emitCombat('kill',{victim,head,quick:callouts.quick,revenge,one:c?.one||0,wall:!!wall,late:!!late,knife});
   }
   /** This player's shot used up someone's armour, as confirmed by the host. Waits a moment, in case the same shot killed. */
   const breaking=new Map();
