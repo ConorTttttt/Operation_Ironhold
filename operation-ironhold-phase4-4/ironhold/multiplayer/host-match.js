@@ -7,10 +7,10 @@
   const api=factory(dep('IronholdDuo','./duo-core.js'),dep('IronholdHits','./hit-authority.js'),
     dep('IronholdAccuracy','./weapon-accuracy.js'),dep('IronholdNetSnapshot','./net-snapshot.js'),
     dep('IronholdRepeat','./shot-repeat.js'),dep('IronholdLink','./link-health.js'),
-    dep('IronholdRemoteShots','./remote-shots.js'),dep('IronholdArsenal','./arsenal.js'),dep('IronholdItems','./items.js'),dep('IronholdMelee','./melee.js'));
+    dep('IronholdRemoteShots','./remote-shots.js'),dep('IronholdArsenal','./arsenal.js'),dep('IronholdItems','./items.js'),dep('IronholdMelee','./melee.js'),dep('IronholdBreakables','./breakables.js'));
   if(typeof module==='object'&&module.exports)module.exports=api;
   if(typeof window!=='undefined')window.IronholdHostMatch=api;
-})(typeof globalThis!=='undefined'?globalThis:this,function(Duo,Hits,Accuracy,NetSnapshot,Repeat,Link,RemoteShots,Arsenal,Items,Melee){
+})(typeof globalThis!=='undefined'?globalThis:this,function(Duo,Hits,Accuracy,NetSnapshot,Repeat,Link,RemoteShots,Arsenal,Items,Melee,Breakables){
   'use strict';
   const LAG=Hits?.LAG_COMPENSATION;
   function playerActor(id,p,team){const height=p.crouch?1.08:1.72;
@@ -29,6 +29,7 @@
    *   shot(shot)                a joining player fired; see remote-shots.js
    *   blast(item)               a frag went off: hurt the enemies near it, and return
    *                             [{target,killed}] for the ones it hurt
+   *   broke({kind,at,by})       glass, a lamp or a barrel has just broken; see breakables.js
    *   world(core)               extra snapshot fields
    *   ticked(core)              after each tick, before its snapshot is sent
    *   state(core)               the match changed state
@@ -56,9 +57,10 @@
   const LOOK_TICKS=20; // a change of guns goes to everyone in every snapshot for this long
   const AWAY_MS=3000,MAX_SHOTS=8; // the newest shots in one snapshot, so it fits a packet
   class HostMatch{
-    constructor({mode,rules='duel',env,weapons,worldRayDistance,surfaceAt=()=>null,send,hooks={},bufferHost=false,ids=['p1','p2'],host='p1',teams=null,bots=[],standIn=null,rivals=[]}){
+    constructor({mode,rules='duel',env,weapons,worldRayDistance,bulletThrough=null,surfaceAt=()=>null,send,hooks={},bufferHost=false,ids=['p1','p2'],host='p1',teams=null,bots=[],standIn=null,rivals=[],breakables=null}){
       // rivals: bots that bring other guns than the host player, who practises alone.
-      Object.assign(this,{rivals,standIn,stood:new Set(),bots,bufferHost,mode,rules,env,weapons,worldRayDistance,surfaceAt,send,hooks,ids,host,teams});
+      // breakables: {things,setGone} of the map, see breakables.js.
+      Object.assign(this,{breakables,rivals,standIn,stood:new Set(),bots,bufferHost,mode,rules,env,weapons,worldRayDistance,bulletThrough,surfaceAt,send,hooks,ids,host,teams});
       this.quit=new Set();this.clockAt=0;this.clients=ids.filter(id=>id!==host);this.peers=Object.fromEntries(this.clients.map(id=>[id,newPeer()]));
       // In Survival the others also play on, even with two players or alone.
       const waves=!!Duo.RULES[rules]?.waves;
@@ -90,12 +92,14 @@
       this.looks={}; // each player's guns, and the tick they last changed
       this.places=[]; // where everyone stood in the last ticks, newest last
       this.items=new Items.Field({half:this.env.half,ray:this.surfaceAt,onBlast:item=>this.blast(item)});
+      this.broken?.clear();this.round=undefined; // the map itself outlives a match
+      this.broken=new Breakables.Breaker({...this.breakables,onBreak:e=>{if(e.kind==='fuel')this.burst(e);this.hooks.broke?.(e);}});
       this.history=new Hits.HitHistory({maxHistoryTicks:LAG.maxHistoryTicks});
       this.shots=new Hits.ShotAuthority({history:this.history,mode:this.mode,tickRate:60,maxRewindTicks:LAG.maxRewindTicks,
         weapons:this.weapons.map(w=>({id:w.id,rpm:w.rpm,range:w.range,damage:w.damage,
           headMult:w.headMult,lowerMult:w.lowerMult,pellets:w.pellets,magSize:w.magSize,spreadRadians:w.spreadBase,
-          falloffStart:w.falloffStart,falloffRange:w.falloffRange,falloffMin:w.falloffMin})),
-        worldRayDistance:this.worldRayDistance});
+          falloffStart:w.falloffStart,falloffRange:w.falloffRange,falloffMin:w.falloffMin,pierce:w.pierce,flesh:w.flesh})),
+        worldRayDistance:this.worldRayDistance,bulletThrough:this.bulletThrough});
       this.accuracy={};
       for(const id of this.ids){this.accuracy[id]=new Accuracy.AccuracyTracker(this.weapons);
         this.shotInbox[id]=new Repeat.Inbox();this.recentShots[id]=new RemoteShots.Recent();
@@ -117,7 +121,7 @@
         here:this.ids.filter(id=>program(id)||this.peers[id].connected&&this.clockAt-this.peers[id].heardAt<HERE_MS)};
     }
     resume({snapshot,was,shotSeq=0}){
-      const {core}=this;core.restore(snapshot);this.items.restore(snapshot.items);
+      const {core}=this;core.restore(snapshot);this.items.restore(snapshot.items);this.broken.restore(snapshot.broken);this.round=core.play?.r;
       this.lastState=core.state;this.localShotSeq=shotSeq;
       for(const id of this.ids)this.matchGun(id,true);
       // Nobody has been heard yet. A worker's clock starts at nought, so nought would look recent.
@@ -266,7 +270,9 @@
       if(this.ready&&input)core.accept({...input,seq:++this.localSeq},this.host);
       core.step();
       if(core.state==='playing'){
+        if(core.play?.r!==this.round){this.round=core.play?.r;this.broken.clear();} // each round on a whole map
         this.items.step(core.tick);
+        this.broken.step(core.tick,{items:this.items.items,bodies:this.ids.filter(id=>core.players[id].alive&&!core.away.has(id)).map(id=>({id,...core.players[id]}))});
         hooks.stepWorld?.();
         const bodies=[...this.ids.map(id=>playerActor(id,core.players[id],
           mode==='coop'?'allies':'side-'+(core.teams?core.teams[id]:id))),...(hooks.actors?.()||[])];
@@ -330,21 +336,26 @@
         const seen=RemoteShots.describe({tick:core.tick,seq:req.seq,weapon:req.weapon,from,aim,spread,pellets:shot.pellets});
         if(this.many)seen.by=id;
         this.recentShots[id].add(seen);if(id!==this.host)hooks.shot?.(seen);
-        for(const pellet of shot.pellets){
+        const {damage}=this.weapons.find(w=>w.id===req.weapon);
+        for(const {end,reach} of shot.pellets){ // reach: how far it really got, when that is past the first it hit
+          const way={x:end.x-from.x,y:end.y-from.y,z:end.z-from.z},far=Math.hypot(way.x,way.y,way.z)||1;
+          this.broken.shot(from,{x:way.x/far,y:way.y/far,z:way.z/far},reach??far,{damage,by:id,tick:core.tick});
+        }
+        for(const pellet of shot.pellets.flatMap(p=>[p,...p.beyond])){ // and whoever it hit behind them
           if(pellet.status!=='hit')continue;
           const target=pellet.targetId;let hit=false,killed=false,broke=false;
           if(mode==='pvp'&&this.ids.includes(target)){
             ({hit,killed,broke}=this.harm(target,pellet.damage,id));
             if(hit&&target===this.host)hooks.hurt?.({part:pellet.part,seq:req.seq,killed,from,...(killed?{gun:req.weapon}:{}),...(this.many?{by:id}:{})});
           }else if(mode==='coop'&&target.startsWith('ai-')){
-            const result=hooks.hitActor?.(target,pellet,aim,id,req.weapon);hit=!!result;killed=!!result?.killed;if(killed)core.creditKill(id);
+            const result=hooks.hitActor?.(target,pellet,aim,id,req.weapon,req.seq);hit=!!result;killed=!!result?.killed;if(killed)core.creditKill(id);
           }
           if(!hit)continue;
-          const how=killed?{gun:req.weapon}:broke?{broke}:{}; // gun: for the list of kills
+          const how=killed?{gun:req.weapon,...(pellet.wall?{wall:true}:{})}:broke?{broke}:{}; // gun: for the list of kills
           // Everyone hears of a kill; a hit concerns only the two players in it.
           for(const to of this.clients)if(!this.many||killed||to===id||to===target)
             this.send('hit-confirmed',{seq:req.seq,shooter:id,part:pellet.part,target,killed,...how},to);
-          if(killed&&id!==this.host&&target!==this.host)hooks.news?.({shooter:id,target,part:pellet.part,...how});
+          if(killed&&id!==this.host&&target!==this.host)hooks.news?.({shooter:id,target,part:pellet.part,seq:req.seq,...how});
           if(id===this.host)hooks.hit?.({part:pellet.part,seq:req.seq,killed,target,...how});
         }
       }
@@ -366,8 +377,11 @@
         const {hit,killed,broke}=this.harm(target,damage,by);if(hit)hits.push({target,killed,broke});
       }
       hits.push(...(hooks.blast?.(item,clear)||[]));
-      this.tell(hits,{seq,by,from,part:'blast'});
+      this.tell(hits,{seq,by,from,part:'blast',...(item.power?{gun:'barrel'}:{})});
+      this.broken.blast(item,{by,tick:core.tick,clear});
     }
+    /** A barrel went up. Whoever set it off answers for it, like the thrower of a grenade. */
+    burst({at,by,tick}){this.blast(this.items.burst(at,by,tick,Breakables.FUEL.power));}
     /** A knife lands. It hits what was in front of the attacker on their own screen, like a shot. */
     stab(id,p){
       const {core,mode}=this,program=id===this.host||this.bots.includes(id)||this.stood.has(id)||this.rivals.includes(id);
@@ -422,7 +436,7 @@
       if(this.ids.length>NetSnapshot.FULL_UP_TO)world.players=NetSnapshot.brief(world,this.fullFor(to)).players;
       return NetSnapshot.compact({...world,ackSeq:core.lastConsumedSeq[to],matchRevision:this.matchRevision,
         time:core.matchTicks/60,kills:0,ai:[],matchId:this.matchId,over:core.state==='finished',
-        win:this.mode==='pvp'&&core.leaders().includes(this.host),...(shots.length?{shots}:{}),...(this.stood.size?{standIns:this.ids.filter(id=>this.stood.has(id))}:{}),...(this.stood.has(to)?{ackSeq:-1}:{}),...(items.length?{items}:{}),...(['lobby','countdown'].includes(core.state)?this.roll():{}),...this.hooks.world?.(core)},{exactPlayer:to});
+        win:this.mode==='pvp'&&core.leaders().includes(this.host),...(shots.length?{shots}:{}),...(this.stood.size?{standIns:this.ids.filter(id=>this.stood.has(id))}:{}),...(this.stood.has(to)?{ackSeq:-1}:{}),...(items.length?{items}:{}),...(this.broken.mask()?{broken:this.broken.mask()}:{}),...(['lobby','countdown'].includes(core.state)?this.roll():{}),...this.hooks.world?.(core)},{exactPlayer:to});
     }
   }
   return Object.freeze({HostMatch,playerActor});

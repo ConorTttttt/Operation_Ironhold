@@ -13,7 +13,7 @@
  * brief (see multiplayer/net-snapshot.js), and times are counted from the snapshot's own.
  */
 const {isDeepStrictEqual}=require('node:util'),zlib=require('node:zlib');
-const FORMAT=20,GROUP_FORMAT=22,IDS=['p1','p2','p3','p4','p5','p6','p7','p8'],STATES=['lobby','countdown','playing','finished'],{IDS:WEAPONS}=require('../multiplayer/arsenal.js');
+const FORMAT=23,GROUP_FORMAT=24,IDS=['p1','p2','p3','p4','p5','p6','p7','p8'],STATES=['lobby','countdown','playing','finished'],{IDS:WEAPONS}=require('../multiplayer/arsenal.js');
 class Writer{
  constructor(){this.b=[];}
  byte(v){this.b.push(v&255);}
@@ -105,7 +105,7 @@ function putSnapshot(w,s){
  w.uint(s.tick);w.int(s.ackSeq);w.uint(s.matchRevision);group?putId(w,s.matchId):w.text(s.matchId);
  w.uint(STATES.indexOf(s.state)+1);w.uint(s.remainingTicks);w.uint(s.countdownTicks);w.milli(s.time);
  w.uint(s.kills);for(const id of ids)w.uint(s.score[id]);
- w.flags(s.over,s.win,s.mode==='pvp',s.reason!==undefined,s.shots,s.overtime,s.items,s.drops,s.play,s.survival,s.ready&&s.here);
+ w.flags(s.over,s.win,s.mode==='pvp',s.reason!==undefined,s.shots,s.overtime,s.items,s.drops,s.play,s.survival,s.ready&&s.here,s.broken);
  if(s.ready&&s.here)for(const list of [s.ready,s.here])w.flags(...ids.map(id=>list.includes(id))); // in the lobby only
  if(s.reason!==undefined)w.text(s.reason);
  if(s.play)group?putJson(w,s.play):w.text(JSON.stringify(s.play)); // what a mode of its own remembers: see modes.js
@@ -117,6 +117,7 @@ function putSnapshot(w,s){
  // Within a centimetre is plenty for something thrown.
  if(s.items){w.uint(s.items.length);for(const i of s.items){w.uint(i.id*4+i.kind*2+(i.off?1:0));w.uint(i.at);for(const k of ['x','y','z'])w.int(Math.round(i[k]*100));}}
  if(s.drops){w.uint(s.drops.length);for(const d of s.drops){w.uint(d.id*2+(d.ammo?1:0));for(const k of ['gun','kit','skin','mag','reserve','until'])w.uint(d[k]);for(const k of ['x','y','z'])w.int(Math.round(d[k]*100));}}
+ if(s.broken){const b=Buffer.from(s.broken,'hex');w.uint(b.length);w.b.push(...b);} // which panes, lamps and barrels: see breakables.js
  // Survival: the wave, what the ten soldiers carry, and their newest shots.
  if(s.survival){const v=s.survival;for(const k of ['wave','next','left'])w.uint(v[k]);for(const n of v.guns)w.uint(n);
   w.uint(v.fire.length);for(const f of v.fire){w.uint(f.by);w.uint(f.tick);for(const k of ['x','y','z'])w.int(Math.round(f[k]*100));}}
@@ -130,7 +131,7 @@ function getSnapshot(r,group){
   if(standIns){const b=r.flags(count);extra.standIns=ids.filter((_,i)=>b[i]);}}
  const s={...extra,tick:r.uint(),ackSeq:r.int(),matchRevision:r.uint(),matchId:group?readId(r):r.text(),state:STATES[r.uint()-1],
   remainingTicks:r.uint(),countdownTicks:r.uint(),time:r.milli(),kills:r.uint(),score:each(()=>r.uint())};
- const [over,win,pvp,reason,shots,overtime,items,drops,play,survival,lobby]=r.flags(11);Object.assign(s,{over,win,mode:pvp?'pvp':'coop'});
+ const [over,win,pvp,reason,shots,overtime,items,drops,play,survival,lobby,broken]=r.flags(12);Object.assign(s,{over,win,mode:pvp?'pvp':'coop'});
  if(lobby)for(const k of ['ready','here']){const has=r.flags(count);s[k]=ids.filter((_,i)=>has[i]);}
  if(reason)s.reason=r.text();
  if(play)s.play=group?readJson(r):JSON.parse(r.text());
@@ -145,6 +146,7 @@ function getSnapshot(r,group){
   s.items=Array.from({length:n},()=>{const v=r.uint();return {id:Math.floor(v/4),kind:v>>1&1,off:!!(v&1),at:r.uint(),x:r.int()/100,y:r.int()/100,z:r.int()/100};});}
  if(drops){const n=r.uint();if(n>8)throw Error('too many guns on the ground');
   s.drops=Array.from({length:n},()=>{const v=r.uint();return {id:Math.floor(v/2),ammo:!!(v&1),gun:r.uint(),kit:r.uint(),skin:r.uint(),mag:r.uint(),reserve:r.uint(),until:r.uint(),x:r.int()/100,y:r.int()/100,z:r.int()/100};});}
+ if(broken){const n=r.uint();if(n>32)throw Error('too much broken');const at=r.take(n);s.broken=r.b.toString('hex',at,at+n);}
  if(survival){s.survival={wave:r.uint(),next:r.uint(),left:r.uint(),guns:Array.from({length:10},()=>r.uint())};
   const n=r.uint();if(n>6)throw Error('too many shots');s.survival.fire=Array.from({length:n},()=>({by:r.uint(),tick:r.uint(),x:r.int()/100,y:r.int()/100,z:r.int()/100}));}
  return s;
