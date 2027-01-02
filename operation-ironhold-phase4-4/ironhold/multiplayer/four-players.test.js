@@ -142,6 +142,7 @@ test('damaged or made-up group snapshots are refused',()=>{
   for(let i=0;i<raw.length*8;i++){const b=Buffer.from(raw);b[i>>3]^=1<<(i&7);
     assert.doesNotThrow(()=>parse(JSON.stringify({...pack(good),b:b.toString('base64')}),'host','r1','pvp'));}
   assert.ok(parse(JSON.stringify(wire('hit-confirmed',{seq:1,shooter:'p4',target:'p3',part:'head',killed:true})),'host','r1','pvp'));
+  for(const [broke,ok] of [[true,true],['yes',false]])assert.equal(!!parse(JSON.stringify(wire('hit-confirmed',{seq:1,shooter:'p4',target:'p3',part:'head',killed:false,broke})),'host','r1','pvp'),ok);
   assert.equal(parse(JSON.stringify(wire('hit-confirmed',{seq:1,shooter:'p9',target:'p3',part:'head',killed:true})),'host','r1','pvp'),null);
 });
 test('a side is ahead only when no enemy matches it, and gun game plays on until one is',()=>{

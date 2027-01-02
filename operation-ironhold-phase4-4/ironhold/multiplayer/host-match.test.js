@@ -213,3 +213,12 @@ test('someone who chooses to leave ends a match of two at once, and it is not wa
   const lobby=new HostMatch({mode:'pvp',env:flat,weapons:WEAPONS,worldRayDistance:()=>Infinity,send(){}});
   lobby.reset({matchId:'m1',matchRevision:1});lobby.leave();assert.equal(lobby.core.state,'lobby');
 });
+test('the shot that uses up the armour says so once, and a kill does not',()=>{
+  const seen=[],{m,sent}=playing({hooks:{hit:e=>seen.push([!!e.broke,e.killed])}}),{p1,p2}=m.core.players;
+  const fire=seq=>{m.fire({seq,aim:at(eye(p1),chest(p2)),weapon:'rifle'});for(let i=0;i<10;i++)m.tick(cmd());};
+  for(let i=1;i<12&&p2.alive;i++){const had=p2.armor;fire(i);if(p2.alive)assert.equal(seen.at(-1)[0],had>0&&p2.armor===0);}
+  assert.equal(seen.filter(s=>s[0]).length,1);assert.deepEqual(seen.at(-1),[false,true]);
+  assert.deepEqual(sent.filter(s=>s.type==='hit-confirmed').map(s=>!!s.broke),seen.map(s=>s[0]));
+  const b=playing();b.m.core.players.p2.armor=3;b.m.core.players.p2.hp=5;
+  assert.deepEqual(b.m.harm('p2',80,'p1'),{hit:true,killed:true,broke:false});
+});

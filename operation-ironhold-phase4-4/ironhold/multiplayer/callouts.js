@@ -1,5 +1,5 @@
 /* What is called out during a match: kills in quick succession, kills in a row without dying,
- * and being the last one standing. It only counts what each PC is told anyway. Words, no voices.
+ * being the last one standing, and who there is to get back at. It only counts what each PC is told anyway. Words, no voices.
  */
 (function(root,factory){
   const api=factory();
@@ -26,6 +26,8 @@
       return {run,quick,title:quick?QUICK[quick]||quick+' QUICK KILLS':row,detail:quick?row:''};
     }
     died(id){delete this.by[id];}
+    /** How many `id` has killed in quick succession, as of their last kill. */
+    quick(id){return this.by[id]?.quick||1;}
   }
   /** Watches how many of each side are still up, where the dead stay dead for a while. */
   class Standing{
@@ -41,5 +43,14 @@
       return mine?{last:us[0]}:theirs?{foe:foes[0]}:null;
     }
   }
-  return Object.freeze({QUICK_MS,Runs,Standing});
+  /** Whoever last killed this player, until this player gets them back. id: theirs, or null. */
+  class Rival{
+    constructor(){this.clear();}
+    clear(){this.id=null;}
+    kill(me,by,target,isFriend){
+      if(target===me){if(by&&by!==me&&!isFriend(by))this.id=by;}
+      else if(by===me&&target===this.id)this.id=null;
+    }
+  }
+  return Object.freeze({QUICK_MS,Runs,Standing,Rival});
 });
