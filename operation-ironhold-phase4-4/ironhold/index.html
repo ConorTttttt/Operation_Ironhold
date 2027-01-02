@@ -274,6 +274,19 @@
   @keyframes died{from{opacity:0;transform:scale(1.25)}to{opacity:1;transform:none}}
   #hud.dead :is(#cross,#dmgDirs,#killMsg,#vitals,#slots,#ammo,#healBar,#takeBar,#ammoGot,#fragWarn){visibility:hidden;}
 
+  /* the last kill of a match: see FINAL KILL */
+  #finale{position:absolute;inset:0;z-index:18;pointer-events:none;visibility:hidden;}
+  #finale::before,#finale::after{content:"";position:absolute;left:0;right:0;height:11%;background:#000;transition:transform .35s ease-out;}
+  #finale::before{top:0;transform:translateY(-100%);} #finale::after{bottom:0;transform:translateY(100%);}
+  #finale.on{visibility:visible;} #finale.on::before,#finale.on::after{transform:none;}
+  #finale div{position:absolute;left:0;right:0;bottom:14%;text-align:center;text-shadow:0 2px 9px #000,0 0 3px #000;opacity:0;}
+  #finale.on div{opacity:1;transition:opacity .3s .15s;}
+  #finale strong{display:block;font-size:30px;line-height:1.1;font-weight:900;letter-spacing:.24em;padding-left:.24em;color:var(--amber);}
+  #finale span{display:block;margin-top:7px;font-size:14px;font-weight:700;letter-spacing:.14em;color:#fff;}
+  body.finale #hud>:not(#deathCard){visibility:hidden!important;} body.finale .mpStatus{display:none!important;}
+  @media (prefers-reduced-motion:reduce){#finale::before,#finale::after,#finale.on div{transition:none;}}
+  #killMsg.big{font-size:27px;color:var(--amber);} #killMsg.big small{color:#fff;}
+
   /* damage direction */
   #dmgDirs{position:absolute;left:50%;top:50%;width:0;height:0;}
   .dmgArc{position:absolute;left:-160px;top:-160px;width:320px;height:320px;opacity:0;}
@@ -773,6 +786,7 @@
   <div class="keys-end"><button type="button" class="btn" id="keysReset">RESET KEYS</button><button type="button" class="btn" id="keysDone">DONE</button></div>
 </div>
 
+<div id="finale" role="status" aria-live="polite"><div><strong></strong><span></span></div></div>
 <div class="screen hide" id="endScreen">
   <div class="eyebrow" id="endTag">MISSION REPORT</div>
   <div class="title" id="endTitle">MISSION FAILED</div>
@@ -838,6 +852,8 @@
 <script src="multiplayer/link-health.js"></script>
 <script src="multiplayer/remote-shots.js"></script>
 <script src="multiplayer/footfalls.js"></script>
+<script src="multiplayer/finale.js"></script>
+<script src="multiplayer/callouts.js"></script>
 <script src="multiplayer/map-seed.js"></script>
 <script src="multiplayer/map-collision.js"></script>
 <script src="multiplayer/spawn-points.js"></script>
@@ -7226,6 +7242,112 @@ const ownDeath = (() => {
 })();
 
 /* =========================================================================
+   FINAL KILL — a match that ends on a kill shows it in slow motion before the
+   report: the camera goes down the line of the shot and comes close to whoever
+   fell. Whoever it was sees their own death slowed down instead. The match is
+   already over, and each PC only slows its own picture. See finale.js.
+   ========================================================================= */
+const finale = (() => {
+  const {FINALE, rateAt, byKill, view} = window.IronholdFinale, calm = matchMedia('(prefers-reduced-motion: reduce)');
+  const at = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3(), q = new THREE.Quaternion(), look = new THREE.Matrix4();
+  let last = null;                        // {target, by, names, at}: the newest kill, in any mode
+  let done = null, t = 0, rate = 1, shownAt = 0, waiting = false, own = false, path = null, body = null, startQ = null, startFov = 0;
+  const clear = (p, to) => { a.copy(p); b.subVectors(to, p); const far = b.length(); shootRay.set(a, b.divideScalar(far||1)); shootRay.far = far; return !shootRay.intersectObjects(worldSolid, false).length; };
+  /** Where a player or soldier is drawn. */
+  const placeOf = id => localMP ? localMP.placeOf(id) : id===null ? null : id==='me' ? player.pos : enemies[+String(id).slice(3)]?.obj.position;
+  const fresh = () => last && perfNow-last.at<FINALE.recentMs;
+  const isMe = id => id===(localMP ? localMP.me : 'me'), enemyOf = id => String(id).startsWith('ai-');
+  function open(){
+    waiting = false; own = isMe(last.target);
+    const [strong, span] = $('finale').firstChild.children;
+    strong.textContent = !localMP || localMP.mode==='pvp' || enemyOf(last.target) ? 'FINAL KILL' : own ? '' : 'LAST ONE DOWN'; span.textContent = own ? '' : last.names.join('  ▸  ');   // the card says who it was
+    $('finale').classList.add('on'); document.body.classList.add('finale');
+    SFX.heartbeat(1);
+    if (own) return ownDeath.thenReport(() => {});          // its own camera, and its card
+    ownDeath.clear(); SFX.muffle(true); G.lowPulse = G.dmgFlash = 0;
+    const p = placeOf(last.target), by = last.by===null ? null : placeOf(last.by), mine = isMe(last.by);
+    if (!p) return;
+    body = {x:p.x, y:p.y, z:p.z};
+    path = view({body, eye:mine ? camera.position.clone() : by && {x:by.x, y:by.y+1.55, z:by.z}, mine, clear});
+    startQ = mine ? camera.quaternion.clone() : null; startFov = camera.fov;
+  }
+  function close(){
+    $('finale').classList.remove('on'); document.body.classList.remove('finale');
+    done = path = body = last = null; rate = 1; waiting = false;
+  }
+  return {
+    get on(){ return !!done; }, get rate(){ return rate; },
+    /** Someone was killed. by: null for a soldier or the charge. names: who did it, and who it was. */
+    saw(target, by, names){ if (!last || last.target!==target || perfNow-last.at>1000) last = {target, by, names, at:perfNow}; },
+    /** The match is over. Returns false if there is no last kill to show; otherwise show() follows. */
+    start(show, win){
+      if (localMP ? localMP.survival && localMP.matchReason()!=='squad-eliminated' || !byKill(localMP.matchReason()) : !win) return false;
+      if (localMP) localMP.tellRest();
+      if (!fresh() && !localMP) return false;
+      done = show; t = 0; shownAt = perfNow; rate = rateAt(0);
+      if (fresh()) open(); else waiting = true;
+      return true;
+    },
+    /** dt: this frame's seconds, and how long it really took, so that a slow PC isn't kept waiting for the report.
+        Returns how much of it passes on the screen. */
+    step(dt, real = dt){
+      if (!done) return dt;
+      real = Math.min(real, .5); t += real;
+      if (waiting && fresh()){ t = 0; open(); }
+      if (waiting && t*1000>FINALE.waitMs){ const show = done; close(); ownDeath.thenReport(show); return dt; }
+      if (!waiting && t>=FINALE.seconds){ const show = done; close(); show(); return dt; }
+      rate = rateAt(t); shownAt += real*1000*rate;
+      if (localMP) localMP.coast(shownAt);
+      return dt*rate;
+    },
+    /** Puts the camera in its place, after everything else has had its say. */
+    frame(){
+      if (!done || waiting || own || !body) return;
+      vmRoot.visible = false;
+      if (!path) return;
+      if (path.line) for (const tr of TRACERS) tr.mesh.visible = false;   // it would fill the picture
+      const k = calm.matches ? 1 : easeInOutCubic(clamp(t/(startQ ? 1.15 : 2.2), 0, 1));
+      camera.position.lerpVectors(a.copy(path.from), b.copy(path.to), k);
+      at.set(body.x, body.y+lerp(1.15, .55, easeInOutCubic(clamp((t-.7)/1.8, 0, 1))), body.z);
+      look.lookAt(camera.position, at, camera.up); q.setFromRotationMatrix(look);
+      if (startQ && !calm.matches) camera.quaternion.copy(startQ).slerp(q, easeInOutCubic(clamp(t/.55, 0, 1))); else camera.quaternion.copy(q);
+      camera.fov = calm.matches ? FINALE.fov : lerp(startQ ? startFov : BASE_FOV, FINALE.fov, k); camera.updateProjectionMatrix();
+    },
+    clear(){ if (done) SFX.muffle(false); close(); }
+  };
+})();
+/** Kills in a row and the last one standing: see callouts.js. */
+const callouts = (() => {
+  const {Runs, Standing} = window.IronholdCallouts, runs = new Runs(), standing = new Standing();
+  const me = () => localMP ? localMP.me : 'me';
+  return {
+    /** A kill, by anyone. Tells the others about a long run. Returns what to say if it was this player's. */
+    kill(by, target, soldiers){
+      const c = runs.kill(by, target, performance.now(), soldiers);
+      if (c && by===me()) return c;
+      if (c && c.run>=5 && !soldiers) feedNote(localMP.nameOf(by)+': '+c.run+' KILLS IN A ROW');
+      return null;
+    },
+    died:id => runs.died(id),
+    /** The large line for this player's kill. plain: what to say when there is nothing to call out. */
+    say(c, detail, plain){
+      if (!c && !plain) return;
+      killMessage(c ? c.title : plain, [c?.detail, detail].filter(Boolean).join(' · '));
+      if (c){ $('killMsg').classList.add('big'); SFX.notice(true); }
+    },
+    /** us, foes: the ids still up, in modes where the dead wait. */
+    standing(round, us, foes){
+      const s = standing.update(round, us, foes); if (!s) return;
+      if (s.foe) return killMessage('ONE ENEMY LEFT', '', false, 'gunMsg');
+      const mine = s.last===me();
+      killMessage(mine ? 'LAST ONE STANDING' : localMP.nameOf(s.last)+' IS THE LAST ONE STANDING', !mine ? '' : foes ? foes.length+(foes.length>1 ? ' ENEMIES LEFT' : ' ENEMY LEFT') : 'STAY ALIVE', false, 'gunMsg');
+      if (mine){ SFX.notice(false); SFX.heartbeat(1); }
+    },
+    clear(){ runs.clear(); standing.clear(); }
+  };
+})();
+
+/* =========================================================================
    Crosshair — marks around the circle that the next shot can land in: four lines
    that start on its edge, or the circle itself. The gap is the gun's real spread
    in every style; style, colour and size are the player's choice and never touch
@@ -8272,6 +8394,9 @@ function killEnemy(e, head, dir, by, gun){
   e.tag.sprite.visible = false;
   rebuildHitMeshes();
   G.kills++;
+  const c = callouts.kill(localMP ? by||localMP.me : 'me', 'ai-'+e.idx, true);
+  finale.saw('ai-'+e.idx, localMP ? by||localMP.me : 'me', [localMP && by ? localMP.nameOf(by) : 'YOU', e.name]);
+  callouts.say(c, '');
   if (survival.on) return survival.fell(e, head, by, gun);
   if (missionGuns.on) missionGuns.fell(e);
   if (head && !localMP) G.headshots++;   // multiplayer credits the shooter, see countHit
@@ -10423,7 +10548,7 @@ const stealth = (() => {
    19. GAME FLOW
    ========================================================================= */
 function resetWorldState(){
-  ownDeath.clear();
+  ownDeath.clear(); finale.clear(); callouts.clear();
   if (localMP) localMP.returnGuns(); else missionGuns.clear();
   ground.clear();
   for (const w of WEAPONS){ w.mag=w.magSize; w.res=w.reserve; w.spread=w.spreadBase; w.semi=false;
@@ -10792,7 +10917,8 @@ function endGame(win){
   const secs = Math.floor(G.elapsed);
   $('sTime').textContent = Math.floor(secs/60)+':'+String(secs%60).padStart(2,'0');
   const show = () => { UI.hud.classList.remove('on'); es.classList.remove('hide'); SFX.muffle(false); SFX.alarm(win); };
-  if (localMP) ownDeath.thenReport(show); else show();
+  if (finale.start(show, win)){ /* the report follows */ }
+  else if (localMP) ownDeath.thenReport(show); else show();
   if(localMP?.isHost) localMP.broadcastEnd(win);
   $('skinNews').textContent = '';
   if(localMP && !localMP.solo) skinProgress.afterMatch();
@@ -11032,7 +11158,7 @@ const localMP = (() => {
        a deep squat that puts the model's head on the crouched head hitbox. */
     let crouchPose=0,crouchPosedAt=0;
     function poseCrouch(crouching){
-      const now=performance.now(),dt=Math.min(.1,(now-crouchPosedAt)/1000);crouchPosedAt=now;
+      const now=performance.now(),dt=Math.min(.1,(now-crouchPosedAt)/1000)*finale.rate;crouchPosedAt=now;
       crouchPose=damp(crouchPose,crouching?1:0,40,dt);
       parts.body.position.y=-CROUCH_DROP*crouchPose;tag.sprite.position.y=1.93-CROUCH_DROP*crouchPose;
       for(const leg of parts.legs){leg.hip.rotation.x=CROUCH_BEND*crouchPose;leg.knee.rotation.x=-CROUCH_BEND*crouchPose;}
@@ -11047,7 +11173,7 @@ const localMP = (() => {
     /** The modelled soldier: walks with the avatar while it lives, and falls where it dies. */
     function showBody(p){
       const s=parts.soldier;if(!s)return;
-      const now=performance.now(),dt=Math.min(.1,(now-bodyAt)/1000);bodyAt=now;
+      const now=performance.now(),dt=Math.min(.1,(now-bodyAt)/1000)*finale.rate;bodyAt=now;
       if(!p){s.root.visible=false;return;}
       if(p.alive){
         if(s.dead||bodyShown!==p.lifeId){s.reset();if(s.weapon)s.weapon.object.visible=true;}
@@ -11055,7 +11181,7 @@ const localMP = (() => {
       }else if(!s.dead){
         if(bodyShown===null){s.root.visible=false;return;} // never seen alive
         s.die({x:s.pos.x-camera.position.x,z:s.pos.z-camera.position.z});
-        if(G.running&&!missing(world()).includes(id))SFX.enemyDeath(s.pos); // not for someone who only left
+        if((G.running||finale.on)&&!missing(world()).includes(id))SFX.enemyDeath(s.pos); // not for someone who only left
         if(!gunGameOn&&s.weapon)s.weapon.object.visible=false; // it lies on the ground for everyone: see `ground`
       }
       const hp=p.pose?.hp;
@@ -11065,7 +11191,7 @@ const localMP = (() => {
       const stabs=p.alive&&!!p.pose?.stabbing;if(stabs&&!stabbing)SFX.slash(s.pos.clone().setY(s.pos.y+1.3));stabbing=stabs;
       const held=GUNS[p.pose?.gun]||GUNS[0];s.update({...p,...p.pose,reloadSeconds:fitOf(held,p.pose?.kit).reloadTime||held.base.reloadTime},dt);
     }
-    const self={id,friend,name,avatar,parts,timeline,tickView,incoming,bubble,showAvatar,showTag,drawShots,mayBeFull:true,
+    const self={id,friend,name,avatar,tag,parts,timeline,tickView,incoming,bubble,showAvatar,showTag,drawShots,mayBeFull:true,
       clear(){timeline.clear();tickView.clear();incoming.clear();mapShots.delete(id);}};
     return self;
   }
@@ -11100,8 +11226,8 @@ const localMP = (() => {
   function killed({part,target,gun}){
     const head=part==='head',victim=mode==='pvp'?nameOf(target):ENEMY_NAMES[Number(String(target).slice(3))]||'HOSTILE';
     if(mode==='coop'&&isHost)return;           // killEnemy() has already said so
-    tell(target,me,part,gun);showHitmark(true);
-    if(mode==='pvp')killMessage('ENEMY DOWN',part==='blast'?'GRENADE':part==='back'?'KNIFE, FROM BEHIND':gun==='knife'?'KNIFE':head?'HEADSHOT':'');
+    const c=tell(target,me,part,gun);showHitmark(true);
+    callouts.say(c,part==='blast'?'GRENADE':part==='back'?'KNIFE, FROM BEHIND':gun==='knife'?'KNIFE':head?'HEADSHOT':'',mode==='pvp'&&'ENEMY DOWN');
     emitCombat('kill',{victim,head});
   }
   /** A kill between two other players. */
@@ -11112,7 +11238,10 @@ const localMP = (() => {
   const lifeOf=id=>world()?.players?.[id]?.lifeId;
   function tell(target,by,part,gun){
     const soldier=soldierOf(target);if(!soldier)toldLife[target]=lifeOf(target);
+    finale.saw(target,by,[nameOf(by),soldier||nameOf(target)]);
+    const c=callouts.kill(by,target,!!soldier);
     killFeed(soldier||nameOf(target),part==='head',nameOf(by),!soldier&&isFriend(target),part==='blast'?'blast':gun);
+    return c;
   }
   /** Soldiers and the charge kill without the host saying so: only the death itself shows it. */
   function tellRest(now=Infinity){       // without a time: the match is over, so don't wait
@@ -11121,9 +11250,9 @@ const localMP = (() => {
       const p=w.players[id];
       if(p.alive||missing(w).includes(id)||toldLife[id]===p.lifeId){delete deadSince[id];continue;}
       if(now-(deadSince[id]??=now)<250)continue; // word of a player's kill may still be on its way
-      delete deadSince[id];toldLife[id]=p.lifeId;
+      delete deadSince[id];toldLife[id]=p.lifeId;callouts.died(id);
       const e=shotBy[id],charge=own?.id==='charge',killer=charge?'THE CHARGE':mode==='coop'?e?.name||'A SOLDIER':'';if(!killer)continue;
-      const gun=charge?'blast':GUNS[e?.gun]?.id;
+      const gun=charge?'blast':GUNS[e?.gun]?.id;finale.saw(id,null,[killer,nameOf(id)]);
       killFeed(nameOf(id),false,killer,isFriend(id),gun);if(id===me)ownDeath.killedBy(killer,charge?undefined:gun);
     }
   }
@@ -11235,6 +11364,20 @@ const localMP = (() => {
     }
     if(view<Infinity)shown={view,players};
   }
+  /** Who is still up, where the dead stay dead for a round, a wave or the match. */
+  function watchStanding(){
+    const w=world(),charge=own?.id==='charge';if(w?.state!=='playing'||mode!=='coop'&&!charge||charge&&w.play?.ph==='rest')return;
+    const up=ids.filter(id=>w.players[id].alive);
+    callouts.standing(charge?w.play?.r:0,up.filter(isFriend),charge?up.filter(id=>!isFriend(id)):null);
+  }
+  /** The match is over and nothing more is played. Draw the others up to their last moment; now may pass slowly. */
+  function coast(now){
+    if(inWorker)showOthers(o=>o.tickView.sample(now));
+    else if(isHost)for(const o of others){if(isAway(o.id))continue;o.drawShots(hostCore.tick);o.showAvatar({...hostCore.players[o.id],pose:stability.poseOf(hostCore.players[o.id],hostCore.tick)});}
+    else showOthers(o=>{const p=o.timeline.sample(now);return p&&{view:p.view,player:p};});
+    for(const o of others){o.tag.sprite.visible=false;o.bubble.visible=false;}
+  }
+  const placeOf=id=>id===me?player.pos:String(id).startsWith('ai-')?enemies[+id.slice(3)]?.obj.position:other(id)?.avatar.position;
   function presentation(now){
     if(isClient&&snap&&G.started&&!G.over){
       showOthers(o=>{const p=o.timeline.sample(now);return p&&{view:p.view,player:p};});
@@ -11247,11 +11390,11 @@ const localMP = (() => {
     }
     if(inWorker)showOthers(o=>o.tickView.sample(now));
     else if(isHost)for(const o of others)o.drawShots(hostCore.tick);
-    if(G.started&&!G.over)tellRest(now);
+    if(G.started&&!G.over){tellRest(now);watchStanding();}
     for(const o of others)o.showTag(now);
     showProtection();drawMode(now);refreshLifeNotice(now);updatePerf(now);
   }
-  const status=document.createElement('div');
+  const status=document.createElement('div');status.className='mpStatus';
   status.style.cssText='position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:50;padding:9px 15px;color:#e5f6ff;background:rgba(0,14,21,.88);border:1px solid #3d7888;border-radius:5px;font:12px/1.4 monospace;pointer-events:none;text-align:center';
   if(!solo)document.body.appendChild(status);
   const showStatus=s=>{if(solo)return;status.style.display='';status.textContent=`${useMoQ?'MoQ NATIVE (EXPERIMENTAL)':useGateway?'PHASE 4 LAN DIAGNOSTIC':'PHASE 3.5'} ${gunGameOn?'GUN GAME':own?own.name.toUpperCase():mode.toUpperCase()} | ${role.toUpperCase()} | ${s} | ${useMoQ?'REQUIRES VERIFIED NATIVE DRIVER':useGateway?'WS TEST, NOT MOQ':'LOCAL TABS ONLY'}`;};
@@ -11629,6 +11772,8 @@ const localMP = (() => {
       }
       if(m.type==='snapshot')applySnapshot(m.snapshot);
       const blast=m.type==='hit-confirmed'&&Items.isBlast(m.seq)&&snap?.items?.find(i=>Items.blastSeq(i.id)===m.seq);
+      // Word of the last kill may come just after word of the end.
+      if(m.type==='hit-confirmed'&&m.killed&&!G.started)finale.saw(m.target,m.shooter,[nameOf(m.shooter),soldierOf(m.target)||nameOf(m.target)]);
       if(m.type==='hit-confirmed'&&m.shooter===me&&m.target===me&&G.started)hurt({seq:m.seq,part:m.part,killed:m.killed,from:blast,by:me});
       else if(m.type==='hit-confirmed'&&m.shooter===me&&m.seq>0){
         markHit(m.part,m.seq);if(m.gun==='knife')knifeLanded(m.target);if(!Items.isBlast(m.seq))countHit(m);if(m.killed)killed(m);
@@ -11940,7 +12085,7 @@ const localMP = (() => {
     document.querySelector('.slug.br').textContent=`GUN GAME · 0${ruleSet.matchTicks/3600}:00 ON THE CLOCK`;
   }
   return {get role(){return role;},life:()=>lifeNow,tellRest,fell:()=>world()?.players?.[me]?.alive===false,get hostId(){return hostId;},mode,solo,own,hud:()=>modeUI?.shown,using:()=>usingNow()||wantsUse(),gunGame:gunGameOn,winKills,scores,foes:foesNow,isDraw,group:many?(survivalOn?'survival':teams?'teams':'ffa'):null,standings,get isHost(){return isHost;},get isClient(){return isClient;},others,laserUsers,step,reset,showLobby,requestReload,requestThrow,requestTake,returnGuns,canRearm,rearm,drops:()=>(isHost?hostCore:snap)?.drops||[],myState:()=>(prediction||hostCore)?.players[me],onClientFired:fire,
-    onLocalFired:fire,requestStab,markHit,shown:()=>shown,requestJump,targetForEnemy,presentation,drawMarks,recordFrame:ms=>frameMs.add(ms),recordScript:ms=>scriptMs.add(ms),
+    onLocalFired:fire,requestStab,markHit,shown:()=>shown,requestJump,targetForEnemy,presentation,coast,placeOf,drawMarks,recordFrame:ms=>frameMs.add(ms),recordScript:ms=>scriptMs.add(ms),
     isPlaying,inMatch:()=>enteredMatch||isPlaying(),leave,deserted,viewPos:()=>localView.sample(fixedClock.alpha),
     remoteState:()=>(isHost?hostCore:snap)?.players[others[0]?.id],nameOf,me,core:()=>hostCore,
     survival:survivalOn,world,count,survivalState:()=>isHost?survival.state(hostCore):snap?.survival,tick:()=>(isHost?hostCore:snap)?.tick||0,
@@ -12416,6 +12561,7 @@ function frame(now){
   adaptive(rawFrameMs/1000, drawTime.ms);
   if(localMP)localMP.recordFrame(rawFrameMs);
 
+  dt = finale.step(dt, rawFrameMs/1000);              // slower during the last kill
   controller.poll(dt);
   const mdx = mouseDX, mdy = mouseDY;
 
@@ -12472,6 +12618,7 @@ function frame(now){
   FX.update(dt); VMFX.update(dt);
   updateCrosshair(dt);
   ownDeath.frame(dt);
+  finale.frame();
   updateDmgArcs(dt);
   if (localMP && G.started && !G.over) localMP.drawMarks();
 
@@ -12490,7 +12637,7 @@ function frame(now){
   if (mapAccum > 0.055){ mapAccum = 0; if (G.started) drawMinimap(); }
 
   /* damage / low-health post uniforms */
-  G.dmgFlash = damp(G.dmgFlash, 0, 4.2, dt);
+  G.dmgFlash = damp(G.dmgFlash, 0, 4.2, dt/finale.rate);
   const lowOn = G.running && !player.dead && player.hp>0 && player.hp<=LOW_HEALTH;
   const near = lowOn ? clamp((LOW_HEALTH-player.hp)/(LOW_HEALTH-10), 0, 1) : 0;   // 1 from 10 health down
   G.lowPulse = damp(G.lowPulse, lowOn ? .5+.5*near : 0, 3, dt);
