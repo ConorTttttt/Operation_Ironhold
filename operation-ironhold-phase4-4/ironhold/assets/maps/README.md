@@ -27,6 +27,10 @@ groups such as `sun` or `fog` can be given in part. `build(kit)` puts the map to
 - Small loose things such as traffic cones and small cardboard boxes are only to look at: a mesh, without a collider and not in `kit.groundMesh`.
 - Colliders never turn with an object. For one that stands at an angle, use
   `kit.addTurned(x, z, turn, x0, x1, z0, z1, height)`, which follows its outline with small boxes.
+- Mark every way through with `kit.wayThrough('x' or 'z', at, [from, to, bottom, top], thickness, {sill})`: green edges, and a
+  green line on the minimap. `sill` is for a window one climbs through. Anything that looks like a way through but isn't gets
+  red and white boards from `kit.noWay`. A window nobody can use gets bars or glass. Then run `tools/check-openings.cjs`,
+  which tries them all with the game's own movement.
 - Use `kit.rng()`, `kit.rand()` and `kit.pick()`, never `Math.random()`, for anything solid. They give everyone in a room
   the same numbers.
 - Add `{x, z, w, d, c}` to `kit.mapRects` for what belongs on the minimap. Soldiers and bots also take cover behind these.

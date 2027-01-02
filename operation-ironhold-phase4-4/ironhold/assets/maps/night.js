@@ -47,7 +47,7 @@ const POOLS = [[10.8,-3.5,2.2],[12.0,11.5,1.5],[-12,18.5,3.0],[-20.5,12.5,2.6],[
   [12.5,-22,2.4],[26.2,-25.5,2.5],[-28.6,-12,1.5],[-28.5,0.5,1.4],[-16,-27,2.5],[-24,-25,2.6],[2.9,20.5,1.8],[-2.9,25.8,1.9],[3.0,-15.5,1.3],[-3,-3,1.1],[3,7.5,1.2],[10.4,-26.5,2.0],[12.2,18.3,1.3]];
 
 function build(kit){
-  const {THREE, scene, MAT, TEX, HALF, colliders, worldSolid, groundMesh, ceilMesh, mapRects, extraShadows,
+  const {THREE, scene, MAT, TEX, HALF, wayThrough, noWay, colliders, worldSolid, groundMesh, ceilMesh, mapRects, extraShadows,
          addCollider, mergeGeoms, metreUVs, sRGB, plainTex, loadPicture, finishTex, cvs, relief} = kit;
   const {seededRandom} = window.IronholdMapSeed;
   const PI = Math.PI, V3 = (x,y,z) => new THREE.Vector3(x,y,z);
@@ -319,6 +319,7 @@ function build(kit){
       for (const e of [-1,1]) hull(W,y1-P,t, x,P,z+e*(half-.05), paint, {ground:false});
       hull(W,.30,len, x,P-.30,z, M.wood, {collide:false}); addCollider(x,0,z,W,P,len);
       hull(W,.34,len, x,y1,z, M.tar, {collide:false, ceiling:true}); addCollider(x,y1,z,W,.3,len);
+      for (const s of [-1,1]) wayThrough('z',x+s*(W/2-.05),[z-DOOR/2,z+DOOR/2,P,y1],.12);
       mapRects.push({x,z,w:W,d:DOOR,c:RAISED}); for (const e of [-1,1]) mapRects.push({x,z:z+e*(DOOR/2+run/2),w:W,d:run,c:CARS});
       for (let i=0;i<3;i++) bit(.9,.14,1.1, x-.7,P+i*.14,z-half+1.1, M.wood, 0,rand(-.1,.1),0);
       hull(1,.44,1.2, x-.7,P,z-half+1.1, M.wood);
@@ -522,6 +523,7 @@ function build(kit){
     win('z',X1,-9.8,-7.2,W0,W1); win('z',X1,1.6,4.2,W0,W1);
     cut('z', X0, Z0,Z1, [[-15.5,-13,W0,W1],[-7.1,-5.3,P,P+2.5],[-2,.5,W0,W1]]); win('z',X0,-15.5,-13,W0,W1); win('z',X0,-2,.5,W0,W1);
     cut('x', Z1, X0,X1, [[-23.9,-21.5,P,P+2.9]]); cut('x', Z0, X0,X1, [[-25.6,-23.6,W0,W1],[-21.6,-19.6,W0,W1]]); win('x',Z0,-25.6,-23.6,W0,W1); win('x',Z0,-21.6,-19.6,W0,W1);
+    for (const g of [[-15.4,-12.2,P,P+3.2],[-3.4,-.4,P,P+3.2]]) wayThrough('z',X1,g,T); wayThrough('z',X0,[-7.1,-5.3,P,P+2.5],T); wayThrough('x',Z1,[-23.9,-21.5,P,P+2.9],T); wayThrough('x',-7.6,[-25.4,-20.4,P,P+3.4],.24);
     /* plinth below the floor, and a concrete band */
     for (const x of [X0,X1]) bit(T,P,Z1-Z0+T, x,0,cz, M.brick); for (const z of [Z0,Z1]) bit(X1-X0,P,T, cx,0,z, M.brick);
     for (const x of [X0,X1]) bit(T+.1,.22,Z1-Z0+.5, x,top-.5,cz, MAT.concrete); for (const z of [Z0,Z1]) bit(X1-X0,.22,T+.1, cx,top-.5,z, MAT.concrete);
@@ -559,6 +561,7 @@ function build(kit){
     side('z',X0,Z0,Z1,[[9.2,12.8,0,3.4]]); side('z',X1,Z0,Z1,[[5,10.5,2.3,4.4],[14.5,20,2.3,4.4]]);
     side('x',Z0,X0,X1,[[14.4,15.9,0,2.4],[17.7,22.3,0,4.6]]); side('x',Z1,X0,X1,[[17.7,22.3,0,4.6],[24.2,25.7,0,2.4]]);
     for (const [f,e] of [[5,10.5],[14.5,20]]){ for (let i=0;i<=6;i++) bit(.07,2.1,.05, X1,2.3,f+(e-f)*i/6, M.cream); for (const y of [2.3,3.3,4.35]) bit(.07,.05,e-f, X1,y,(f+e)/2, M.cream); look(new THREE.PlaneGeometry(e-f,2.1), M.glass, X1,3.35,(f+e)/2, 0,PI/2,0, false); addCollider(X1,2.3,(f+e)/2,.1,2.1,e-f); }
+    wayThrough('z',X0,[9.2,12.8,0,3.4],T); for (const g of [[14.4,15.9,0,2.4],[17.7,22.3,0,4.6]]) wayThrough('x',Z0,g,T); for (const g of [[17.7,22.3,0,4.6],[24.2,25.7,0,2.4]]) wayThrough('x',Z1,g,T);
     /* frames every 4.6 m, and the roof: two bays of sawtooth glass are too dear, so one broad slope each way */
     for (let i=0;i<5;i++){ const z=Z0+.25+i*(Z1-Z0-.5)/4; for (const x of [X0+.3,X1-.3]){ bit(.22,H,.16, x,0,z, M.iron); } for (const s of [-1,1]) look(new THREE.BoxGeometry(7.2,.24,.14), M.iron, cx+s*3.5,H+.55,z, 0,0,-s*.17); bit(X1-X0,.14,.12, cx,H-.1,z, M.iron); for (const k of [-3.5,0,3.5]) bit(.07,k?.55:1.1,.07, cx+k,H-.05,z, M.iron); }
     for (const s of [-1,1]) look(block(7.35,.07,Z1-Z0+.9,M.sheet), M.sheet, cx+s*3.58,H+.74,cz, 0,0,-s*.17);
@@ -589,6 +592,7 @@ function build(kit){
     put(1.7,F-.25,T, X0+.85,0,Z1); put(X1-X0-3.2,F-.25,T, X1-(X1-X0-3.2)/2,0,Z1); put(1.5,F-2.45,T, X0+2.45,2.2,Z1,M.brick,null);
     put(T,F-.25,3.2, X1,0,Z0+1.6); put(T,F-.25,1.2, X1,0,Z1-.6); put(T,F-2.45,1.6, X1,2.2,Z1-2,M.brick,null);
     bit(X1-X0+.5,.25,Z1-Z0+.5, cx,F-.25,cz, MAT.concrete); hull(X1-X0+.5,.25,Z1-Z0+.5, cx,F-.25,cz, M.wood, {collide:false, ceiling:true});
+    wayThrough('x',Z1,[X0+1.7,X0+3.2,0,2.2],T); wayThrough('z',X1,[Z0+3.2,Z1-1.2,0,2.2],T); wayThrough('z',X0,[Z0+.06,Z1-4.26,F,F+2.35],.12);
     /* above: boarded to the waist, open window band, posts, and a roof with deep eaves. The door is on the west side. */
     const low=.95, hi=2.45;
     const board=(w,d,x,z)=>{ bit(w,low,d, x,F,z, M.cream); hull(w,low,d, x,F,z, M.cream, {ground:false}); bit(w,.30,d, x,F+hi-.1,z, M.cream); hull(w,.30,d, x,F+hi-.1,z, M.cream, {ground:false}); };
@@ -619,7 +623,7 @@ function build(kit){
   pile(27.0,0,-2.85,2.5,M.sleeper,{across:7,high:4,w:.3}); pile(14.6,0,-5.6,4.4,M.sleeper,{across:6,high:5,w:.27});
   { /* concrete pipes on their sides, large enough to hide behind */
     for (const [x,y] of [[12.5,.62],[13.85,.62],[13.18,1.79]]){ const s=new THREE.Shape(); s.absarc(0,0,.62,0,PI*2); const h=new THREE.Path(); h.absarc(0,0,.49,0,PI*2,true); s.holes.push(h); const g=new THREE.ExtrudeGeometry(s,{depth:2.6,bevelEnabled:false,curveSegments:18}); look(g, MAT.concrete, x,y,-13.6); }
-    hull(2.6,1.2,2.6, 13.18,0,-12.3, MAT.concrete, {map:LOW}); hull(1.24,1.2,2.6, 13.18,1.2,-12.3, MAT.concrete); extraShadows.push({x:13.18,z:-12.3,hw:1.3,hd:1.3,s:.6}); }
+    for (const [x,y] of [[12.5,.62],[13.85,.62],[13.18,1.79]]) for (const z of [-13.55,-11.05]) noWay('x',z,[x-.47,x+.47,y,y],.05,[-.085]); hull(2.6,1.2,2.6, 13.18,0,-12.3, MAT.concrete, {map:LOW}); hull(1.24,1.2,2.6, 13.18,1.2,-12.3, MAT.concrete); extraShadows.push({x:13.18,z:-12.3,hw:1.3,hd:1.3,s:.6}); }
   { /* buffer stop at the end of the siding */
     bit(2.3,.34,.34, 20,.92,-11.6, M.signal); for (const s of [-.72,.72]){ bit(.16,1.1,.16, 20+s,.1,-11.75, M.iron); look(new THREE.BoxGeometry(.12,.12,1.9), M.iron, 20+s,.62,-12.35, -.62); } for (const s of [-.7,.7]) bit(.30,.345,.02, 20+s,.92,-11.42, M.white); hull(2.3,1.28,.5, 20,0,-11.7, M.iron, {map:LOW}); }
   { /* water tank on brick piers */

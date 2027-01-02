@@ -432,6 +432,7 @@
   .key kbd{font-family:inherit;font-size:9.5px;font-weight:700;letter-spacing:.06em;padding:4px 0;text-align:center;
     background:rgba(223,230,236,.06);border:1px solid rgba(223,230,236,.18);border-bottom-width:2px;color:#e8eef3;
     overflow-wrap:anywhere;}
+  .key .way-open{border:2px solid #35a662;}
   .cta{margin-top:clamp(10px,2vh,20px);font-size:17px;letter-spacing:.2em;font-weight:800;color:#14171a;
     padding:clamp(11px,1.7vh,16px) 44px;background:#ffb340;animation:pulse 2.1s ease-in-out infinite;}
   @keyframes pulse{50%{box-shadow:0 0 34px rgba(255,179,64,.45);}}
@@ -666,6 +667,7 @@
       <div class="key"><kbd data-key-name="medkit">Q</kbd> <span>MEDICAL KIT</span></div>
       <div class="key"><kbd data-key-name="pickup">E</kbd> <span>TAKE A DROPPED GUN</span></div>
       <div class="key"><kbd data-key-name="pause">ESC</kbd> <span>PAUSE</span></div>
+      <div class="key"><kbd class="way-open">GREEN EDGE</kbd> <span>WAY THROUGH · RED-WHITE: NONE</span></div>
     </div>
     <div class="visual-panel set-panel gfx-panel" data-visual-panel>
       <div class="visual-heading">GRAPHICS <span data-graphics-current>MEDIUM</span></div>
@@ -2836,6 +2838,44 @@ function addTurned(px, pz, ry, x0, x1, z0, z1, h, tile=0.5){
     addCollider(px+lx*c+lz*s, 0, pz-lx*s+lz*c, W, h, D);
   }
 }
+/* -------------------------------------------------------------------------
+   Signs of where one can go, the same on every map. Green edges: you fit through here. A green
+   sill: climb through. Red and white boards: it may look like a way through, but it isn't.
+   Only looks: nothing here stops anyone or anything. Holes are [from, to, bottom, top] in a wall
+   along 'x' or 'z' at `at`. tools/check-openings.cjs tries every one of them with the real movement.
+   ------------------------------------------------------------------------- */
+const wayMarks = {open:[], shut:[]};
+function wayThrough(along, at, hole, thick=.3, {sill=false, top=true, sides=[1,1]}={}){ wayMarks.open.push({along, at, hole, thick, sill, top, sides}); }
+function noWay(along, at, hole, thick=.1, heights=[.5,1.2]){ wayMarks.shut.push({along, at, hole, thick, heights}); }
+function drawWayMarks(){
+  const green = [], boards = [];
+  const bar = (list, {along, at}, u, y, w, h, d) => {
+    const g = along==='x' ? new THREE.BoxGeometry(w,h,d) : new THREE.BoxGeometry(d,h,w);
+    if (along==='x') g.translate(u,y+h/2,at); else g.translate(at,y+h/2,u);
+    if (list===boards){                                    // stripes lean, and are as wide on every board
+      const p = g.attributes.position, uv = g.attributes.uv;
+      for (let i=0;i<p.count;i++) uv.setXY(i, ((along==='x'?p.getX(i):p.getZ(i))+p.getY(i))/.44, .5);
+    }
+    list.push(g);
+  };
+  for (const m of wayMarks.open){
+    const [a,b,lo,hi] = m.hole, t = m.thick+.13, mid = (a+b)/2;
+    if (m.sides[0]) bar(green, m, a+.03, lo, .09, hi-lo, t); if (m.sides[1]) bar(green, m, b-.03, lo, .09, hi-lo, t);
+    if (m.top) bar(green, m, mid, hi-.06, b-a+.03, .09, t);
+    if (m.sill) bar(green, m, mid, lo-.03, b-a+.14, .05, t+.04);
+    else bar(green, m, mid, lo+.004, b-a-.2, .012, t+.16);  // painted across the threshold
+  }
+  for (const m of wayMarks.shut) for (const h of m.heights) bar(boards, m, (m.hole[0]+m.hole[1])/2, m.hole[2]+h, m.hole[1]-m.hole[0], .17, m.thick);
+  /* a little light of their own, as reflective paint has, so that they show at night and in dark rooms */
+  const mesh = (list, mat, name) => {
+    if (!list.length) return; mat.name = name;
+    const m = new THREE.Mesh(mergeGeoms(list), mat); m.receiveShadow = true; scene.add(m);
+  };
+  mesh(green, new THREE.MeshStandardMaterial({color:sRGB(0x24814a), emissive:sRGB(0x1f9a4c), emissiveIntensity:.13, roughness:.6, metalness:0}), 'way');
+  const [c,x] = cvs(64); x.fillStyle = '#e9e6de'; x.fillRect(0,0,64,64); x.fillStyle = '#c0261c'; x.fillRect(0,0,32,64);
+  const stripes = finishTex(c,null,true);
+  mesh(boards, new THREE.MeshStandardMaterial({map:stripes, emissive:0xffffff, emissiveMap:stripes, emissiveIntensity:.14, roughness:.6, metalness:0}), 'noway');
+}
 /**
  * One InstancedMesh per tint. r128 declares vColor for USE_INSTANCING_COLOR but
  * only multiplies it into diffuse under USE_COLOR, so setColorAt() alone is a
@@ -3258,6 +3298,7 @@ if (YARD){
     for (let i=0;i<17;i++)
       dput(B, MSHUT, T3(sx, 0.24+i*0.19, sz-0.14, 4.7, 0.155, 0.09));
     dput(B, MTRIM, T3(sx, 3.44, sz-0.16, 5.2, 0.30, 0.24));
+    noWay('x', sz-.2, [sx-2.35,sx+2.35,0,3], .05, [1.1]);
     /* bay number plate */
     dput(B, MTRIM, T3(sx-3.1, 3.0, sz-0.10, 0.9, 0.6, 0.06));
   }
@@ -3390,6 +3431,13 @@ if (YARD || MAP.containers?.length){
     mapRects.push({x, z, w, d:l, c:'#5a6068'});
     return { x, y:y+CH/2, z, rotY:turn*PI/2, color:CONTAINER_COLORS[c], c };
   });
+  /* two boxes end to end or side by side with too little between them for anyone: both mouths are boarded */
+  for (const [i,[x,y,z,turn]] of list.entries()) for (const [X,Y,Z,Turn] of list.slice(i+1)){
+    if (y || Y || turn%2!==Turn%2) continue;
+    const w = turn%2 ? CL : CW, l = turn%2 ? CW : CL, dx = Math.abs(X-x), dz = Math.abs(Z-z), gx = dx-w, gz = dz-l;
+    if (dx<.3 && gz>.1 && gz<.72) for (const s of [-1,1]) noWay('z', (x+X)/2+s*(w/2-.1), [(z+Z-gz)/2,(z+Z+gz)/2,0,CH]);
+    if (dz<.3 && gx>.1 && gx<.72) for (const s of [-1,1]) noWay('x', (z+Z)/2+s*(l/2-.1), [(x+X-gx)/2,(x+X+gx)/2,0,CH]);
+  }
   const firstBox = scene.children.length;
   instancedByColor(geo, MAT.container, entries);
 
@@ -3542,7 +3590,7 @@ if (YARD){
   box(0.35,3.2,6.4, x+3.0,0.25,z, MAT.wall,{map:'#3b4147'});
   box(2.0,3.2,0.35, x-2.2,0.25,z+3.0, MAT.wall,{map:'#3b4147'});
   box(6.6,0.3,6.6, x,3.45,z, MAT.darkMetal,{collide:false,ground:true,ceiling:true});
-  box(2.4,1.4,0.2, x+1.2,1.5,z+3.0, MAT.glassBroke,{collide:false,solid:false,cast:false});
+  wayThrough('x', z+3.0, [x-1.2,x+2.82,.25,3.45], .35);
 }
 
 /* ---- concrete jersey barriers ---- */
@@ -3573,6 +3621,7 @@ if (YARD){
   box(0.6, 3.6, 9.0, -8.0, 0, -20.0, MAT.wall, {map:'#3b4147'});
   box(0.6, 3.6, 6.0, -8.0, 0, -8.0,  MAT.wall, {map:'#3b4147'});
   box(0.6, 1.1, 3.2, -8.0, 0, -14.0, MAT.concrete, {map:'#3b4147'});
+  wayThrough('z', -8, [-15.5,-12.4,1.1,3.6], .6, {sill:true, top:false, sides:[1,0]}); wayThrough('z', -8, [-12.4,-11,0,3.6], .6, {top:false, sides:[0,1]});
 }
 
 /* Props from here to the contact shadows collide and stop bullets, so both
@@ -4131,8 +4180,10 @@ if (YARD){
 
 /* ---- any other map builds itself, from its own file ---- */
 if (!YARD) MAP.build({THREE, MAT, TEX, HALF, scene, colliders, worldSolid, groundMesh, ceilMesh, mapRects, extraShadows, farOff,
-  box, addCollider, addTurned, instancedByColor, mergeGeoms, metreUVs, TILE_METRES, relief, addGrain, rustMats, scanTyres, tyreShape, clothTex, cardTex,
+  box, addCollider, addTurned, wayThrough, noWay, instancedByColor, mergeGeoms, metreUVs, TILE_METRES, relief, addGrain, rustMats, scanTyres, tyreShape, clothTex, cardTex,
   sRGB, cvs, finishTex, plainTex, loadPicture, rand, randI, pick, rng:()=>rng()});
+
+drawWayMarks();
 
 rng = Math.random;                 // effects and AI go back to plain random
 
@@ -7226,6 +7277,8 @@ function drawMinimap(){
     ctx.fillStyle = r.c;
     ctx.fillRect(r.x-r.w/2, r.z-r.d/2, r.w, r.d);
   }
+  ctx.fillStyle = '#43b873';                         // the ways through, in the green they have on the walls
+  for (const {along, at, hole:[a,b]} of wayMarks.open) along==='x' ? ctx.fillRect(a,at-.3,b-a,.6) : ctx.fillRect(at-.3,a,.6,b-a);
   stealth.cones(ctx);
   /* enemies are diamonds; a duel has none, only their hidden models */
   const diamond = (x,z,r) => { ctx.beginPath(); ctx.moveTo(x,z-r); ctx.lineTo(x+r,z); ctx.lineTo(x,z+r); ctx.lineTo(x-r,z); ctx.closePath(); };
