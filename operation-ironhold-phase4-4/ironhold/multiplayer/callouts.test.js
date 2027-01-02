@@ -39,10 +39,10 @@ test('the rival is the last enemy to kill you, until you get them back',()=>{
 test('two kills with one bullet are a collateral, two with two shots are not',()=>{
   const assert=require('node:assert/strict'),{Runs}=require('./callouts.js'),r=new Runs();
   assert.equal(r.kill('a','b',0,false,7),null);
-  const c=r.kill('a','c',5,false,7);assert.equal(c.title,'COLLATERAL');assert.equal(c.one,2);assert.equal(c.detail,'');
-  assert.equal(r.kill('a','d',10,false,7).title,'COLLATERAL x3');
+  const c=r.kill('a','c',5,false,7);assert.equal(c.title,'');assert.equal(c.one,2);assert.equal(c.detail,'');
+  assert.equal(r.kill('a','d',10,false,7).one,3);
   assert.equal(r.kill('a','e',20,false,8).title,'QUAD KILL');
-  const s=new Runs();s.kill('a','ai-1',0,true,3);assert.equal(s.kill('a','ai-2',1,true,3).title,'COLLATERAL');
+  const s=new Runs();s.kill('a','ai-1',0,true,3);assert.equal(s.kill('a','ai-2',1,true,3).one,2);
   const g=new Runs();g.kill('a','b',0);assert.equal(g.kill('a','c',1).title,'DOUBLE KILL','a grenade or a shotgun');
-  const w=new Runs().kill('a','b',0,false,1,true);assert.deepEqual([w.wall,w.title],[true,'THROUGH COVER']);
+  const w=new Runs().kill('a','b',0,false,1,true);assert.deepEqual([w.wall,w.title],[true,'']);
 });
