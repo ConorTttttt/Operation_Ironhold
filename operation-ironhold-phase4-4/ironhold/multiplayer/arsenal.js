@@ -113,7 +113,7 @@
   const ATTACHMENTS=[
     {id:'reddot',spot:0,name:'Red dot',up:'Clear view of the target',down:'',to:{}},
     {id:'scope3',spot:0,name:'3x scope',up:'More zoom',down:'Slower to aim',to:{adsFov:()=>28.7,scope:()=>true,adsTime:times(1.3)}},
-    {id:'suppressor',spot:1,name:'Suppressor',up:'Quiet, almost no flash',down:'Weaker at range',
+    {id:'suppressor',spot:1,name:'Suppressor',up:'Quiet, not on the map',down:'Weaker at range',
       to:{falloffStart:times(.75),noise:times(.3),flashScale:()=>.15,suppressed:()=>true}},
     {id:'brake',spot:1,name:'Muzzle brake',up:'Less kick',down:'Louder, bigger flash',
       to:{recoilKick:times(.72),recoilRot:times(.72),camPitch:times(.72),camYaw:times(.72),noise:times(1.25),flashScale:()=>1.4,loud:()=>1.15}},
@@ -155,7 +155,7 @@
   }
   /** The same four guns made quiet, as {guns, kit}: with a suppressor where one fits, and a standard gun for one that can't be. */
   function quiet(pick,kit){
-    const guns=[],fits=[],built=n=>{const g=NEW_GUNS[n-SLOTS];return !!g&&(g.suppressed||g.noise<=QUIET);};
+    const guns=[],fits=[],built=n=>silenced(n);
     (pick||DEFAULT).forEach((own,slot)=>{
       const part=n=>attachmentsFor(n).find(a=>a.id==='suppressor'),n=built(own)||part(own)?own:slot,sup=part(n),had=n===own&&kit?kit[slot]:0;
       let code=had;
@@ -164,6 +164,8 @@
     });
     return {guns,kit:fits};
   }
+  /** Whether gun n makes too little noise to show its owner on the minimap: fitted with a suppressor, or built quiet. */
+  const silenced=(n,code=0)=>{const g=NEW_GUNS[n-SLOTS];return !!g&&(!!g.suppressed||g.noise<=QUIET)||fittedTo(n,code).some(a=>a.id==='suppressor');};
   /** A lookup of guns by number and fit, from the list of guns as they come. */
   function fitter(list){
     const made=new Map();
@@ -177,5 +179,5 @@
   /** The number of the gun this player has in hand. Only players who changed a gun carry a list. */
   const inHand=p=>p.guns?p.guns[p.weapon]:p.weapon;
   return Object.freeze({NEW_GUNS,IDS,SLOTS,DEFAULT,slotOf,validPick,isDefault,others,inHand,
-    LIMIT,SPOTS,ATTACHMENTS,attachmentsFor,fittedTo,validFit,validKit,changes,quiet,fitter,fitInHand});
+    LIMIT,SPOTS,ATTACHMENTS,attachmentsFor,fittedTo,validFit,validKit,changes,quiet,silenced,fitter,fitInHand});
 });

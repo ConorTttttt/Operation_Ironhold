@@ -7198,6 +7198,29 @@ new ResizeObserver(() => {
   const size = Math.round(UI.minimap.clientWidth * clamp(devicePixelRatio || 1, 1, 2));
   if (size && size !== UI.minimap.width){ UI.minimap.width = UI.minimap.height = size; if (G.started) drawMinimap(); }
 }).observe(UI.minimap);
+/* Whoever fires a gun that is not silenced shows on the minimap for a moment, at the place
+   they fired from and not where they go next. One mark each, moved by every new shot. */
+const MAP_SHOT_MS = 2000, mapShots = new Map();     // shooter -> {x, z, at, gone, always}
+/** gone(): the shooter has died or left. always: the map shows this one anyway, so only the ring is added. */
+function shotOnMap(who, x, z, gone, always = false){ mapShots.set(who, {x, z, at:performance.now(), gone, always}); }
+function guardShotOnMap(e){
+  const p = e.obj.position;
+  if (!window.IronholdArsenal.silenced(e.gun||0)) shotOnMap(e, p.x, p.z, () => e.dead, true);
+}
+function drawMapShots(ctx, diamond, M, RIM){
+  const now = performance.now();
+  for (const [who, s] of mapShots){
+    const t = (now-s.at)/MAP_SHOT_MS;
+    if (t>=1 || s.gone()){ mapShots.delete(who); continue; }
+    /* held at the rim when they are off the map */
+    const dx = s.x-player.pos.x, dz = s.z-player.pos.z, d = Math.hypot(dx,dz), k = Math.min(1, RIM/Math.max(.01,d));
+    const x = player.pos.x+dx*k, z = player.pos.z+dz*k;
+    ctx.globalAlpha = Math.min(1, 2*(1-t));
+    if (!s.always || d>MAP_RANGE){ ctx.fillStyle = TEAM.enemy.css; diamond(x,z,2.3*M); ctx.fill(); }
+    ctx.strokeStyle = TEAM.enemy.css; ctx.lineWidth = .6*M; ctx.beginPath(); ctx.arc(x,z,(3+3*Math.min(1,t*3))*M,0,7); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
 function drawMinimap(){
   const ctx = UI.mctx, S = MAP_UNITS, cx=S/2, cy=S/2, scale = (S/2-2)/MAP_RANGE, M = MAP_MARK, RIM = MAP_RANGE*.92;
   const k = UI.minimap.width/S; ctx.setTransform(k,0,0,k,0,0);
@@ -7227,7 +7250,8 @@ function drawMinimap(){
     ctx.fillRect(r.x-r.w/2, r.z-r.d/2, r.w, r.d);
   }
   stealth.cones(ctx);
-  /* enemies are diamonds; a duel has none, only their hidden models */
+  /* enemies are diamonds; a duel has none, only their hidden models, so there drawMapShots
+     alone gives an opponent away */
   const diamond = (x,z,r) => { ctx.beginPath(); ctx.moveTo(x,z-r); ctx.lineTo(x+r,z); ctx.lineTo(x,z+r); ctx.lineTo(x-r,z); ctx.closePath(); };
   for (const e of localMP?.mode==='pvp' ? [] : enemies){
     const p = e.obj.position; if (stealth.on && e.waiting) continue;
@@ -7246,6 +7270,7 @@ function drawMinimap(){
       diamond(p.x,p.z,3.1*M); ctx.stroke();
     }
   }
+  drawMapShots(ctx, diamond, M, RIM);
   /* what the mode marks: circles, and the places it points at, held at the rim like a teammate */
   for (const r of localMP?.hud?.()?.rings || []){
     ctx.strokeStyle = window.IronholdModeView.COLORS[r.tone||''][1]; ctx.lineWidth = .9; ctx.beginPath(); ctx.arc(r.x,r.z,r.r,0,7); ctx.stroke();
@@ -8244,6 +8269,7 @@ function enemyShoot(e, atPoint){
   dir.addScaledVector(rgt, Math.cos(a)*r).addScaledVector(upv, Math.sin(a)*r).normalize();
 
   enemyMuzzleFlash(muzzle, dir); e.p.soldier?.fire();
+  guardShotOnMap(e);
   SFX.gunshot(e.gun ? GUNS[e.gun].sound : survival.on ? 'rifle' : Math.random()<0.5?'rifle':'pistol', muzzle);
 
   /* trace against the world, then test the player capsule */
@@ -9966,7 +9992,7 @@ const survival = (() => {
     const e = enemies[f.by]; if (e.dead) return;
     e.p.gunMuzzle.getWorldPosition(muzzle); const end = new THREE.Vector3(f.x,f.y,f.z), far = dir.copy(end).sub(muzzle).length();
     dir.divideScalar(far||1); enemyMuzzleFlash(muzzle, dir); e.p.soldier?.fire();
-    SFX.gunshot(GUNS[e.gun].sound, muzzle); spawnTracer(muzzle, end, TEAM.enemy.tracer, 1.25); bulletsPast(muzzle, [end]);
+    guardShotOnMap(e); SFX.gunshot(GUNS[e.gun].sound, muzzle); spawnTracer(muzzle, end, TEAM.enemy.tracer, 1.25); bulletsPast(muzzle, [end]);
     shootRay.set(muzzle, dir); shootRay.far = far+.5; const h = shootRay.intersectObjects(worldSolid, false)[0];
     if (h){ _hitN.set(0,1,0); if (h.face) _hitN.copy(h.face.normal).transformDirection(h.object.matrixWorld); fxImpactWall(h.point, _hitN, h.point.distanceTo(camera.position), h.object); }
   }
@@ -10764,7 +10790,8 @@ const localMP = (() => {
         // Wider than your own: these are seen from the side and from far away.
         if(i%3===0)spawnTracer(shotMuzzle,end,side.tracer,w.scope?2.8:1.7);
       });
-      const world=isHost?hostCore:snap,p=world?.players?.[id],fit=fitOf(w,p?.kit?.[(p.guns||window.IronholdArsenal.DEFAULT).indexOf(w.number)]);
+      const world=isHost?hostCore:snap,p=world?.players?.[id],code=p?.kit?.[(p.guns||window.IronholdArsenal.DEFAULT).indexOf(w.number)]||0,fit=fitOf(w,code);
+      if(!friend&&!window.IronholdArsenal.silenced(w.number,code))shotOnMap(id,shotEye.x,shotEye.z,()=>!avatar.visible);
       if(!fit.suppressed)enemyMuzzleFlash(shotMuzzle,aim);parts.soldier?.fire();
       emitCombat('remote-shot',{weapon:s.weapon,fit,muzzle:shotMuzzle.clone(),bullets,hitMe});
     }
@@ -10806,7 +10833,7 @@ const localMP = (() => {
       const held=GUNS[p.pose?.gun]||GUNS[0];s.update({...p,...p.pose,reloadSeconds:fitOf(held,p.pose?.kit).reloadTime||held.base.reloadTime},dt);
     }
     const self={id,friend,name,avatar,parts,timeline,tickView,incoming,bubble,showAvatar,showTag,drawShots,mayBeFull:true,
-      clear(){timeline.clear();tickView.clear();incoming.clear();}};
+      clear(){timeline.clear();tickView.clear();incoming.clear();mapShots.delete(id);}};
     return self;
   }
   /** Everyone else on the field: what stops a laser, and where theirs points. */
