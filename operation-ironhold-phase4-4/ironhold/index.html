@@ -5303,9 +5303,25 @@ let hitsNow = 0, hitsAt = -1;
 const lookThrough = window.IronholdMapCollision.bulletLook(THREE, worldSolid);
 /** A bullet's way through cover, by the same rules as the host: {stop, by, passed}. */
 const bulletPath = (from, dir, range, pierce) => window.IronholdMaterials.travel(lookThrough(from, dir, range, pierce), pierce);
-/** Shows what a bullet does to the cover on its way: in, out the other side, and where it stays.
-    to: how far it got, if someone stopped it. */
-function fxCover(path, dir, {to=Infinity, incoming=false}={}){
+/** The same for a gun, with the people in its way: bodies(far) lists them as {distance, friend, ...}, at
+    most that far off. Adds `met`, those it hits, each with `had`, the share of the damage they get. */
+function bulletFlight(from, dir, w, bodies){
+  const M = window.IronholdMaterials, cover = lookThrough(from, dir, w.range, w.pierce);
+  const list = bodies(Math.min(M.travel(cover, w.pierce).stop, w.range));
+  const path = M.fly(cover, list.map(b => ({...b, in:b.distance, share:b.friend ? 0 : w.flesh||0})), w.pierce);
+  return {...path, reach:Math.min(path.stop, w.range)};
+}
+/** The living soldiers a bullet would meet, the nearest first. */
+function soldiersAlong(from, dir, far){
+  shootRay.set(from, dir); shootRay.far = far;
+  const each = new Map();
+  for (const h of shootRay.intersectObjects(enemyHitMeshes, false)){
+    const e = h.object.userData.enemy; if (!e.dead) each.set(e, [...each.get(e)||[], h]);
+  }
+  return [...each].map(([enemy, hits]) => { const h = firstStruck(hits); return {enemy, distance:h.distance, part:h.object.userData.part, point:h.point}; });
+}
+/** Shows what a bullet does to the cover on its way: in, out the other side, and where it stays. */
+function fxCover(path, dir, {to=path.by ? Infinity : path.stop, incoming=false}={}){
   const show = (hit, left) => {
     _hitN.copy(hit.face.normal);
     if (hit.instanceId!==undefined){ hit.object.getMatrixAt(hit.instanceId, _hitM); _hitN.transformDirection(_hitM); }
@@ -5916,7 +5932,7 @@ function buildSniper(){
    ========================================================================= */
 const WEAPONS = [
   { id:'rifle', name:'M4 CARBINE', blurb:'Fast and steady, good at any range', sound:'rifle',
-    magSize:30, reserve:210, maxReserve:210, damage:31, pierce:2.0, headMult:2.0,
+    magSize:30, reserve:210, maxReserve:210, damage:31, pierce:2.0, flesh:0.35, headMult:2.0,
     rpm:760, auto:true, semiToggle:true, pellets:1,
     spreadBase:0.0055, spreadMax:0.052, spreadShot:0.0058, spreadRecover:0.075,
     moveSpread:0.010, airSpread:0.020, crouchMult:0.62,
@@ -5929,7 +5945,7 @@ const WEAPONS = [
     adsFov:38, adsSpread:0.42, adsTime:0.20, noise:36,
     casing:'rifle', build:buildRifle },
   { id:'shotgun', name:'KS-12 PUMP', blurb:'One shot kills up close, then pump', sound:'shotgun',
-    magSize:8, reserve:48, maxReserve:48, damage:25, pierce:.6, headMult:1.7,
+    magSize:8, reserve:48, maxReserve:48, damage:25, pierce:.6, flesh:0, headMult:1.7,
     rpm:999, auto:false, semiToggle:false, pellets:9, pumpTime:0.62,
     spreadBase:0.070, spreadMax:0.101, spreadShot:0.006, spreadRecover:0.12,
     moveSpread:0.012, airSpread:0.022, crouchMult:0.80,
@@ -5939,7 +5955,7 @@ const WEAPONS = [
     adsFov:60, adsSpread:0.72, adsTime:0.20, noise:40,
     casing:'shell', build:buildShotgun },
   { id:'pistol', name:'P-9 SIDEARM', blurb:'Quick to draw, a bit of everything', sound:'pistol',
-    magSize:15, reserve:90, maxReserve:90, damage:35, pierce:1.0, headMult:2.0,
+    magSize:15, reserve:90, maxReserve:90, damage:35, pierce:1.0, flesh:0, headMult:2.0,
     rpm:430, auto:false, semiToggle:false, pellets:1,
     spreadBase:0.0028, spreadMax:0.030, spreadShot:0.0060, spreadRecover:0.090,
     moveSpread:0.008, airSpread:0.016, crouchMult:0.55,
@@ -5949,7 +5965,7 @@ const WEAPONS = [
     adsFov:50, adsSpread:0.34, adsTime:0.20, noise:26,
     casing:'pistol', build:buildPistol },
   { id:'sniper', name:'SR-7 LONGBOW', blurb:'One shot kills to the chest, slow bolt', sound:'sniper',
-    magSize:5, reserve:25, maxReserve:25, damage:150, pierce:5.0, headMult:2.0, lowerMult:0.62,
+    magSize:5, reserve:25, maxReserve:25, damage:150, pierce:5.0, flesh:0.9, headMult:2.0, lowerMult:0.62,
     rpm:999, auto:false, semiToggle:false, pellets:1, boltTime:1.5,
     /* wild from the hip, so it can't replace the shotgun; adsSpread keeps the scope exact */
     spreadBase:0.120, spreadMax:0.160, spreadShot:0.040, spreadRecover:0.40,
@@ -7514,9 +7530,10 @@ const callouts = (() => {
   const me = () => localMP ? localMP.me : 'me';
   return {
     /** A kill, by anyone. Tells the others about a long run. Returns what to say if it was this player's. */
-    kill(by, target, soldiers){
-      const c = runs.kill(by, target, performance.now(), soldiers);
+    kill(by, target, soldiers, shot, wall){
+      const c = runs.kill(by, target, performance.now(), soldiers, shot, wall);
       if (by===me()) return c;
+      if (c?.one && !soldiers) feedNote(localMP.nameOf(by)+': '+c.title);
       if (c && c.run>=5 && !soldiers) feedNote(localMP.nameOf(by)+': '+c.run+' KILLS IN A ROW');
       return null;
     },
@@ -8351,7 +8368,7 @@ const ironholdHitLab = (() => {
     }
     history.record(tick,actors); savedTick=tick;
   }
-  function raycast(dir,range){
+  function raycast(dir,w){
     capture();
     if (savedTick<0) return null; // fallback to the original renderer path
     attempts++;
@@ -8360,18 +8377,12 @@ const ironholdHitLab = (() => {
     // authority is moved out of the browser for authenticated MoQ multiplayer.
     const result=window.IronholdHits.resolveRay({
       history,nowTick:savedTick,targetTick:savedTick,shooterId:'local',mode:'coop',
-      dir:vec(dir),range,bulletThrough:lookThrough,pierce:WEAPONS[player.weapon].pierce});
-    if (result.status==='hit'){
-      const idx=Number(result.targetId.slice('enemy-'.length));
-      const e=enemies.find(enemy=>enemy.idx===idx);
-      if (e && !e.dead){
-        confirmed++;
-        return [{object:{userData:{enemy:e,part:result.part}},
-          distance:result.distance,point:new THREE.Vector3(result.end.x,result.end.y,result.end.z)}];
-      }
-    }
+      dir:vec(dir),range:w.range,bulletThrough:lookThrough,pierce:w.pierce,flesh:w.flesh||0});
     if (result.status==='blocked') occluded++;
-    return [];
+    if (result.status!=='hit') return [];
+    confirmed++;
+    return [result,...result.beyond].map(h=>({enemy:enemies.find(e=>'enemy-'+e.idx===h.targetId),part:h.part,
+      distance:h.distance,point:new THREE.Vector3(h.end.x,h.end.y,h.end.z)})).filter(h=>h.enemy&&!h.enemy.dead);
   }
   function reset(){history=new window.IronholdHits.HitHistory({maxHistoryTicks:16});savedTick=-1;
     attempts=0;confirmed=0;occluded=0;}
@@ -8494,38 +8505,23 @@ function fireWeapon(shown){
     dir.addScaledVector(_rgt, Math.cos(a)*r).addScaledVector(upv, Math.sin(a)*r).normalize();
     }
 
-    /* what the bullet goes through and where it stops, then who is in front of that */
-    const path = bulletPath(camera.position, dir, w.range, w.pierce), reach = Math.min(path.stop, w.range);
-    shootRay.set(camera.position, dir);
-    shootRay.far = reach;
-    const hits = localMP ? [] : ironholdHitLab?.raycast(dir,w.range) || shootRay.intersectObjects(enemyHitMeshes, false);
-    let end = camera.position.clone().addScaledVector(dir, reach), far = Infinity;
-    const body = shot && shot.hit(dir, reach);
-
-    if (body){
-      end = new THREE.Vector3(body.point.x, body.point.y, body.point.z); far = body.distance;
-      fxImpactFlesh(end, dir, body.distance, body.part==='head');
-      if (landed!=='head') landed = body.part;
-    } else if (hits.length){
-      const h = firstStruck(hits);
-      end = h.point.clone(); far = h.distance;
-      const ud = h.object.userData;
-      if (ud && ud.enemy && !ud.enemy.dead){
-        const e = ud.enemy;
-        const dist = h.distance;
-        let dmg = w.damage;
-        const fo = clamp(1 - Math.max(0, dist-w.falloffStart)/w.falloffRange, w.falloffMin, 1);
-        dmg *= fo;
-        const isHead = ud.part==='head';
-        dmg *= window.IronholdHits.partScale(w, ud.part) * window.IronholdMaterials.leftAt(path.passed, dist);
-        const killed = damageEnemy(e, dmg, isHead, dir, h.point, undefined, w.id);
+    const path = bulletFlight(camera.position, dir, w, far => localMP ? shot ? shot.bodies(dir, far) : [] :
+      ironholdHitLab?.raycast(dir, w) || soldiersAlong(camera.position, dir, far));
+    const end = camera.position.clone().addScaledVector(dir, path.reach);
+    for (const b of path.met){
+      if (b.friend) continue;
+      const isHead = b.part==='head';
+      if (localMP){ if (landed!=='head') landed = b.part; }
+      else {
+        const fo = clamp(1 - Math.max(0, b.distance-w.falloffStart)/w.falloffRange, w.falloffMin, 1);
+        const killed = damageEnemy(b.enemy, w.damage * fo * window.IronholdHits.partScale(w, b.part) * b.had, isHead, dir, b.point, undefined, w.id, G.shots, window.IronholdMaterials.hidden(path.passed, b.distance));
         anyHit = true;
         if (isHead) headHit = true;
         if (killed) killedSomething = true;
-        fxImpactFlesh(h.point, dir, dist, isHead);
       }
+      fxImpactFlesh(b.point, dir, b.distance, isHead);
     }
-    fxCover(path, dir, {to:far});
+    fxCover(path, dir);
     if (p===0 || w.pellets<=3 || Math.random()<0.45)
       spawnTracer(_muzzleWorld, end, w.scope?0xfff3c8:0xffd27a, w.scope?2.1:1);
   }
@@ -8624,8 +8620,10 @@ function alertToGunfire(radius){
                                    'GUNFIRE, SWEEPING '+bearingWord(e)]), 0.7);
 }
 
-/** by: the player who did it, when there are several. gun: as for killFeed(). */
-function damageEnemy(e, dmg, head, dir, point, by, gun){
+/** The number of a shot whose bullet can go through people, or null. */
+const bulletOf = (gun, shot) => shot!==undefined && GUNS.find(w => w.id===gun)?.flesh ? shot : null;
+/** by: the player who did it, when there are several. gun: as for killFeed(). shot: its number. wall: it came through cover. */
+function damageEnemy(e, dmg, head, dir, point, by, gun, shot, wall){
   if (stealth.on) dmg = stealth.harm(e, dmg, gun);
   e.hp -= dmg;
   e.flinch = Math.min(1, e.flinch + (head?0.9:0.55));
@@ -8634,7 +8632,7 @@ function damageEnemy(e, dmg, head, dir, point, by, gun){
   if (e.state===ST.PATROL){ e.state=ST.ALERT; e.reactT = rand(0.14,0.30); }
   e.p.soldier?.hit(dir, head ? 1.3 : dmg/40);
   if (e.hp<=0){
-    killEnemy(e, head, dir, by, gun);
+    killEnemy(e, head, dir, by, gun, shot, wall);
     return true;
   }
   if (stealth.on) stealth.hurt(e, by);
@@ -8642,13 +8640,13 @@ function damageEnemy(e, dmg, head, dir, point, by, gun){
   return false;
 }
 
-function killEnemy(e, head, dir, by, gun){
+function killEnemy(e, head, dir, by, gun, shot, wall){
   e.dead = true; e.hp=0; e.state=ST.DEAD; e.deathT=0;
   e.deathDir = (dir? Math.atan2(dir.x,dir.z) : 0); e.deathHead = head;
   e.tag.sprite.visible = false;
   rebuildHitMeshes();
   G.kills++;
-  const c = callouts.kill(localMP ? by||localMP.me : 'me', 'ai-'+e.idx, true);
+  const c = callouts.kill(localMP ? by||localMP.me : 'me', 'ai-'+e.idx, true, bulletOf(gun, shot), wall);
   finale.saw('ai-'+e.idx, localMP ? by||localMP.me : 'me', [localMP && by ? localMP.nameOf(by) : 'YOU', e.name]);
   points.kill(localMP ? by||localMP.me : 'me', 'ai-'+e.idx, {part:head ? 'head' : '', gun, call:c});
   callouts.say(c, '');
@@ -11407,17 +11405,18 @@ const localMP = (() => {
       const bullets=[];let hitMe=false;
       window.IronholdHits.pelletDirections({seq:s.seq,playerId:id,aim,spread:s.spread,pellets:w.pellets}).forEach((d,i)=>{
         shotDir.set(d.x,d.y,d.z);
-        const struck=s.hits[i]||0,end=new THREE.Vector3(),path=bulletPath(shotEye,shotDir,w.range,w.pierce);let kind='miss';
-        if(struck){
-          kind='body';end.copy(shotEye).addScaledVector(shotDir,struck);
-          const dist=end.distanceTo(camera.position);
+        // Everyone this bullet struck, as the host says: the ones after the first are people behind.
+        const struck=(w.pellets===1?s.hits:[s.hits[i]]).filter(Boolean),M=window.IronholdMaterials;
+        const path=M.fly(lookThrough(shotEye,shotDir,w.range,w.pierce),struck.map(d=>({in:d,share:w.flesh||0})),w.pierce);
+        const reach=Math.max(Math.min(path.stop,w.range),...struck),end=new THREE.Vector3().copy(shotEye).addScaledVector(shotDir,reach);
+        for(const d of struck){
+          const at=new THREE.Vector3().copy(shotEye).addScaledVector(shotDir,d),dist=at.distanceTo(camera.position);
           // Stop short of your own eyes, where a tracer or red spray would only blind you.
-          if(mode==='pvp'&&(!many||dist<1.8)){hitMe=true;end.addScaledVector(shotDir,-Math.min(1.5,struck*.5));}
-          else fxImpactFlesh(end,shotDir,dist,false);
-        }else{
-          if(path.by)kind='wall';end.copy(shotEye).addScaledVector(shotDir,Math.min(path.stop,w.range));
+          if(mode==='pvp'&&(!many||dist<1.8)){hitMe=true;end.copy(at).addScaledVector(shotDir,-Math.min(1.5,d*.5));}
+          else fxImpactFlesh(at,shotDir,dist,false);
         }
-        fxCover(path,shotDir,{to:struck||Infinity,incoming:!friend});
+        const kind=struck.length?'body':path.by?'wall':'miss';
+        fxCover(path,shotDir,{incoming:!friend});
         bullets.push({end,kind});
         // Wider than your own: these are seen from the side and from far away.
         if(i%3===0)spawnTracer(shotMuzzle,end,side.tracer,w.scope?2.8:1.7);
@@ -11496,14 +11495,14 @@ const localMP = (() => {
     }
   }
   /** This player killed someone, as confirmed by the host. */
-  function killed({part,target,gun}){
+  function killed({part,target,gun,seq,wall}){
     const head=part==='head',victim=mode==='pvp'?nameOf(target):ENEMY_NAMES[Number(String(target).slice(3))]||'HOSTILE';
     if(mode==='coop'&&isHost)return;           // killEnemy() has already said so
-    const revenge=callouts.rival.id===target,c=tell(target,me,part,gun);showHitmark(true,head);
+    const revenge=callouts.rival.id===target,c=tell(target,me,part,gun,seq,wall);showHitmark(true,head);
     clearTimeout(breaking.get(target));breaking.delete(target); // the kill says it all
     const how=part==='blast'?'GRENADE':part==='back'?'KNIFE, FROM BEHIND':gun==='knife'?'KNIFE':head?'HEADSHOT':'';
     callouts.say(c,[c&&revenge&&'REVENGE',how].filter(Boolean).join(' · '),revenge?'REVENGE':mode==='pvp'&&'ENEMY DOWN');
-    emitCombat('kill',{victim,head,quick:callouts.quick,revenge});
+    emitCombat('kill',{victim,head,quick:callouts.quick,revenge,one:c?.one||0,wall:!!wall});
   }
   /** This player's shot used up someone's armour, as confirmed by the host. Waits a moment, in case the same shot killed. */
   const breaking=new Map();
@@ -11516,16 +11515,16 @@ const localMP = (() => {
     },30));
   }
   /** A kill between two other players. */
-  const news=({shooter,target,part,gun})=>tell(target,shooter,part,gun);
+  const news=({shooter,target,part,gun,seq,wall})=>tell(target,shooter,part,gun,seq,wall);
   /* ---- the list of kills ---- */
   const enemyCount=mode==='pvp'?ids.filter(id=>!isFriend(id)).length:0;
   const toldLife={},deadSince={},shotBy={}; // by player: the life whose end is in the list, when it ended, the last soldier to hit them
   const soldierOf=target=>/^ai-/.test(target)?ENEMY_NAMES[Number(target.slice(3))]||'HOSTILE':'';
   const lifeOf=id=>world()?.players?.[id]?.lifeId;
-  function tell(target,by,part,gun){
+  function tell(target,by,part,gun,seq,wall){
     const soldier=soldierOf(target);if(!soldier)toldLife[target]=lifeOf(target);
     finale.saw(target,by,[nameOf(by),soldier||nameOf(target)]);
-    const c=callouts.kill(by,target,!!soldier);
+    const c=callouts.kill(by,target,!!soldier,bulletOf(gun,seq),wall);
     points.kill(by,target,{part,gun,call:c});
     if(!soldier&&enemyCount>1)callouts.rival.kill(me,by,target,isFriend);
     killFeed(soldier||nameOf(target),part==='head',nameOf(by),!soldier&&isFriend(target),part==='blast'?'blast':gun);
@@ -11816,7 +11815,7 @@ const localMP = (() => {
         eye:{x:e.obj.position.x,y:e.obj.position.y+1.62,z:e.obj.position.z},
         hitboxes:e.dead?[]:e.p.hitboxes.map(m=>box(m,m.userData.part))};
     }),
-    hitActor(id,pellet,aim,by,gun){
+    hitActor(id,pellet,aim,by,gun,seq){
       const e=enemies.find(e=>e.idx===Number(id.slice(3)));
       if(!e||e.dead)return false;
       if(gun==='knife'){
@@ -11824,7 +11823,7 @@ const localMP = (() => {
         return {killed:e.dead};
       }
       damageEnemy(e,pellet.damage,pellet.part==='head',new THREE.Vector3(aim.x,aim.y,aim.z),
-        new THREE.Vector3(pellet.end.x,pellet.end.y,pellet.end.z),by,gun);
+        new THREE.Vector3(pellet.end.x,pellet.end.y,pellet.end.z),by,gun,seq,pellet.wall);
       return {killed:e.dead};
     },
     blast:items.hurtSquad,
@@ -12317,22 +12316,16 @@ const localMP = (() => {
     const bodies=others.filter(o=>at?.players[o.id]?.alive&&!shieldLeft(o.id)).map(o=>({friend:o.friend,
       boxes:window.IronholdHostMatch.playerActor(o.id,at.players[o.id],o.id).hitboxes}));
     return {seq,dirs:window.IronholdHits.pelletDirections({seq,playerId:me,aim,spread,pellets:w.pellets}),
-      hit(d,limit){
-        // The nearest body stops the bullet, as on the host.
-        let near=limit,best=null,friend=false;
+      /** Who is that way, as bulletFlight() wants them. */
+      bodies(d,limit){
+        const list=[];
         for(const body of bodies){
           const struck=body.boxes.map(b=>({part:b.part,distance:window.IronholdHits.rayBox(eye,d,b,limit)})).filter(c=>c.distance<limit);
-          const first=Math.min(...struck.map(c=>c.distance));
-          if(first<near){near=first;best=window.IronholdHits.pickContact(struck);friend=body.friend;}
+          const best=window.IronholdHits.pickContact(struck);
+          // In co-op the others are all friends, and the host marks its own hits within a tick.
+          if(best)list.push({...best,friend:body.friend||mode==='coop',point:new THREE.Vector3(eye.x+d.x*best.distance,eye.y+d.y*best.distance,eye.z+d.z*best.distance)});
         }
-        if(best){const t=best.distance;best={...best,point:{x:eye.x+d.x*t,y:eye.y+d.y*t,z:eye.z+d.z*t}};}
-        // A teammate stops the bullet unharmed. The co-op host marks its own hits within a tick.
-        if(mode==='coop'){
-          if(best)limit=best.distance;best=null;if(isHost)return null;
-          const h=firstStruck(shootRay.intersectObjects(enemyHitMeshes,false).filter(h=>!h.object.userData.enemy.dead&&h.distance<limit));
-          if(h&&h.distance<limit)best={distance:h.distance,part:h.object.userData.part,point:h.point};
-        }else if(friend)return null;
-        return best;
+        return mode==='coop'&&!isHost?[...list,...soldiersAlong(new THREE.Vector3(eye.x,eye.y,eye.z),new THREE.Vector3(d.x,d.y,d.z),limit)]:list;
       }};
   }
   function targetForEnemy(e){

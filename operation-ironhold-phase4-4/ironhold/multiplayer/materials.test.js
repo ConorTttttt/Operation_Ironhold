@@ -59,3 +59,38 @@ test('the host takes the lost force off the damage, and says what the bullet wen
   assert.equal(wall.status,'blocked');assert.equal(wall.distance,6);assert.equal(wall.damage,0);assert.equal(wall.passed.length,1);
   assert.equal(fire([crate],0).distance,3);
 });
+
+/* ---- one bullet, several people ---- */
+const FLESH=Object.fromEntries(NEW_GUNS.map(g=>[g.id,g.flesh||0]));
+for(const m of page.matchAll(/\{ id:'(\w+)', name:'[^]*?headMult/g))FLESH[m[1]]=Number(/flesh:([\d.]+)/.exec(m[0])?.[1]||0);
+const line=(gun,things,people,mode='pvp')=>{
+  const history=new HitHistory(),eye={x:0,y:1.3,z:0},at=(id,z,team)=>({id,kind:/^ai/.test(id)?'ai':'player',team,alive:true,eye:{x:0,y:1.6,z},hitboxes:bodyBoxes({x:0,y:0,z,yaw:Math.PI})});
+  history.record(1,[{...at('a',0,'one'),eye},...people.map(([id,z,team])=>at(id,-z,team))]);
+  const s=new ShotAuthority({history,mode,bulletThrough:()=>things,
+    weapons:[{id:'g',rpm:600,range:100,damage:100,headMult:2,pellets:1,magSize:30,spreadRadians:0,pierce:PIERCE[gun],flesh:FLESH[gun]}]});
+  s.admit('p','a','g');return s.receive('p',{seq:0,aim:{x:0,y:0,z:-1}},{nowTick:1}).pellets[0];
+};
+test('snipers go through a person almost at full power, rifles much less, the rest not at all',()=>{
+  const two=[['b',8,'two'],['c',11,'two']];
+  for(const id of ALL){
+    const p=line(id,[],two),behind=p.beyond[0];assert.equal(p.targetId,'b',id);assert.equal(p.damage,100,id);
+    if(['sniper','sa8'].includes(id))assert.ok(behind.targetId==='c'&&behind.damage>=80,id);
+    else if(['rifle','wr62','ar10'].includes(id))assert.ok(behind.targetId==='c'&&behind.damage>=25&&behind.damage<=50,id);
+    else{assert.equal(p.beyond.length,0,id);assert.equal(p.reach,p.distance,id);}
+  }
+});
+test('cover and teammates between two people count too',()=>{
+  const two=[['b',8,'two'],['c',14,'two']];
+  const crate=line('sniper',[{matter:'wood',in:10,out:11}],two);assert.ok(crate.beyond[0].damage<90&&crate.beyond[0].damage>60);assert.equal(crate.passed.length,1);
+  assert.equal(crate.wall,false);assert.equal(crate.beyond[0].wall,true,'only the second was behind it');
+  assert.equal(line('sniper',[{matter:'glass',in:3,out:3.1}],two).wall,false,'a window hides nobody');
+  const wall=line('sniper',[{matter:'concrete',in:10,out:11}],two);assert.equal(wall.beyond.length,0);assert.equal(wall.reach,10);assert.equal(wall.damage,100);
+  const mate=line('sniper',[],[['b',8,'two'],['d',10,'one'],['c',14,'two']]);assert.equal(mate.targetId,'b');assert.equal(mate.beyond.length,0,'a teammate stops it, unharmed');
+  assert.equal(line('sniper',[],[['d',6,'one'],['c',14,'two']]).status,'friendly-blocked');
+  assert.deepEqual(line('sniper',[],[['ai-1',8,'squad'],['ai-2',9,'squad'],['ai-3',12,'squad']],'coop').beyond.map(b=>b.targetId),['ai-2','ai-3']);
+});
+test('the others are told about everyone a bullet struck',()=>{
+  const {describe}=require('./remote-shots.js'),v={x:0,y:0,z:-1},tell=pellets=>describe({tick:1,seq:1,weapon:'sniper',from:v,aim:v,spread:0,pellets}).hits;
+  assert.deepEqual(tell([{status:'hit',distance:8,beyond:[{distance:11}]}]),[8,11]);
+  assert.deepEqual(tell([{status:'hit',distance:8,beyond:[]},{status:'miss',distance:60}]),[8,0]);
+});

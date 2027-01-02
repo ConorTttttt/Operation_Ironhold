@@ -179,16 +179,17 @@
   }
   /** Returns the closest ray contact. Friendly bodies block the ray but take no damage.
    *  bulletThrough (see bulletLook in map-collision.js) lists what is in the way, and pierce is the
-   *  force to go through it. `left` is the share of the damage that reached the target, and `passed`
-   *  is what the bullet went through on its way, in order, as travel() in materials.js gives it. */
+   *  force to go through it. flesh is the share of that force which comes out behind a person. `left` is
+   *  the share of the damage that reached the target, `wall` is true if it came through cover, `beyond` the people hit behind them, `reach` how
+   *  far the bullet got, and `passed` the cover it went through, in order, as in materials.js. */
   function resolveRay({history,nowTick,targetTick,shooterId,dir,range,mode='coop',
-    staticCover=[],worldRayDistance=null,bulletThrough=null,pierce=0}={}){
+    staticCover=[],worldRayDistance=null,bulletThrough=null,pierce=0,flesh=0}={}){
     if (!(history instanceof HitHistory) || !safeTick(nowTick) || nowTick!==history.latestTick ||
        !safeTick(targetTick) || targetTick>nowTick || !idOK(shooterId) ||
        !finite(range) || range<=0 || range>1000 || !['coop','pvp'].includes(mode) ||
        !Array.isArray(staticCover) || staticCover.length>10000 ||
        (worldRayDistance!==null && typeof worldRayDistance !== 'function') ||
-       (bulletThrough!==null && typeof bulletThrough !== 'function') || !finite(pierce) || pierce<0) throw Error('invalid shot');
+       (bulletThrough!==null && typeof bulletThrough !== 'function') || !finite(pierce) || pierce<0 || !finite(flesh) || flesh<0 || flesh>1) throw Error('invalid shot');
     const d=normalize(dir), current=history.get(nowTick), past=history.get(targetTick);
     if (!current || !past) return Object.freeze({status:'no-history',targetId:null});
     const shooter=current.actors.find(a=>a.id===shooterId && a.kind==='player' && a.alive);
@@ -208,30 +209,34 @@
     // Dynamic cover in the current world can also block a shot: no shooting
     // through a door that is now closed, even if it was open in the rewind frame.
     block=Math.min(block,rayObstacles(origin,d,current.dynamicCover,range));
-    let passed=[];
-    if (bulletThrough) {
-      const path=Materials.travel(bulletThrough(origin,d,range,pierce),pierce);
-      block=Math.min(block,path.stop);passed=path.passed;
-    } else if (worldRayDistance) {
+    let cover=[];
+    if (bulletThrough) cover=bulletThrough(origin,d,range,pierce);
+    else if (worldRayDistance) {
       const measured=worldRayDistance(origin,d,range);
       if (measured!==Infinity && (!finite(measured) || measured<0 || measured>range+1e-5))
         throw Error('untrusted obstruction distance');
       block=Math.min(block,measured);
     }
+    if (block<=range) cover=[...cover,{matter:'solid',in:block,out:Infinity}].sort((a,b)=>a.in-b.in);
     // Only what is in front of cover counts, so an arm past a corner can still be hit.
-    let first=Infinity, selected=null;
+    const most=Materials.travel(cover,pierce).stop, bodies=[];
     for (const {a,contacts} of reached){
-      const open=contacts.filter(c=>c.distance<block), near=Math.min(...open.map(c=>c.distance));
-      if (near<first) {first=near;selected={targetId:a.id,...pickContact(open),kind:a.kind,friendly:a.team===shooter.team};}
+      const open=contacts.filter(c=>c.distance<most);
+      if (!open.length) continue;
+      const friendly=a.team===shooter.team;
+      bodies.push({near:Math.min(...open.map(c=>c.distance)),targetId:a.id,...pickContact(open),kind:a.kind,friendly});
     }
-    const upTo=distance=>passed.filter(p=>p.in<distance);
-    if (!selected && block<=range) return Object.freeze({status:'blocked',targetId:null,distance:block,passed:upTo(block),
-      end:addScaled(origin,d,block),rewindTick:targetTick});
-    if (!selected) return Object.freeze({status:'miss',targetId:null,distance:range,passed,
-      end:addScaled(origin,d,range),rewindTick:targetTick});
-    return Object.freeze({...selected,status:selected.friendly?'friendly-blocked':'hit',
-      passed:upTo(selected.distance),left:Materials.leftAt(passed,selected.distance),
-      end:addScaled(origin,d,selected.distance),rewindTick:targetTick});
+    // Nobody is hit behind someone nearer, unless the bullet comes out of them. Teammates stop it.
+    bodies.sort((a,b)=>a.near-b.near);
+    let at=0;
+    const flight=Materials.fly(cover,bodies.map(b=>({in:at=Math.max(at,b.distance),share:b.friendly?0:flesh,hit:b})),pierce);
+    const reach=Math.min(flight.stop,range),passed=flight.passed;
+    if (!flight.met.length) return Object.freeze(flight.by
+      ?{status:'blocked',targetId:null,distance:reach,reach,passed,end:addScaled(origin,d,reach),rewindTick:targetTick}
+      :{status:'miss',targetId:null,distance:range,reach:range,passed,end:addScaled(origin,d,range),rewindTick:targetTick});
+    const [first,...beyond]=flight.met.map(({hit:{near,...b},had})=>({...b,status:b.friendly?'friendly-blocked':'hit',
+      left:had,wall:Materials.hidden(passed,b.distance),end:addScaled(origin,d,b.distance)}));
+    return Object.freeze({...first,reach,passed,beyond:beyond.filter(b=>b.status==='hit'),rewindTick:targetTick});
   }
   /** This state object is private to the trusted match process, NEVER to the renderer. */
   class ShotAuthority {
@@ -249,6 +254,7 @@
             w.headMult<1 || w.headMult>10 || !Number.isInteger(w.pellets) || w.pellets<1 || w.pellets>32 ||
             !Number.isInteger(w.magSize) || w.magSize<1 || w.magSize>500 ||
             !finite(w.spreadRadians) || w.spreadRadians<0 || w.spreadRadians>0.5 ||
+            (w.flesh!==undefined && (!finite(w.flesh) || w.flesh<0 || w.flesh>1)) ||
             (w.pierce!==undefined && (!finite(w.pierce) || w.pierce<0 || w.pierce>100)) ||
             (w.lowerMult!==undefined && (!finite(w.lowerMult) || w.lowerMult<0 || w.lowerMult>1)) ||
             (w.falloffStart!==undefined && (!finite(w.falloffStart) || w.falloffStart<0 || w.falloffStart>1000 ||
@@ -311,11 +317,14 @@
         spread:spreadRadians??w.spreadRadians,pellets:w.pellets})){
         const r=resolveRay({history:this.history,nowTick,targetTick:tick,shooterId:p.playerId,
           dir:direction,range:w.range,mode:this.mode,staticCover:this.staticCover,
-          worldRayDistance:this.worldRayDistance,bulletThrough:this.bulletThrough,pierce:w.pierce??0});
-        const scale=partScale(w,r.part);
-        const falloff=w.falloffStart===undefined?1:Math.max(w.falloffMin??0.2,
-          Math.min(1,1-Math.max(0,r.distance-w.falloffStart)/w.falloffRange));
-        shots.push({...r,damage:r.status==='hit'?w.damage*scale*falloff*r.left:0});
+          worldRayDistance:this.worldRayDistance,bulletThrough:this.bulletThrough,pierce:w.pierce??0,flesh:w.flesh??0});
+        const hurt=h=>{
+          if (h.status!=='hit') return 0;
+          const falloff=w.falloffStart===undefined?1:Math.max(w.falloffMin??0.2,
+            Math.min(1,1-Math.max(0,h.distance-w.falloffStart)/w.falloffRange));
+          return w.damage*partScale(w,h.part)*falloff*h.left;
+        };
+        shots.push({...r,damage:hurt(r),beyond:(r.beyond||[]).map(b=>({...b,damage:hurt(b)}))});
       }
       // Damage is proposed, not applied. The authoritative world must consume these
       // events through its own damage/armor/score/death functions exactly once.

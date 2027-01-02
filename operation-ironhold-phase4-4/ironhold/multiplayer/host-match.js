@@ -94,7 +94,7 @@
       this.shots=new Hits.ShotAuthority({history:this.history,mode:this.mode,tickRate:60,maxRewindTicks:LAG.maxRewindTicks,
         weapons:this.weapons.map(w=>({id:w.id,rpm:w.rpm,range:w.range,damage:w.damage,
           headMult:w.headMult,lowerMult:w.lowerMult,pellets:w.pellets,magSize:w.magSize,spreadRadians:w.spreadBase,
-          falloffStart:w.falloffStart,falloffRange:w.falloffRange,falloffMin:w.falloffMin,pierce:w.pierce})),
+          falloffStart:w.falloffStart,falloffRange:w.falloffRange,falloffMin:w.falloffMin,pierce:w.pierce,flesh:w.flesh})),
         worldRayDistance:this.worldRayDistance,bulletThrough:this.bulletThrough});
       this.accuracy={};
       for(const id of this.ids){this.accuracy[id]=new Accuracy.AccuracyTracker(this.weapons);
@@ -330,21 +330,21 @@
         const seen=RemoteShots.describe({tick:core.tick,seq:req.seq,weapon:req.weapon,from,aim,spread,pellets:shot.pellets});
         if(this.many)seen.by=id;
         this.recentShots[id].add(seen);if(id!==this.host)hooks.shot?.(seen);
-        for(const pellet of shot.pellets){
+        for(const pellet of shot.pellets.flatMap(p=>[p,...p.beyond])){ // and whoever it hit behind them
           if(pellet.status!=='hit')continue;
           const target=pellet.targetId;let hit=false,killed=false,broke=false;
           if(mode==='pvp'&&this.ids.includes(target)){
             ({hit,killed,broke}=this.harm(target,pellet.damage,id));
             if(hit&&target===this.host)hooks.hurt?.({part:pellet.part,seq:req.seq,killed,from,...(killed?{gun:req.weapon}:{}),...(this.many?{by:id}:{})});
           }else if(mode==='coop'&&target.startsWith('ai-')){
-            const result=hooks.hitActor?.(target,pellet,aim,id,req.weapon);hit=!!result;killed=!!result?.killed;if(killed)core.creditKill(id);
+            const result=hooks.hitActor?.(target,pellet,aim,id,req.weapon,req.seq);hit=!!result;killed=!!result?.killed;if(killed)core.creditKill(id);
           }
           if(!hit)continue;
-          const how=killed?{gun:req.weapon}:broke?{broke}:{}; // gun: for the list of kills
+          const how=killed?{gun:req.weapon,...(pellet.wall?{wall:true}:{})}:broke?{broke}:{}; // gun: for the list of kills
           // Everyone hears of a kill; a hit concerns only the two players in it.
           for(const to of this.clients)if(!this.many||killed||to===id||to===target)
             this.send('hit-confirmed',{seq:req.seq,shooter:id,part:pellet.part,target,killed,...how},to);
-          if(killed&&id!==this.host&&target!==this.host)hooks.news?.({shooter:id,target,part:pellet.part,...how});
+          if(killed&&id!==this.host&&target!==this.host)hooks.news?.({shooter:id,target,part:pellet.part,seq:req.seq,...how});
           if(id===this.host)hooks.hit?.({part:pellet.part,seq:req.seq,killed,target,...how});
         }
       }

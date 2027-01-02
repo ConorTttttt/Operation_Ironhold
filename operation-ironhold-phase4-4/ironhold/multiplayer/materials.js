@@ -51,18 +51,29 @@
   /** Can a bullet with this much force get into it at all? */
   const enters=(matter,pierce)=>pierce>0&&pierce-cost(matter,0)>=pierce*LEAST;
   /** Follows a bullet through the things in its way, in the order it meets them: {matter,in,out},
-   *  in metres from the gun. Returns where it stops (Infinity if it doesn't), the thing that
-   *  stopped it, and the things it went through, each with the share of the force left after it. */
+   *  in metres from the gun. A person in the list has a `share` instead: how much of the force comes
+   *  out behind them (see `flesh` of each gun). Returns where it stops (Infinity if it doesn't), the
+   *  thing that stopped it, and the things it went through. Each of those has the share of the
+   *  force before it, `had`, and after it, `left`. */
   function travel(things,pierce=0){
     const passed=[];let left=pierce;
     for(const thing of things){
-      const rest=left-cost(thing.matter,thing.out-thing.in);
-      if(!(pierce>0&&rest>=pierce*LEAST))return {stop:thing.in,by:thing,passed};
-      left=rest;passed.push({...thing,left:left/pierce});
+      const had=left/pierce,rest=thing.share===undefined?left-cost(thing.matter,thing.out-thing.in):left*thing.share;
+      if(!(pierce>0&&rest>=pierce*LEAST))return {stop:thing.in,by:{...thing,had:pierce>0?had:1},passed};
+      left=rest;passed.push({...thing,had,left:left/pierce});
     }
     return {stop:Infinity,by:null,passed};
   }
   /** The share of the damage left that far along. */
   function leftAt(passed,distance){let left=1;for(const p of passed)if(p.in<distance)left=p.left;return left;}
-  return Object.freeze({MATERIALS,LEAST,of,named,cost,enters,travel,leftAt});
+  /** Follows a bullet through cover and people. bodies: {in, share, ...}. Only people it can still reach
+   *  through the cover count. Returns what travel() does, and `met`: the people it hit, in order. */
+  function fly(things,bodies,pierce=0){
+    const all=[...things,...bodies.map(b=>({...b,out:b.in,matter:'body'}))].sort((a,b)=>a.in-b.in);
+    const {stop,by,passed}=travel(all,pierce),body=t=>t&&t.matter==='body';
+    return {stop,by:body(by)?null:by,passed:passed.filter(p=>!body(p)),met:[...passed,by].filter(body)};
+  }
+  /** Did someone this far along get hit through something one can hide behind? passed: see travel(). */
+  const hidden=(passed,distance)=>passed.some(p=>p.in<distance&&!['glass','cloth'].includes(p.matter));
+  return Object.freeze({fly,hidden,MATERIALS,LEAST,of,named,cost,enters,travel,leftAt});
 });
