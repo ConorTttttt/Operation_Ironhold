@@ -235,11 +235,12 @@
     /** Drops everything queued and returns the newest input, if any. */
     clear(){const c=this.queue.at(-1)||null;this.queue=[];if(c)this.last=c;this.resetCheck();return c;}
   }
-  const ENEMY_GAP=15; // metres from every enemy for a new life beside a teammate
+  const ENEMY_GAP=15; // metres from every enemy for a new life
+  const GRIEF=600;    // ticks that the place of a death is avoided by the same side
   class DuoHost{
     constructor({mode='coop',rules='duel',bufferInputs=false,bufferHost=false,move,ground,ceiling=null,mantle=null,half=30,
       spawnPoints=[],canSee=()=>false,protectTicks=0,random=Math.random,
-      ids=['p1','p2'],host='p1',teams=null,scoreLimit=null,spawns=null,onThrow=null,onStab=null,zones=null,beside=null,threats=()=>[]}={}){
+      ids=['p1','p2'],host='p1',teams=null,scoreLimit=null,spawns=null,onThrow=null,onStab=null,zones=null,choose=null,ends=null,threats=()=>[]}={}){
       if(!['coop','pvp'].includes(mode)||!Object.hasOwn(RULES,rules)||(mode==='coop'&&rules!=='duel'&&!RULES[rules].squad)||(mode==='pvp'&&RULES[rules].squad)||typeof move!=='function'||typeof ground!=='function'||
           (ceiling!==null&&typeof ceiling!=='function')||
           (mantle!==null&&typeof mantle!=='function'))throw Error('invalid host options');
@@ -259,12 +260,14 @@
       this.mode=mode;this.env={move,ground,ceiling,mantle,half};
       // PvP picks a place for every life. Co-op, or a yard with too few, keeps the fixed row.
       this.spawnPoints=mode==='pvp'&&spawnPoints.length>1?spawnPoints:null;
-      // beside(mate,{...}) finds a place near a teammate, and threats() says where the computer's soldiers are; see spawn-points.js.
-      Object.assign(this,{canSee,random,beside,threats,protectTicks:mode==='pvp'?protectTicks:0});
+      // choose({...}) finds the best place for a new life, and threats() says where the computer's soldiers are; see spawn-points.js.
+      Object.assign(this,{canSee,random,choose,threats,graves:[],protectTicks:mode==='pvp'?protectTicks:0});
       if(this.spawnPoints){
         spawns={};
+        const turn=this.teams&&ends&&random()<.5?1:0; // which team gets which end of the map
         for(const id of ids){const placed=Object.keys(spawns),foes=placed.filter(o=>this.areEnemies(id,o));
-          spawns[id]=this.besideTeam(id,spawns)?.[0]||this.chooseSpawn(foes.length?foes.map(o=>spawns[o]):[{x:0,y:0,z:0}],placed.map(o=>spawns[o]));}
+          if(this.teams&&ends&&foes.length===placed.length){spawns[id]=ends[this.teams[id]^turn];continue;} // the first of a team
+          spawns[id]=placed.some(o=>!this.areEnemies(id,o))&&this.bestPlace(id,spawns,12)?.[0]||this.chooseSpawn(foes.length?foes.map(o=>spawns[o]):[{x:0,y:0,z:0}],placed.map(o=>spawns[o]));}
       }
       this.spawns=spawns=spawns||each((_,i)=>({x:[0,3,-3,6,-6,9,-9,12][i],y:0,z:24}));this.home={...spawns};
       this.players=each(id=>createPlayer(spawns[id].x,spawns[id].z));
@@ -301,22 +304,18 @@
       const best=Math.max(...pool.map(far));
       return this.pickFrom(pool.filter(p=>far(p)>=best*.6));
     }
-    /** A place for a new life a short walk from a living teammate, which no enemy is close to or could see. In a list, as
-        respawn() takes it, or null when there is none. The teammate furthest from trouble comes first.
-        standing: where everyone in the game is. */
-    besideTeam(id,standing=Object.fromEntries(this.ids.filter(o=>o!==id&&this.players[o].alive).map(o=>[o,this.players[o]]))){
-      if(!this.beside)return null;
-      const all=Object.keys(standing),foes=[...all.filter(o=>this.areEnemies(id,o)).map(o=>standing[o]),...this.threats()];
-      const gap=(p,q)=>Math.hypot(p.x-q.x,p.z-q.z),trouble=p=>Math.min(1e3,...foes.map(f=>gap(p,f)));
-      const mates=all.filter(o=>!this.areEnemies(id,o)).map(o=>standing[o]).sort((a,b)=>trouble(b)-trouble(a));if(!mates.length)return null;
+    /** The best place for a new life: near a living teammate if it is safe there, at least ENEMY_GAP from every enemy and out
+        of their sight. In a list, as respawn() takes it, or null when there is none. standing: where everyone in the game is. */
+    bestPlace(id,standing=Object.fromEntries(this.ids.filter(o=>o!==id&&this.players[o].alive).map(o=>[o,this.players[o]])),max=undefined){
+      const own=!!this.logic?.places,all=Object.keys(standing),mates=all.filter(o=>!this.areEnemies(id,o)).map(o=>standing[o]);
+      if(!this.choose||!mates.length&&(!this.spawnPoints||own))return null; // nobody to go to, and the mode or the start decides
+      const foes=[...all.filter(o=>this.areEnemies(id,o)).map(o=>standing[o]),...this.threats()],gap=(p,q)=>Math.hypot(p.x-q.x,p.z-q.z);
       const shut=this.play&&this.logic?.keepOut?.(this,id)||[];
-      const allow=p=>trouble(p)>=ENEMY_GAP&&all.every(o=>gap(p,standing[o])>=2)&&shut.every(q=>gap(p,q)>=q.r),seen=p=>foes.some(f=>this.canSee(f,p));
-      // A squad has no usual places to fall back on, and the start may be right across the map, so it looks further.
-      for(const [min,max] of this.spawnPoints?[[3,12],[12,20]]:[[3,12],[12,20],[20,32]])for(const mate of mates){const p=this.beside(mate,{min,max,allow,seen,random:this.random});if(p)return [p];}
-      if(!this.spawnPoints||this.logic?.places)return null;
-      // Nothing that near: the closest of the usual places that is as safe.
-      const near=p=>Math.min(...mates.map(m=>gap(p,m))),p=this.spawnPoints.filter(allow).sort((a,b)=>near(a)-near(b)).find(p=>!seen(p));
-      return p?[p]:null;
+      const p=this.choose({mates,foes,random:this.random,max:max??(this.spawnPoints?undefined:32), // a squad's start may be right across the map
+        graves:(this.graves||[]).filter(g=>!this.areEnemies(id,g.id)).map(g=>({x:g.x,z:g.z,k:1-(this.tick-g.tick)/GRIEF})).filter(g=>g.k>0),
+        places:own||!this.spawnPoints?[]:this.spawnPoints,
+        allow:p=>foes.every(f=>gap(p,f)>=ENEMY_GAP)&&all.every(o=>gap(p,standing[o])>=2)&&shut.every(q=>gap(p,q)>=q.r),seen:p=>foes.some(f=>this.canSee(f,p))});
+      return p&&[p];
     }
     /** A new life can't be hurt for a moment, or until it shoots. The page also takes its first view from here. */
     protect(id){if(this.protectTicks)this.players[id].shield={until:this.tick+this.protectTicks,yaw:this.spawns[id].yaw||0};}
@@ -470,7 +469,7 @@
           // Nothing pressed before or during death may carry into the next life.
           const stale=buffer?.clear();
           if(stale){this.useCommand(id,stale);this.pendingActions[id]={jump:false,reload:false,toss:false,stab:false};this.lastConsumedSeq[id]=stale.seq;}
-          if((this.mode==='pvp'||this.rules.waves)&&p.respawnAt&&this.tick>=p.respawnAt)this.respawn(id,this.besideTeam(id)||undefined);
+          if((this.mode==='pvp'||this.rules.waves)&&p.respawnAt&&this.tick>=p.respawnAt)this.respawn(id,this.bestPlace(id)||undefined);
           continue;}
         if(p.shield&&this.tick>=p.shield.until)this.endProtection(id);
         if(this.onThrow)p.hp=Items.regrow(p.hp,this.tick-this.hurtAt[id],this.mode,p.most); // a page that only predicts leaves it to the host
@@ -592,7 +591,7 @@
       if(this.logic?.harm)damage=this.logic.harm(this,id,damage,attacker);
       if(damage>0)this.hurtAt[id]=this.tick;
       const absorbed=Math.min(p.armor,damage*.5);p.armor-=absorbed;p.hp=Math.max(0,p.hp-(damage-absorbed));
-      if(p.hp===0){p.alive=false;p.deaths++;if(!this.rules.ladder&&this.rules.drops!==false)this.dropFrom(p);if(attacker!==id&&this.players[attacker]){
+      if(p.hp===0){p.alive=false;p.deaths++;this.graves=[...this.graves.filter(g=>this.tick-g.tick<GRIEF),{id,x:p.x,z:p.z,tick:this.tick}];if(!this.rules.ladder&&this.rules.drops!==false)this.dropFrom(p);if(attacker!==id&&this.players[attacker]){
         this.score[attacker]++;const killer=this.players[attacker];killer.kills++;
         if(this.rules.ladder&&ladderGun(killer.kills,this.rules)!==Arsenal.inHand(killer))climbLadder(killer,this.rules,this.tick);
         if(onKnife(killer.kills,this.rules)&&!killer.blade){killer.blade=true;killer.reloadUntil=0;killer.reloadWeapon=-1;killer.switchUntil=this.tick+Melee.KNIFE.draw;}}
