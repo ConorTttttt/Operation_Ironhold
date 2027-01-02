@@ -23,7 +23,7 @@ test('multiplayer physics, AI, damage and time have a shared host tick',()=>{
  assert.match(section,/fixedClock\.advance\(dt/);
  assert.match(section,/updateEnemy\(e,coreAPI\.DT\)/);
  assert.match(section,/G\.time=hostCore\.matchTicks\/60/);
- assert.match(hostMatch,/core\.damage\(target,pellet\.damage,id\)/);
+ assert.match(hostMatch,/this\.harm\(target,pellet\.damage,id\)[\s\S]*harm\(target,damage,by\)\{[\s\S]{0,80}this\.core\.damage\(target,damage,by\)/);
 });
 test('host detects stale peer and reject shot carried over a respawn',()=>{
  assert.match(hostMatch,/req\.lifeId!==p\.lifeId/);
