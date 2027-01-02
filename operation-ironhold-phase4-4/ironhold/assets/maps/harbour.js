@@ -73,9 +73,11 @@ function build(kit){
     wrap  : std('cloth', 0xa9b0ad, .80, .0, {map:kit.clothTex()}),
     tar   : std('concrete', 0x8b8e90, .88, .03, {map:TEX.cast}),
     rubber: std('rubber', 0x2d2e2f, .95, .0),
+    bag   : std('cloth', 0x8c7f62, .98, .0, {map:kit.clothTex()}),
     net   : std('cloth', 0x3f6b5c, .98, .0, {map:TEX.wood}),
     glass : std('glass', 0x2b3c46, .12, .10, {transparent:true, opacity:.46, side:THREE.DoubleSide})
   };
+  M.bag.userData.matter = 'sand';
   M.plaster.color.multiplyScalar(2.6);
   for (const k of ['iron','steel','crane','hull','deck','boot','rust']) M[k].userData.matter = 'thick-metal';   // beams, machines and the ship: see multiplayer/materials.js
   for (const [m, n] of [[M.brick,'brick'],[M.sheet,'sheet'],[M.ribbed,'wagon']]) relief.push([m, picture(n+'_n', false)]);
@@ -349,6 +351,14 @@ function build(kit){
     const g = new THREE.ExtrudeGeometry(sh,{depth:2.5,bevelEnabled:false}); g.translate(0,0,-1.25); { const uv=g.attributes.uv; for (let i=0;i<uv.count;i++) uv.setXY(i,uv.getX(i)/2.4,uv.getY(i)/2.4); }
     look(g, MAT.concrete, x,0,z, 0,turn*PI/2,0); hull(turn?2.5:.5,.95,turn?.5:2.5, x,0,z, MAT.concrete, {map:'#4e555c'}); extraShadows.push({x,z,hw:turn?1.25:.3,hd:turn?.3:1.25,s:.6});
   }
+  /** 2.5 m of sandbags, along z at turn 0. */
+  function bags(x, z, turn){
+    for (let r=0;r<5;r++) for (let i=0;i<5;i++){
+      const u=(i-2)*.49+(r%2?.06:-.06), k=Math.sin(x*7+i*12.9+r*78.2)*.07, g=new THREE.SphereGeometry(1,10,8), p=g.attributes.position, full=v=>Math.sign(v)*Math.abs(v)**.55;   // a stuffed sack, not an egg
+      for (let n=0;n<p.count;n++) p.setXYZ(n, full(p.getX(n))*.255, full(p.getY(n))*.112, full(p.getZ(n))*.22); g.computeVertexNormals();
+      look(g, M.bag, x+(turn?u:k*.3),r*.19+.108,z+(turn?k*.3:u), 0,(turn?0:PI/2)+k,0); }
+    hull(turn?2.5:.5,.98,turn?.5:2.5, x,0,z, M.bag, {map:LOW}); extraShadows.push({x,z,hw:turn?1.25:.3,hd:turn?.3:1.25,s:.6});
+  }
   function pallet(x, y, z, h, mat=M.wood){      // goods on a pallet
     mat = {[M.net.uuid]:M.sheetd, [M.board.uuid]:M.card, [M.white.uuid]:M.wrap, [M.wood.uuid]:M.card}[mat.uuid];
     for (let i=-1;i<2;i++) bit(1.2,.09,.1, x,y,z+i*.5, M.wood); bit(1.2,.04,1.15, x,y+.09,z, M.wood); bit(1.1,h-.13,1.05, x,y+.13,z, mat); bit(1.14,.05,1.09, x,y+h*.6,z, M.iron);
@@ -502,6 +512,9 @@ function build(kit){
   for (const [x,z,t] of [[-22.8,-31,.1],[-26.5,-20.8,1.5],[-23.4,13.2,.05],[11.4,2.2,.1],[19.6,2.8,1.6],[-9.4,13.2,.1],[2,15.8,1.5],[37.9,-15.2,.05],[-4.4,34.6,.1],[14.6,35.4,.1],[27,35.6,1.55],[42,15.2,1.5],[43,36.6,.1],[18.9,-20.4,1.52],[5.3,-15.4,.1],[-16.2,-35.6,1.5]]) heap(x,0,z,t);
   for (const [x,z,c] of [[-24.2,-36.4,0],[-23.3,-36.2,1],[-29,-16.6,2],[-28.3,-16,2],[-17.2,2.2,0],[-17.3,3.1,3],[11.5,-13.6,1],[11.9,-14.4,1],[4.9,6.1,0],[-2.4,-8.8,2],[-3.3,-8.9,0],[18.6,-41.6,3],[18.8,-40.7,0],[39.2,31.6,1],[40,31.9,2],[-16.8,10.6,1],[15.2,42.8,0],[43.4,-15.4,3],[-1.2,42.4,2],[30.6,1.0,0]]) drum(x,0,z,c);
   for (const [x,z,h,m] of [[-28.2,2.4,1.3,M.net],[-28.2,3.8,.9,M.board],[-24.6,8.2,1.4,M.white],[-28.8,-25.4,1.4,M.board],[-17.2,-24,1.3,M.net],[-16.6,-28.6,1.1,M.white],[12.3,-41,1.3,M.net],[22.2,4.6,1.2,M.net],[32.2,4.8,.9,M.board],[-7.6,23.6,1.3,M.white],[7.9,25.2,1.2,M.net],[-2.4,-43,1.4,M.board],[12.6,-29,1.2,M.board],[34.8,42.4,1.4,M.white],[43.4,2.6,1.3,M.net]]) pallet(x,0,z,h,m);
+  /* something no bullet goes through at the sites, the zones and where teams start: see "Cover" in README.md */
+  for (const [x,z,t] of [[21.5,20.5,1],[-30,-38,1],[24.5,33.5,1],[-29.5,-.5,0],[39.5,19,1],[-26,-28,0],[-4,-22,0],[39,-31.5,1]]) barrier(x,z,t);
+  for (const [x,z,t] of [[-9.5,26,1],[-30,32.5,1],[35.5,-10.5,0],[-9.5,-39,1],[-24.5,22,0],[-25.5,0,0]]) bags(x,z,t);
   /* aboard */
   heap(-36.9,DECK+1.1,-10.8,.05); crate(-40.6,DECK+1.1,4.4,.1); crate(-43.3,DECK,-5.2,.05); crate(-34.65,DECK,-9,.04); crate(-36.4,DECK+1.1,6.6,-.05); crate(-41.2,DECK+1.1,9.8,.1); drum(-43.6,DECK,-2,0); drum(-43.6,DECK,-1.1,2); pallet(-43.4,DECK,-24,1.3,M.net); pallet(-34.75,DECK,-16.6,1.1,M.net); pallet(-37.4,DECK+1.1,5.4,1,M.net); drum(-43.8,DECK,20.6,1); drum(-40.5,DECK,17.3,0);
 
@@ -577,6 +590,7 @@ window.IronholdMaps.define('harbour', {
     [[3.5,27],[-14,26.5],[-13.5,6],[10,7.5]]                       // the middle
   ],
   upper:[1,6], deck:UP,
+  holdZones:[[2,1],[-30,-36],[-30.5,36],[24.5,35.5],[18,-36],[36,-8.5],[-30.5,1],[-3,29],[-26,-26],[-26,23],[25.5,24],[25,-15.5],[-23,-1.5],[-1,-23.5]],   // the last six are for two players, who stay near the middle
   chargeSites:[[23,19],[-7,26]],                                   // in the cargo shed, and by the boats
   words:{sector:'SECTOR 4', place:'IRONHOLD QUAY', title:['IRONHOLD','QUAY'], end:'SECTOR 4 — IRONHOLD QUAY'},
   sound:{tail:1.5, wet:.45, wind:.06, hum:0},

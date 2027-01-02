@@ -44,6 +44,15 @@ test('a map that names its charge sites gets those, and the others work theirs o
   for(const {id} of Maps.LIST){
     const {chargeSites:s,half}=Maps.get(id);if(id==='yard')assert.equal(s?.length,2);
     if(s)for(const [x,z] of s)assert.ok(Math.abs(x)<half-2&&Math.abs(z)<half-2&&x*2%1===0&&z*2%1===0,id);
+    const h=Maps.get(id).holdZones;if(h)for(const [x,z] of h)assert.ok(h.length>=4&&Math.abs(x)<half-2&&Math.abs(z)<half-2&&x*2%1===0&&z*2%1===0,id);
     if(id!=='yard')assert.ok(!s||s!==Maps.get('yard').chargeSites,'not the yard\'s by accident');
   }
+});
+test('a map can choose its own places for Hold the point',()=>{
+  const SP=require('./spawn-points.js'),body={radius:.36,standHeight:1.72};
+  const room=zones=>({half:30,zones,blocked:(x,z)=>Math.abs(x)>29||Math.abs(z)>29||x>10&&x<16&&z>-20&&z<-14,groundAt:()=>0,ceilingAt:()=>Infinity,worldRayDistance:(a,d,n)=>n});
+  const at=zones=>SP.duelOptions(room(zones),body,'hold',4).zones.map(z=>[z.x,z.z]),mine=[[2,1],[-20,-20],[20,20],[-20,20]];
+  assert.deepEqual(at(mine).map(String).sort(),mine.map(String).sort());
+  assert.equal(at([...mine,[13,-17]]).length,4,'one inside a box is left out');
+  assert.deepEqual(at(mine.slice(1)),at(null),'three are too few to choose from');
 });

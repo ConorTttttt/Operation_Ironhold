@@ -67,6 +67,9 @@
     /* the two sites of Plant the charge, [x, z] of A and B on the half metre, where no crates can land; null works
        them out from the floor, which on a map that differs from room to room moves them about */
     chargeSites:[[-24,2],[0,-16]],                // in the warehouse, and behind the container north of the truck
+    /* the places to fight over in Hold the point, [x, z], each with cover beside it that no bullet goes through. Crates
+       that land on one move it up to 1.5 m, or leave it out. null works them out from the floor, as for the sites */
+    holdZones:[[2.5,1],[-25,-25],[-22.5,25],[24.5,-22.5],[19,25],[-23.5,0],[-.5,-22],[-1.5,21.5]],
     /* shafts of sun: [x, z, width, length] of where they meet the ground */
     shafts:[[8.6,-14.2,5.2,11],[8.6,4.8,5.2,11],[16,-4.6,4.2,10],[-13.6,10.6,6,12],[.6,-6,6.6,12],[22.4,12,5,10],[-19,-8,5.6,11],[4,20,5.4,11]],
     /* where water stands on the ground, [x0, z0, x1, z1]; null is the yard's (assets/light/mirror.js) */
@@ -106,7 +109,7 @@
   function define(id,settings){
     if(!has(id))throw Error('not in the list of maps: '+id);
     if(typeof settings.build!=='function')throw Error('a map needs build(): '+id);
-    const all={...YARD,props:[],shafts:[],chargeSites:null,...settings};
+    const all={...YARD,props:[],shafts:[],chargeSites:null,holdZones:null,...settings};
     for(const k in YARD)if(plain(YARD[k])&&plain(settings[k]))all[k]={...YARD[k],...settings[k]};
     defined[id]=all;
   }

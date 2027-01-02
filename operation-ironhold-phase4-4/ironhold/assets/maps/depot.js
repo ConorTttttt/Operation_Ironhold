@@ -109,7 +109,7 @@
       blue:tinted('steel',0x2f5688,{map:TEX.paint,roughness:.55}), orange:tinted('steel',0xc8601c,{map:TEX.paint,roughness:.55}), yellow:tinted('steel',0xd0a024,{map:TEX.paint,roughness:.6}),
       green:tinted('steel',0x4c6a55,{map:TEX.paint,roughness:.6}), rust:tinted('rust',0x6b5040,{map:TEX.paint,roughness:.92}), red:tinted('steel',0xa03226,{map:TEX.paint,roughness:.55}),
       wood:tinted('wood',0x967c56,{map:TEX.wood,roughness:.95}), desk:tinted('wood',0xb39a74,{map:TEX.wood,roughness:.6}), card:tinted('crate',0xb08d62,{map:kit.cardTex(),roughness:.96}),
-      wrap:tinted('crate',0xdfe5e6,{map:wrapTex,roughness:.34}), tub:tinted('plastic',0x4a7da8,{map:tubTex,roughness:.55}), white:tinted('plastic',0xd9dcd8,{roughness:.5}), black:tinted('rubber',0x25272a,{roughness:.85}), cloth:tinted('cloth',0x59636d,{map:kit.clothTex(),roughness:.98})
+      wrap:tinted('crate',0xdfe5e6,{map:wrapTex,roughness:.34}), tub:tinted('plastic',0x4a7da8,{map:tubTex,roughness:.55}), white:tinted('plastic',0xd9dcd8,{roughness:.5}), black:tinted('rubber',0x25272a,{roughness:.85}), sack:tinted('sack',0xa9a293,{map:kit.clothTex(),roughness:.97}), cloth:tinted('cloth',0x59636d,{map:kit.clothTex(),roughness:.98})
     };
     kit.rustMats.push(M.rust);
     const BOX=new THREE.BoxGeometry(1,1,1), CYL=new THREE.CylinderGeometry(1,1,1,18), ROD=new THREE.CylinderGeometry(1,1,1,8);
@@ -121,7 +121,7 @@
     }
     const block=(mat,x,y,z,w,h,d,ry,tint)=>put(BOX,mat,x,y+h/2,z,w,h,d,0,ry||0,0,tint);     // y is the bottom
     /* What bullets and footing meet in place of the small things: plain boxes nobody sees. */
-    const unseen={}; for (const k of ['crate','steel','wood','cloth','concrete']){ unseen[k]=new THREE.MeshBasicMaterial({visible:false}); unseen[k].name=k; }
+    const unseen={}; for (const k of ['crate','steel','wood','cloth','concrete','sand']){ unseen[k]=new THREE.MeshBasicMaterial({visible:false}); unseen[k].name=k; }
     unseen.iron=unseen.steel.clone(); unseen.iron.userData.matter='thick-metal';   // machines and posts, which stop far more: see multiplayer/materials.js
     function hit(kind,x,y,z,w,h,d,{ground=false,ceiling=false}={}){
       const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),unseen[kind]); m.position.set(x,y+h/2,z); scene.add(m); worldSolid.push(m);
@@ -451,6 +451,18 @@
     { const x=-3.4,z=-14.6; for (let i=0;i<5;i++){ put(CYL,i%2?M.green:M.rust,x,.75,z+i*.34-.68,.145,1.4,.145); put(ROD,M.dark,x,1.52,z+i*.34-.68,.06,.16,.06); } block(M.steel,x,1.2,z,.1,.07,1.9); stop('iron',x,0,z,.5,1.5,1.9); }
     stack(18.2,-14.6,1.3,'wrap'); stack(-.6,-17.6,1.1,'card');
 
+    /* ---- cement in sacks on two pallets, which no bullet goes through: see "Cover" in README.md. No dice here, or
+       everything after it would land elsewhere ---- */
+    function cement(x,z,turn){                                // 2.5 m, along z at turn 0
+      const at=(u,v)=>turn?[x+u,z+v]:[x+v,z+u], b=(mat,u,y,v,l,h,d,ry,tint)=>{ const [px,pz]=at(u,v); block(mat,px,y,pz,turn?l:d,h,turn?d:l,ry,tint); };
+      for (const s of [-.63,.63]){
+        for (const v of [-.33,0,.33]) b(M.wood,s,0,v,1.2,.09,.1,0,.9); b(M.wood,s,.09,0,1.2,.03,.8,0,1);
+        for (let r=0;r<7;r++) for (const v of [-.2,.2]) for (let i=0;i<2;i++){ const k=Math.sin(x+s*9+r*5.1+v*31+i*17); b(M.sack,s+(i-.5)*.59+k*.012,.12+r*.125,v+k*.014,.57,.118,.385,k*.03,.95+k*.07); }
+      }
+      stop('sand',x,0,z,turn?2.5:.82,1,turn?.82:2.5);
+    }
+    for (const [x,z,t] of [[-1.5,21.5,1],[17,5.5,1],[20,21,1],[-19.5,-22.5,0],[-18,23.5,1],[0,-22.5,0]]) cement(x,z,t);
+
     /* ---- signs ---- */
     {
       const S=1024, [c,x]=cvs(S), signs=['SORTING','RACKING','COLD STORE  −20°','PLANT ROOM','DISPATCH','CANTEEN','CONTROL ROOM','LOADING DOCK','1      2      3      4','MIND THE FORKLIFTS'], R=S/10;
@@ -517,6 +529,7 @@
       [[-10.8,10.8],[-10.8,-10.8],[-4,-10.8],[-3.6,10.4]]     // racking and sorting
     ],
     upper:[1,6], deck:DECK,
+    chargeSites:[[.5,20.5],[19.5,5]], holdZones:[[0,0],[20,25],[20,-25],[-20,-24.5],[-19,25],[0,-20.5],[.5,20.5],[19.5,5]],
     words:{sector:'DEPOT 7',place:'IRONHOLD FREIGHT',title:['FREIGHT','DEPOT'],end:'DEPOT 7 — FREIGHT WAREHOUSE'},
     sound:{tail:2.2,wet:.85,wind:.022,hum:.004},
     /* slowly up and down the sorting floor, above head height */

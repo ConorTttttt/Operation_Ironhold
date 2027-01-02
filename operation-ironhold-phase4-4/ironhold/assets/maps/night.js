@@ -661,6 +661,7 @@ function build(kit){
   crate(-20.0,0,16.4,.12); crate(-18.7,0,16.7,-.05); crate(-19.4,CRATE,16.5,.1); barrier(-19.2,23.6,0); barrier(-14.2,21.6,PI/2); barrier(-23.2,27.4,PI/2); drum(-13.0,0,27.2,2); drum(-12.3,0,27.6,0); drum(-12.5,0,26.8,3); pallet(-17.0,0,20.4,.3,6); pallet(-23.1,0,12.2,.1,3);
   /* south strip, by the engine shed */
   pile(13.6,0,25.2,3.4,M.sleeper,{across:6,high:5,w:.28}); crate(20.6,0,26.3,.1); crate(21.9,0,26.0,-.1); crate(21.2,CRATE,26.2,0); barrier(26.0,24.6,0); barrier(9.9,20.0,0); drum(27.9,0,23.0,1); drum(28.3,0,23.8,0); crate(28.6,0,15.0,.1); pallet(28.5,0,5.2,0,5); barrier(10.6,14.2,0);
+  barrier(-27.5,26,0); barrier(19,23,PI/2);      // no bullet goes through these: see "Cover" in README.md
   /* between the tracks */
   drum(-3.3,0,-13.6,2); drum(2.8,0,1.7,0); drum(3.4,0,2.3,3); pallet(3.75,0,-17.6,.15,4); crate(3.7,0,13.1,.1); crate(-2.3,0,3.6,-.08); pile(-3.6,0,-21.5,3.0,M.sleeper,{across:5,high:4,w:.27}); pile(3.65,0,-10.9,2.6,M.rail,{across:6,high:3,w:.17,h:.14});
 
@@ -744,6 +745,7 @@ function build(kit){
 }
 window.IronholdMaps.define('night', {
   /* the moon, high in the south-east. It is the one live light, so soldiers cast shadows by it. */
+  chargeSites:[[-3,17.5],[23.5,4.5]], holdZones:[[4,-5],[-25,25],[-24.5,-25],[19,25],[25,-25],[-3,17.5],[-3,-25],[23.5,4.5]],
   sun:{dir:[.50,.66,.40], color:0x9fb9ea, strength:.85},
   hemi:{sky:0x5c6f92, ground:0x3a3c40, strength:.30},          // only where the lamps' light can't be loaded
   bounce:{color:0x58647c, strength:.10}, fill:{color:0x5f7396, strength:.10},

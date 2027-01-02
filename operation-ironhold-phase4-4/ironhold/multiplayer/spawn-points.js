@@ -211,17 +211,28 @@
   /** Up to `count` open circles of floor for modes that need a place to fight over, the one
    *  nearest the middle first and then as far from each other as the map allows. to(place) is how
    *  far it is to walk there. */
-  const ZONE=Object.freeze({radius:3,count:8,apart:9,open:.72});
+  /** The map's own zones, each moved to the nearest of the `places` that will do within 1.5 m, or null when that leaves too few. */
+  function chosen(zones,places){
+    if(!zones)return null;
+    const good=places(),out=[];
+    for(const [x,z] of zones){
+      let best=null,gap=1.51;for(const p of good){const d=Math.hypot(p.x-x,p.z-z);if(d<gap){gap=d;best=p;}}
+      if(best&&!out.includes(best))out.push(best);
+    }
+    return out.length<4?null:out;
+  }
+  const ZONE=Object.freeze({radius:3,count:8,apart:9,open:.72,covered:.55}); // the share of the circle that is floor; covered: for the map's own, which have cover in them
   function findZones(world,body,from={x:0,z:24},within=Infinity){
     const g=grid(world),{edge:EDGE,side:SIDE,cell}=g,floor=reachable(world,body,from),has=new Set(floor.map(p=>cell(p.z)*SIDE+cell(p.x))),r=Math.round(ZONE.radius/STEP),round=[];
     for(let j=-r;j<=r;j++)for(let i=-r;i<=r;i++)if(Math.hypot(i,j)<=r)round.push([i,j]);
-    const good=floor.filter(p=>{
+    const fit=open=>floor.filter(p=>{
       if(Math.max(Math.abs(p.x),Math.abs(p.z))>Math.min(within,EDGE-ZONE.radius))return false;
       const i=cell(p.x),j=cell(p.z);
-      if(round.filter(([a,b])=>has.has((j+b)*SIDE+i+a)).length<round.length*ZONE.open)return false;
+      if(round.filter(([a,b])=>has.has((j+b)*SIDE+i+a)).length<round.length*open)return false;
       const ground=world.groundAt(p.x,p.z,.5);
       return (ground===null||Math.abs(ground)<.05)&&!world.blocked(p.x,p.z,.05,body.standHeight+.2,ROOM)&&world.ceilingAt(p.x,p.z,1)>body.standHeight+.3;
     });
+    const good=chosen(world.zones,()=>fit(ZONE.covered))||fit(ZONE.open);
     if(!good.length)return [];
     let next=good.reduce((a,b)=>Math.hypot(b.x,b.z)<Math.hypot(a.x,a.z)?b:a);
     const gap=good.map(()=>Infinity),out=[];

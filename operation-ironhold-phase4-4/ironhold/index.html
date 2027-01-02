@@ -3899,7 +3899,9 @@ if (YARD){
   const list = [
     [-2,0,-8,0],[1.2,0,-8,0],[6.5,0,4.5,PI/2],[6.5,0,7.4,PI/2],
     [-16,0,18,0],[-13,0,18,0],[9.5,0,-15,PI/2],[9.5,0,-12.2,PI/2],
-    [-24,0,-22,0],[-21,0,-22,0],[17,0,-26,0],[20,0,-26,0]
+    [-24,0,-22,0],[-21,0,-22,0],[17,0,-26,0],[20,0,-26,0],
+    /* something no bullet goes through at the sites, the zones and where teams start: see "Cover" in assets/maps/README.md */
+    [-27,0,-1,PI/2],[-2,0,-16.5,PI/2],[4.5,0,.5,PI/2],[-20.5,0,24.5,PI/2],[17,0,26,PI/2],[-1.5,0,-20.5,PI/2],[-3,0,20.5,0],[24.5,0,-28,0],[-24,0,27,0],[24,0,26.5,0]
   ];
   const im = new THREE.InstancedMesh(g, MAT.concrete, list.length);
   im.castShadow=im.receiveShadow=true;
@@ -11490,7 +11492,7 @@ const localMP = (() => {
      connection. ?worker=0 keeps it in the drawing loop, as co-op always does. */
   let inWorker=isHost&&mode==='pvp'&&q.get('worker')!=='0'&&typeof Worker!=='undefined';
   const coreAPI=window.IronholdDuo,stability=window.IronholdStability;
-  const mapCollision=window.IronholdMapCollision.create({THREE,colliders,worldSolid,groundMesh,ceilMesh,half:HALF,sites:MAP.chargeSites,crawls:MAP.crawls,breakables:breakable});
+  const mapCollision=window.IronholdMapCollision.create({THREE,colliders,worldSolid,groundMesh,ceilMesh,half:HALF,sites:MAP.chargeSites,zones:MAP.holdZones,crawls:MAP.crawls,breakables:breakable});
   const body={radius:P_RADIUS,standHeight:STAND_H};
   const motorEnv=window.IronholdMapCollision.motorEnv(mapCollision,body);
   /* Who is playing. With two, p1 is the host. With three or four, the best connected
@@ -12141,7 +12143,7 @@ const localMP = (() => {
     const weapons=GUNS.map(w=>Object.fromEntries(Object.entries(w.base).filter(([,v])=>['number','string','boolean'].includes(typeof v))));
     workerLink=window.IronholdWorkerHost.connect({url:'multiplayer/host-worker.js',onmessage:fromWorker,onfail:workerFailed,
       setup:{three:document.querySelector('script[src*="three"]').src,weapons,body,
-        map:breakage.whole(()=>window.IronholdMapCollision.describe({THREE,colliders,worldSolid,groundMesh,ceilMesh,half:HALF,sites:MAP.chargeSites,crawls:MAP.crawls,breakables:breakable})),
+        map:breakage.whole(()=>window.IronholdMapCollision.describe({THREE,colliders,worldSolid,groundMesh,ceilMesh,half:HALF,sites:MAP.chargeSites,zones:MAP.holdZones,crawls:MAP.crawls,breakables:breakable})),
         config:{role,mode,rules,ids,me,bots,standIns,order:turns,epoch:matchRevision,moving,teams,room,transport,skill,moqToken:q.get('moqToken')||'',sidecar:q.get('sidecar')||'ws://127.0.0.1:9564/game',
           ticket:q.get('ticket')||'',gateway:q.get('gateway')||'wss://127.0.0.1:9443/game'}}});
   }
