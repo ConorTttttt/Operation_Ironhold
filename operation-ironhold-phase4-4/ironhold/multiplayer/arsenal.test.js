@@ -43,8 +43,8 @@ test('the host gives each player the guns they chose, and keeps them through dea
   p1.inventory[2].mag=1;m.core.damage('p1',500,'p2');for(let i=0;i<200;i++)m.tick(cmd());
   assert.ok(p1.alive);assert.deepEqual(p1.guns,[4,5,6,8]);assert.deepEqual(p1.inventory.map(s=>s.mag),[20,12,7,10]);
 });
-test('guns cannot be changed once the match has begun, or chosen badly',()=>{
-  const {m,p1}=match();assert.equal(m.core.setGuns('p1',[0,1,2,3]),false);assert.equal(p1.guns[0],4);
+test('guns cannot be changed during a life, or chosen badly',()=>{
+  const {m,p1}=match();assert.ok(m.core.setGuns('p1',[0,1,2,3]));assert.equal(p1.guns[0],4,'not in this life');
   const c=new DuoHost({mode:'pvp',...env});
   assert.equal(c.setGuns('p2',[5,1,2,3]),false);assert.equal(c.setGuns('p9',[0,1,2,3]),false);
   assert.ok(c.setGuns('p2',[4,1,2,3]));assert.ok(c.setGuns('p2',[0,1,2,3]));assert.equal('guns' in c.players.p2,false,'nothing extra is sent for the standard guns');
@@ -55,23 +55,29 @@ test('a chosen gun shoots, reloads and hurts by its own numbers',()=>{
   m.fire({seq:++seq,aim:aim(eye(p1),p2),weapon:'rifle'});for(let i=0;i<12;i++)m.tick(cmd());
   assert.equal(p2.hp,100,'a gun they did not bring does nothing');
   m.fire({seq:++seq,aim:aim(eye(p1),p2),weapon:'wr62'});m.tick(cmd());
-  assert.equal(p1.mag,19);assert.ok(Math.abs(100-p2.hp-39/2)<1e-6,'39 damage, half of it to the armour');
+  assert.equal(p1.mag,19);assert.ok(Math.abs(100-p2.hp-43/2)<1e-6,'43 damage, half of it to the armour');
   const from=m.core.tick;m.tick(cmd({reload:true}));while(p1.mag<20)m.tick(cmd());
-  assert.ok(Math.abs((m.core.tick-from)/60-2.55)<.06);
+  assert.ok(Math.abs((m.core.tick-from)/60-2.35)<.06);
   for(let i=0;i<60;i++)m.tick(cmd({weapon:2}));
   m.fire({seq:++seq,aim:aim(eye(p1),p2),weapon:'h50'});m.tick(cmd({weapon:2}));assert.equal(p1.mag,6);
   m.receive({type:'shot',matchId:'m1',seq:1,weapon:'rifle',aim:aim(eye(p2),p1)},0);m.tick(cmd({weapon:2}));assert.equal(p2.mag,29);
 });
+/** Fires `id` at a player `z` metres away who stands still, until they die. */
+const fight=(id,z)=>{const {m,p1,p2}=match('duel',{p1:[n(id),1,2,3],p2:[0,1,2,3]});let seq=0,shots=0,mag=p1.mag;
+  m.core.endProtection('p1');m.core.endProtection('p2');Object.assign(p1,{x:0,z});Object.assign(p2,{x:0,z:0});m.tick(cmd({ads:true}));
+  const from=m.core.tick;
+  for(let i=0;i<300&&p2.alive;i++){m.fire({seq:++seq,aim:aim(eye(p1),p2),weapon:id});m.tick(cmd({ads:true}));if(p1.mag<mag){shots++;mag=p1.mag;}}
+  return {shots,secs:(m.core.tick-from)/60};};
 test('the MP5, Uzi and AR-10 kill in the shots and the time they should, near and far',()=>{
-  const fight=(id,z)=>{const {m,p1,p2}=match('duel',{p1:[n(id),1,2,3],p2:[0,1,2,3]});let seq=0,shots=0,mag=p1.mag;
-    m.core.endProtection('p1');m.core.endProtection('p2');Object.assign(p1,{x:0,z});Object.assign(p2,{x:0,z:0});m.tick(cmd({ads:true}));
-    const from=m.core.tick;
-    for(let i=0;i<300&&p2.alive;i++){m.fire({seq:++seq,aim:aim(eye(p1),p2),weapon:id});m.tick(cmd({ads:true}));if(p1.mag<mag){shots++;mag=p1.mag;}}
-    return {shots,secs:(m.core.tick-from)/60};};
   const near=Object.fromEntries(['mp5','uzi','ar10'].map(id=>[id,fight(id,6)])),far=Object.fromEntries(['mp5','uzi','ar10'].map(id=>[id,fight(id,38)]));
   assert.deepEqual([near.mp5.shots,near.uzi.shots,near.ar10.shots],[5,6,3],JSON.stringify(near));
   assert.ok(near.uzi.secs<=near.mp5.secs&&near.mp5.secs<near.ar10.secs,JSON.stringify(near));
   assert.ok(far.ar10.shots===3&&far.mp5.shots>=10&&far.uzi.shots>far.mp5.shots,JSON.stringify(far));
+});
+test('the battle rifles need fewer hits than the M4, and pull ahead of it with distance',()=>{
+  const at=z=>Object.fromEntries(['rifle','wr62','ar10'].map(id=>[id,fight(id,z)])),near=at(10),far=at(45);
+  assert.deepEqual([near.rifle.shots,near.wr62.shots,near.ar10.shots],[5,4,3]);assert.ok(Math.abs(near.wr62.secs-near.rifle.secs)<.05,JSON.stringify(near));
+  assert.deepEqual([far.wr62.shots,far.ar10.shots],[4,3]);assert.ok(far.wr62.secs<far.rifle.secs*.9&&far.ar10.secs<far.rifle.secs,JSON.stringify(far));
 });
 test('gun game keeps its own guns whatever anyone chose',()=>{
   const {p1,p2}=match('gungame');

@@ -94,7 +94,7 @@ nothing for an enemy behind cover, and does not affect the mouse.
 
 ## Knife
 
-One key stabs someone within about two metres. Two stabs kill from the front and one kills from behind. It works
+One key stabs someone within about two metres. One stab kills, from any side. It works
 with an empty gun and breaks off a reload, and the gun can't fire until your hand is back on it. Practice opponents
 use theirs up close; the hostiles in the mission, co-op and Survival have none. In gun game the knife is the last
 step: after two kills with each of the four guns, one kill with it wins.
@@ -107,6 +107,12 @@ bullets. When everyone is down you start again from the last target you finished
 
 The rules are in `multiplayer/melee.js`.
 
+## Shots on the minimap
+
+An opponent who fires shows on the minimap for two seconds, at the place they fired from, and at its rim if they are
+further away. Guns with a suppressor, the Q-9 and the SA-8 don't show. Your side's shots are not marked. Hostiles in
+the missions are on the map anyway, and get a ring when they fire.
+
 ## Grenades and medical kits
 
 Pick a frag or a smoke grenade above the weapon racks. In a match against players you carry one
@@ -118,6 +124,11 @@ grenades and one kit for the whole round. Gun game has neither.
 - **Smoke** burns for 12 seconds. Every PC draws the same cloud in the same place at every graphics level, and
   neither hostiles, practice opponents nor the controller's aim slowdown see through it.
 - **Medical kit** gives 60 health after three seconds. You cannot shoot or sprint meanwhile.
+
+Health also comes back by itself, 12 a second, once you haven't been hurt for five seconds (eight against hostiles).
+It stops at 100, so the hunted's extra health only comes from kills and the kit. Armour doesn't come back, and hostiles
+never heal. The match host works it out for everyone. From 40 health down you hear your heart and the edges of the
+screen go red, faster and deeper the less you have left.
 
 The rules are in `multiplayer/items.js`; the smoke is drawn by `multiplayer/smoke-shader.js`.
 
