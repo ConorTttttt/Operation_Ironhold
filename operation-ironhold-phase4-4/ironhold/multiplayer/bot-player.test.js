@@ -1,10 +1,11 @@
 /* The practice bot: it plays by the same rules, finds its way, and gets harder as asked. */
 'use strict';
+const Arsenal=require('./arsenal.js');
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const {HostMatch}=require('./host-match.js'),{validateInput}=require('./duo-core.js'),{connect,fill,Brain,Paths,SKILLS}=require('./bot-player.js');
 const {rayBox}=require('./hit-authority.js');
 const html=require('node:fs').readFileSync(require('node:path').join(__dirname,'../index.html'),'utf8');
-const WEAPONS=new Function('return '+html.match(/const WEAPONS = (\[[\s\S]*?\n\]);/)[1].replace(/build:\w+/g,'build:null'))();
+const WEAPONS=[...new Function('return '+html.match(/const WEAPONS = (\[[\s\S]*?\n\]);/)[1].replace(/build:\w+/g,'build:null'))(),...require('./arsenal.js').NEW_GUNS];
 const body={radius:.36,standHeight:1.72};
 /** A flat yard with walls three metres high: [minX,maxX,minZ,maxZ]. */
 function yard(walls=[]){
@@ -184,7 +185,7 @@ function leaving({ids=['p1','p2','p3'],standIn=true,guns}={}){
   begin(ID);ready();run(2.2);assert.equal(m.core.state,'playing');
   return {m,core:m.core,gone,run,ready,begin,sent,say};
 }
-const {NEW_GUNS}=require('./arsenal.js'),ALL=[...WEAPONS,...NEW_GUNS];
+const ALL=WEAPONS;
 
 test('a bot takes the place of someone who leaves, with their guns and score',()=>{
   const g=leaving({guns:[4,5,6,8]}),{core,m}=g;core.scoreLimit=1e6;core.score.p3=4;core.players.p3.kills=4;const life=core.players.p3.lifeId;
@@ -243,7 +244,7 @@ test('a new host replaces the old one, and keeps bots where they were',()=>{
 test('in gun game it climbs through every gun and finishes with the knife, at every level',()=>{
   for(const skill of Object.keys(SKILLS)){
     const p=practice({skill,rules:'gungame'}),guns=new Set();
-    for(let i=0;i<17000&&p.core.state==='playing';i++){p.run(1);guns.add(p.core.players.p2.blade?'knife':p.core.players.p2.weapon);}
-    assert.equal(p.core.players.p2.kills,9,skill);assert.deepEqual([...guns],[0,1,2,3,'knife'],skill);assert.equal(p.core.state,'finished');
+    for(let i=0;i<17000&&p.core.state==='playing';i++){p.run(1);guns.add(p.core.players.p2.blade?'knife':Arsenal.inHand(p.core.players.p2));}
+    assert.equal(p.core.players.p2.kills,13,skill);assert.deepEqual([...guns],[...p.core.rules.ladder,'knife'],skill);assert.equal(p.core.state,'finished');
   }
 });

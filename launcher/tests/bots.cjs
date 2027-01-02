@@ -1,14 +1,14 @@
 'use strict';
 /* A match where bots take the empty places, through the real pages and network drivers.
- *   IRONHOLD_MOQ_DRIVER=<driver> node bots.cjs <chrome or edge> [teams|ffa] [people, 1 to 4] [pictures folder]
+ *   IRONHOLD_MOQ_DRIVER=<driver> node bots.cjs <chrome or edge> [teams|ffa|charge] [people, 1 to 4, or 8 in charge] [pictures folder]
  * With QUIT=1 (three or four people) one player's game hangs for ten seconds, so that a bot plays for them
  * until they are back. Then the host closes the game, the next host has to bring the bots back and
  * replace the old one, and a rematch starts without them. Needs playwright-core; set IRONHOLD_THREE as for group-match.cjs.
  */
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {chromium}=require('playwright-core');
-const {createApp,fromRepository}=require('../app.cjs');
-const [,,executablePath,game='teams',n='2',pictures]=process.argv,people=+n;
+const {createApp,fromRepository}=require('../app.cjs'),{Modes}=require('../pairing.cjs');
+const [,,executablePath,game='teams',n='2',pictures]=process.argv,people=+n,places=Modes.mostOf(Modes.get(game));
 const args=['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--no-proxy-server','--no-sandbox'];
 const sleep=ms=>new Promise(r=>setTimeout(r,ms)),check=(ok,what)=>{if(!ok)throw Error(what);},errs=[];
 (async()=>{
@@ -27,7 +27,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms)),check=(ok,what)=>{if(!ok)throw 
     const code=await h.textContent('#groupShow');
     for(const p of js){await p.fill('#code',code);await p.click('#join button');await p.waitForFunction(()=>!lobby.hidden);}
     await h.selectOption('#fill','hard');
-    await h.waitForFunction(n=>[...lobbyList.children].filter(l=>l.textContent.startsWith('Bot')).length===4-n&&!go.disabled,people);
+    await h.waitForFunction(n=>[...lobbyList.children].filter(l=>l.textContent.startsWith('Bot')).length===n&&!go.disabled,places-people);
     const list=await h.innerText('#lobbyList');await shot(h,'lobby',false);await h.click('#go');
     for(const p of pages)await p.waitForURL(/index\.html\?/,{timeout:25000,waitUntil:'commit'});
     await until('loading',()=>document.readyState==='complete'&&typeof localMP!=='undefined'&&typeof startGame==='function');
@@ -50,7 +50,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms)),check=(ok,what)=>{if(!ok)throw 
     const look=()=>all(()=>({host:localMP.hostId,tick:__tick(),step:localMP.stats().simP95Ms,rtt:localMP.stats().rttMs,names:localMP.standings().map(r=>r.name).sort(),table:localMP.standings().map(r=>[r.id,r.kills,r.deaths]).sort()}));
     const a=await look();await sleep(1000);const b=await look();
     check(b.every((x,i)=>x.tick-a[i].tick>40&&x.tick-a[i].tick<90),'not running at full speed '+JSON.stringify([a,b]));
-    check(b.every(x=>x.names.filter(n=>n.startsWith('BOT')).length===4-people),'names '+JSON.stringify(b));
+    check(b.every(x=>x.names.filter(n=>n.startsWith('BOT')).length===places-people),'names '+JSON.stringify(b));
     await shot(h,'match');
     let note='';
     if(people===1){ // alone, pausing stops everything
@@ -70,15 +70,15 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms)),check=(ok,what)=>{if(!ok)throw 
       left.delete(old);const T=Date.now();apps[pages.indexOf(old)].close();await old.context().browser().close();
       await until('a new host',id=>localMP.hostId===id&&localMP.isPlaying()&&localMP.stats().connected,order[1],15000);const took=Date.now()-T;
       const where=()=>[...left][0].evaluate(()=>localMP.others.filter(o=>localMP.standings().find(r=>r.id===o.id).name.startsWith('BOT')).map(o=>o.avatar.position.toArray()));
-      const x=await where();await sleep(6000);const y=await where(),now=await look();
-      check(x.every((p,i)=>Math.hypot(p[0]-y[i][0],p[2]-y[i][2])>.5),'the bots stand still '+JSON.stringify([x,y]));
+      const x=await where();await sleep(6000) /* in charge the dead lie still */;const y=await where(),now=await look();
+      check(x[game==='charge'?'some':'every']((p,i)=>Math.hypot(p[0]-y[i][0],p[2]-y[i][2])>.5),'the bots stand still '+JSON.stringify([x,y]));
       check(now.every(l=>l.host===order[1]&&l.tick>was.tick+120),'the match did not go on '+JSON.stringify(now));
       check(now[0].table.every((r,i)=>r[1]>=was.table[i][1]),'score lost');note=` ${order[1]} took over from ${order[0]} in ${took} ms with the bots, a bot played for ${order[2]} after ${stood} ms,`;
       await named('a bot for the old host',order[0],true);
     }
-    await until('the end',()=>G.over,null,240000);await sleep(500);const end=await look();
+    await until('the end',()=>G.over,null,game==='charge'?560000:240000);await sleep(500);const end=await look();
     check(end.every(e=>JSON.stringify(e.table)===JSON.stringify(end[0].table)),'different results '+JSON.stringify(end));
-    const isBot=r=>+r[0].slice(1)>people;if(people<4)check(end[0].table.some(r=>isBot(r)&&r[1]>0),'no bot killed anyone '+JSON.stringify(end[0].table));
+    const isBot=r=>+r[0].slice(1)>people;if(people<places)check(end[0].table.some(r=>isBot(r)&&r[1]>0),'no bot killed anyone '+JSON.stringify(end[0].table));
     await shot([...left][0],'end');
     { // a rematch waits for everyone but those who have quit
       await all(()=>document.getElementById('restartBtn').click());await sleep(1500);if(people>1)await all(()=>document.getElementById('mpReady').click());

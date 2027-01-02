@@ -9,7 +9,7 @@
   if(typeof window!=='undefined')window.IronholdDuo=api;
 })(typeof globalThis!=='undefined'?globalThis:this,function(Arsenal,Items,Skins,Drops,Modes,Survival,Melee){
   'use strict';
-  const DT=1/60, RATE=60, MAX_PLAYERS=4;
+  const DT=1/60, RATE=60, MAX_PLAYERS=8; // a mode says how many it takes: most, in modes.js
   /* How long anyone can sprint, in steps: 6 s from fresh, back in 5 s of not sprinting. Run
    * right out of breath and there is no sprinting for 1.25 s, which still leaves 1.5 s' worth.
    * p.wind is what is left. Out of breath it counts up from -TIRED, so one number holds both. */
@@ -34,9 +34,13 @@
   /** The gun a player has in hand, or has on another key. `weapon` is always the key, 0 to 3. */
   const fit=Arsenal.fitter(GUNS);
   const gunOf=(p,weapon=p.weapon)=>fit(p.guns?p.guns[weapon]:weapon,Arsenal.fitInHand(p,weapon));
-  /* Gun game: every player climbs the same ladder of guns, a few kills on each, and wins with the knife.
-   * A player's gun follows from their kills alone, so nothing extra is sent. */
-  const LADDER=Object.freeze([0,1,2,3]),KILLS_PER_GUN=2; // easiest gun to hardest, as WEAPON_LOADOUT indexes
+  /* Gun game: every player climbs the same ladder, every gun there is, and wins with the knife.
+   * A player's gun follows from their kills alone, so nothing extra is sent. Easiest to hardest, by kind:
+   * automatics, shotguns, single shots from far away, pistols. */
+  const KILLS_PER_GUN=1,LADDER=Object.freeze(['rifle','mp5','wr62','uzi','shotgun','ds12','ar10','sniper','sa8','pistol','q9','h50'].map(id=>Arsenal.IDS.indexOf(id)));
+  /** What lies on the four keys at each step: the newest gun of the ladder on its own key, and the standard one on a key
+   *  that hasn't had its turn. So only one gun changes at a time. */
+  const LADDER_KEYS=LADDER.reduce((all,n)=>{const four=[...(all.at(-1)||Arsenal.DEFAULT)];four[Arsenal.slotOf(n)]=n;all.push(Object.freeze(four));return all;},[]);
   const RULES=Object.freeze({
     duel:Object.freeze({winKills:10,matchTicks:cfg.matchTicks,respawnTicks:cfg.respawnTicks,overtimeTicks:0,ladder:null}),
     gungame:Object.freeze({winKills:LADDER.length*KILLS_PER_GUN+1,matchTicks:18000,respawnTicks:120,overtimeTicks:3600,
@@ -46,9 +50,9 @@
   });
   /** The points that win: a side of two needs twice the kills, but a mode's own points are for the side. */
   const scoreLimitOf=(rules,teams,count)=>RULES[rules].limit!==undefined?RULES[rules].limit??Infinity:RULES[rules].winKills*(teams?Math.ceil(count/2):1);
-  /** The gun a player with this many kills carries, as a WEAPON_LOADOUT index. */
-  function ladderGun(kills,rules=RULES.gungame){
-    return rules.ladder[Math.min(rules.ladder.length-1,Math.floor(kills/rules.killsPerGun))];}
+  const ladderStep=(kills,rules)=>Math.min(rules.ladder.length-1,Math.floor(kills/rules.killsPerGun));
+  /** The number of the gun a player with this many kills carries. */
+  const ladderGun=(kills,rules=RULES.gungame)=>rules.ladder[ladderStep(kills,rules)];
   /** Whether a player with this many kills has finished the guns: p.blade, when only the knife works. */
   const onKnife=(kills,rules)=>!!rules.ladder&&kills>=rules.ladder.length*rules.killsPerGun;
   const allowed=['seq','forward','strafe','yaw','pitch','sprint','crouch','jump','reload','weapon','jumpPress','reloadPress','ads','heal','throwPress','knifePress','take','use'];
@@ -82,6 +86,12 @@
     const w=gunOf(p,weapon);
     p.reloadUntil=0;p.reloadWeapon=-1;p.weapon=weapon;p.mag=w.magSize;p.reserve=w.reserve;saveAmmo(p);
     p.switchUntil=drawn?0:tick+w.drawTicks;
+  }
+  /** Hands over the gun of the ladder that this player has come to. */
+  function climbLadder(p,rules,tick,drawn){
+    const four=LADDER_KEYS[ladderStep(p.kills,rules)];
+    if(Arsenal.isDefault(four))delete p.guns;else p.guns=[...four];
+    giveGun(p,Arsenal.slotOf(ladderGun(p.kills,rules)),tick,drawn);
   }
   function angleDelta(a,b){return Math.atan2(Math.sin(a-b),Math.cos(a-b));}
   /** Start climbing onto a ledge, if env.mantle finds one. dir: which way the player is pushing, or null. */
@@ -254,7 +264,7 @@
         for(const id of ids){const placed=Object.keys(spawns),foes=placed.filter(o=>this.areEnemies(id,o));
           spawns[id]=this.chooseSpawn(foes.length?foes.map(o=>spawns[o]):[{x:0,y:0,z:0}],placed.map(o=>spawns[o]));}
       }
-      this.spawns=spawns=spawns||each((_,i)=>({x:[0,3,-3,6][i],y:0,z:24}));
+      this.spawns=spawns=spawns||each((_,i)=>({x:[0,3,-3,6,-6,9,-9,12][i],y:0,z:24}));
       this.players=each(id=>createPlayer(spawns[id].x,spawns[id].z));
       for(const id of ids){this.restock(id);this.players[id].y=spawns[id].y||0;this.players[id].yaw=spawns[id].yaw||0;}
       this.remote=this.players.p2; // compatibility with Phase 3 adapter
@@ -400,7 +410,7 @@
       for(const k of ['pace','most','only','shield','blade'])delete p[k];delete this.stabBy[id];
       const next=createPlayer(this.spawns[id].x,this.spawns[id].z,p.guns,p.kit);
       Object.assign(p,next,{y:this.spawns[id].y||0,yaw:this.spawns[id].yaw||0,lifeId:p.lifeId+1,kills:p.kills,deaths:p.deaths,gear:p.gear});this.restock(id);
-      if(this.rules.ladder){giveGun(p,ladderGun(p.kills,this.rules),this.tick,true);if(onKnife(p.kills,this.rules))p.blade=true;}
+      if(this.rules.ladder){climbLadder(p,this.rules,this.tick,true);if(onKnife(p.kills,this.rules))p.blade=true;}
       this.protect(id);this.logic?.spawned?.(this,id);
     }
     /** Whether this player is holding the key for a mode's own action, such as planting. */
@@ -549,7 +559,7 @@
       const absorbed=Math.min(p.armor,damage*.5);p.armor-=absorbed;p.hp=Math.max(0,p.hp-(damage-absorbed));
       if(p.hp===0){p.alive=false;p.deaths++;if(!this.rules.ladder&&this.rules.drops!==false)this.dropFrom(p);if(attacker!==id&&this.players[attacker]){
         this.score[attacker]++;const killer=this.players[attacker];killer.kills++;
-        if(this.rules.ladder&&ladderGun(killer.kills,this.rules)!==killer.weapon)giveGun(killer,ladderGun(killer.kills,this.rules),this.tick);
+        if(this.rules.ladder&&ladderGun(killer.kills,this.rules)!==Arsenal.inHand(killer))climbLadder(killer,this.rules,this.tick);
         if(onKnife(killer.kills,this.rules)&&!killer.blade){killer.blade=true;killer.reloadUntil=0;killer.reloadWeapon=-1;killer.switchUntil=this.tick+Melee.KNIFE.draw;}}
         p.respawnAt=this.mode==='pvp'&&this.rules.respawnTicks?this.tick+this.rules.respawnTicks:0;
         this.logic?.killed?.(this,id,this.players[attacker]&&attacker!==id?attacker:null);}

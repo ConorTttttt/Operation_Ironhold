@@ -132,7 +132,7 @@ test('every mode can be played alone, by an address the page understands',()=>{
   for(const m of Modes.LIST){
     const {bots,query}=at[m.id];if(m.id==='coop'){assert.deepEqual(at.coop,{bots:0,query:{}});continue;}
     assert.equal(query.localmp,'host');assert.equal(query.transport,'bot');assert.equal(query.rules||'duel',m.rules);
-    assert.equal(bots,{pair:1,squad:0,teams:3,ffa:3}[m.sides],m.id);assert.equal(query.teams,m.sides==='teams'?'0011':undefined);
+    assert.equal(bots,m.sides==='squad'?0:Modes.mostOf(m)-1,m.id);assert.equal(query.teams,m.sides!=='teams'?undefined:m.most===8?'00001111':'0011');if(bots>1)assert.equal(query.bots,'2345678'.slice(0,bots));
     if(m.sides!=='pair')assert.equal(query.players,bots+1);
   }
   assert.equal(Modes.alone('nothing'),null);assert.equal(at.pvp.query.players,undefined);

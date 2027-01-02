@@ -27,18 +27,20 @@
     }
     return best||[{x:-8,z:0},{x:8,z:0}];
   }
-  /** Where each side starts a round: the attackers far away, the others near both sites. */
+  /** Where each side starts a round: the attackers far away, the others near both sites. A place for everyone,
+   *  and for the defenders one more, so that they aren't always the same. */
   function starts(core,team){
+    const size=t=>core.ids.filter(id=>core.teams[id]===t).length;
     const s=core.play,all=core.spawnPoints;if(!all)return null;
     // A new host has only where the sites are, so their zones are looked up again.
     const [a,b]=[0,1].map(i=>(core.zones||[]).find(z=>z.x===s.sites[i][0]&&z.z===s.sites[i][1])||site(s,i));
     const from=p=>{const x=Modes.walk(a,p),y=Modes.walk(b,p);return Math.min(x,y,42)-Math.abs(x-y);};
     // Side by side, and not one of them behind a wall with twice as far to go.
     const first=[...all].sort((p,q)=>from(q)-from(p))[0],off=p=>Modes.flat(p,first)+Math.abs(from(p)-from(first));
-    const attack=[...all].sort((p,q)=>off(p)-off(q)).slice(0,2);
+    const attack=[...all].sort((p,q)=>off(p)-off(q)).slice(0,size(s.atk));
     if(team===s.atk)return attack;
     const reach=p=>Math.max(Modes.walk(a,p),Modes.walk(b,p));
-    return all.filter(p=>!attack.includes(p)).sort((p,q)=>reach(p)-reach(q)).slice(0,3);
+    return all.filter(p=>!attack.includes(p)).sort((p,q)=>reach(p)-reach(q)).slice(0,size(team)+1);
   }
   function round(core){
     const s=core.play;s.r++;s.ph='fight';s.aim=core.random()<.5?0:1;s.atk=(s.r-1)%2;s.out=[];delete s.bomb;delete s.on;delete s.do;

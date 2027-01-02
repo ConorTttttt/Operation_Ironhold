@@ -7,7 +7,7 @@ body{margin:0;min-height:100vh;background:#0c1014;color:var(--ink);font:16px/1.4
 main{display:grid;grid-template-columns:minmax(0,1fr) minmax(460px,30vw);height:100vh}
 h1{font-size:22px;letter-spacing:.14em;margin:0;text-shadow:0 1px 8px #000}h2{font-size:18px;margin:0 0 6px}p{margin:0 0 12px;color:var(--soft)}
 button{font:600 16px system-ui,sans-serif;padding:10px 18px;border-radius:5px;border:1px solid var(--amber);background:var(--amber);color:#14171a;cursor:pointer}button:hover:not(:disabled){filter:brightness(1.1)}
-button:disabled{opacity:.45;cursor:default}button.plain{background:none;color:var(--ink);border-color:var(--edge)}
+button:disabled{opacity:.45;cursor:default}button.move{padding:3px 12px;margin-left:8px;font-size:14px}button.plain{background:none;color:var(--ink);border-color:var(--edge)}
 button:focus-visible,input:focus-visible,select:focus-visible,.pick input:focus-visible+span,.map input:focus-visible+span{outline:3px solid #8fc7ff;outline-offset:2px}
 input,select{font:16px system-ui,sans-serif;padding:9px 11px;border-radius:5px;border:1px solid var(--edge);background:#0c1014;color:inherit}
 fieldset{border:0;margin:0;padding:0;min-width:0}legend{padding:0;margin-bottom:5px;font-size:14px;color:var(--soft)}ul{list-style:none;margin:8px 0 14px;padding:0}li{padding:7px 0;border-top:1px solid var(--line)}
@@ -88,11 +88,12 @@ function drawLevel(){
 }
 try{$('level').value=localStorage.getItem('ironhold-level')||'normal';}catch{}if(!$('level').value)$('level').value='normal';
 $('level').onchange=()=>{try{localStorage.setItem('ironhold-level',$('level').value);}catch{}drawLevel();};
+const WORDS=['no','one','two','three','four','five','six','seven','eight'];
 function pick(id){
   mode=modeOf(id)||MODES[0];$(mode.id).checked=true;
-  $('modeNote').textContent=mode.note+(mode.sides==='pair'?'':mode.sides==='squad'?' One to four players.':mode.bots?' Up to four players, and bots can fill in.':' Up to four players.');
+  $('modeNote').textContent=mode.note+(mode.sides==='pair'?'':mode.sides==='squad'?' One to four players.':` Up to ${WORDS[mode.most]} players${mode.bots?', and bots can fill in':''}.`);
   const {bots}=mode.alone;$('skillRow').hidden=!bots;$('skillFor').textContent=bots>1?'Bots when you play alone':'Bot when you play alone';
-  $('aloneNote').textContent='Alone: '+(mode.sides==='teams'?'you and a bot against two bots.':mode.sides==='ffa'?'you against three bots.':mode.sides==='squad'?'just you, with the same rules.':bots?'you against a bot.':'you against all 10 soldiers, with one life and three minutes.');
+  $('aloneNote').textContent='Alone: '+(mode.sides==='teams'?`you and ${mode.most>4?WORDS[mode.most/2-1]+' bots':'a bot'} against ${WORDS[mode.most/2]} bots.`:mode.sides==='ffa'?'you against three bots.':mode.sides==='squad'?'just you, with the same rules.':bots?'you against a bot.':'you against all 10 soldiers, with one life and three minutes.');
   drawLevel();drawMap({phase:'idle'});
 }
 for(const group of new Set(MODES.map(m=>m.group))){
@@ -144,7 +145,7 @@ document.querySelectorAll('.stop').forEach(b=>b.onclick=()=>call('stop'));
 // Coming back here from a match ends that match's connection.
 call('stop').then(()=>setInterval(()=>leaving||fetch('/api/state',{headers}).then(r=>r.json()).then(draw).catch(lost),700));
 
-/* Three or four players. */
+/* More than two players. */
 let groupCodes='',lobbyWas='';
 function drawGroup(s){
   if(leaving)return;
@@ -156,14 +157,16 @@ function drawGroup(s){
   if(host&&groupCodes!==JSON.stringify(s.codes)){groupCodes=JSON.stringify(s.codes);
     $('groupNet').replaceChildren(...s.codes.map(c=>new Option(c.name,c.code)));
     $('groupNets').hidden=s.codes.length<2;$('groupShow').textContent=s.codes[0].code;}
-  const n=s.players.length,number=id=>'Player '+id.slice(1),all=[...s.players,...s.bots],full=!!s.teams&&all.length===s.most,rest=s.players.filter(id=>id!==s.you);
+  const n=s.players.length,number=id=>'Player '+id.slice(1),all=[...s.players,...s.bots],big=!!s.teams&&s.most>4,full=!!s.teams&&(big||all.length===s.most),rest=s.players.filter(id=>id!==s.you);
   $('lobbyTitle').textContent=(modeOf(s.game)?.name||'Match')+`: ${n} of ${s.most} players`;
   const named=id=>s.bots.includes(id)?'Bot'+(s.bots.length>1?' '+(s.bots.indexOf(id)+1):''):number(id);
   $('lobbyList').replaceChildren(...all.map((id,i)=>{const li=document.createElement('li');
     li.textContent=named(id)+(id===s.you?' (you)':'')+(id==='p1'&&!host?' (started the lobby)':'')+(s.measured&&id===s.order[0]?', best connection':'')+(s.bots.includes(id)?`, until someone joins`:'')
-      +(full&&id!==s.you?s.teams[id]===s.teams[s.you]?', your teammate':', opponent':'');return li;}));
+      +(full&&id!==s.you?s.teams[id]===s.teams[s.you]?', your teammate':', opponent':'');
+    if(big&&host&&rest.includes(id)){const b=document.createElement('button'),side=s.teams[id];b.type='button';b.className='plain move';b.textContent='Switch team';b.setAttribute('aria-label',`Move ${number(id)} to the other team`);b.onclick=()=>call('team',{id,side:1-side});li.append(' ',b);}
+    return li;}));
   $('fills').hidden=!host||modeOf(s.game)?.bots===false;$('fillFor').textContent=n<s.most?'Empty places, and anyone who leaves':'If someone leaves';$('fill').value=s.skill||'';
-  $('mates').hidden=!(host&&full&&rest.length);$('mate').replaceChildren(...rest.map(id=>new Option(number(id),id)),...(s.bots.length?[new Option('A bot','bot')]:[]));
+  $('mates').hidden=!(host&&full&&!big&&rest.length);$('mate').replaceChildren(...rest.map(id=>new Option(number(id),id)),...(s.bots.length?[new Option('A bot','bot')]:[]));
   if(full)$('mate').value=rest.find(id=>s.teams[id]===s.teams[s.you])||'bot';
   $('go').hidden=!host;$('go').disabled=!s.set;
   $('lobbyNote').textContent=host&&n===1&&s.set?`Wait for others to join, or start now to play ${s.bots.length?'with the bots ':''}alone.`:n<s.least?`Waiting for ${s.least-n} more.`:host?(!s.set?'Getting everyone connected…':n<s.most?`You can start now or wait for ${s.most-n>1?'more players':'one more'}.`:'Everyone is in.'):'Waiting for Player 1 to start.';

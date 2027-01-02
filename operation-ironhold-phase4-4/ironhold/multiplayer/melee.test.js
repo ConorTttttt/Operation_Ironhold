@@ -3,7 +3,7 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),fs=requir
 const Melee=require('./melee.js'),{KNIFE}=Melee,{HostMatch}=require('./host-match.js'),{RULES}=require('./duo-core.js'),{bodyBoxes}=require('./hit-authority.js');
 const {pack,unpack}=require('../network/compact-wire.cjs');
 const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
-const WEAPONS=new Function('return '+html.match(/const WEAPONS = (\[[\s\S]*?\n\]);/)[1].replace(/build:\w+/g,'build:null'))();
+const WEAPONS=[...new Function('return '+html.match(/const WEAPONS = (\[[\s\S]*?\n\]);/)[1].replace(/build:\w+/g,'build:null'))(),...require('./arsenal.js').NEW_GUNS];
 const flat={move:(p,dx,dz)=>({x:p.x+dx,y:p.y,z:p.z+dz}),ground:()=>0};
 const cmd=o=>({seq:0,forward:0,strafe:0,yaw:0,pitch:0,sprint:false,crouch:false,jump:false,reload:false,weapon:0,ads:false,...o});
 /** A match where p1, at the origin, looks along -z at p2, who stands `gap` metres away and looks at them. */
@@ -69,7 +69,7 @@ test('gun game: after the last gun only the knife works, and its kill wins',()=>
   p1.kills=last-1;core.score.p1=last-1;p2.hp=1;core.damage('p2',50,'p1');
   assert.equal(p1.kills,last);assert.equal(p1.blade,true);assert.equal(core.state,'playing');
   a.run(RULES.gungame.respawnTicks+2);Object.assign(p2,{x:0,y:0,z:-1.5,yaw:0});delete p2.shield;a.run(2);
-  const mag=p1.mag;a.m.fire({seq:1,aim:{x:0,y:0,z:-1},weapon:WEAPONS[p1.weapon].id});a.run(2);assert.equal(p1.mag,mag);assert.equal(p2.hp,100,'the gun does nothing');
+  const mag=p1.mag;a.m.fire({seq:1,aim:{x:0,y:0,z:-1},weapon:WEAPONS[p1.guns[p1.weapon]].id});a.run(2);assert.equal(p1.mag,mag);assert.equal(p2.hp,100,'the gun does nothing');
   core.damage('p1',400,'p2');a.run(RULES.gungame.respawnTicks+2);assert.equal(p1.blade,true,'dying keeps it');
   Object.assign(p1,{x:0,y:0,z:0});Object.assign(p2,{x:0,y:0,z:-1.5,yaw:0});delete p1.shield;delete p2.shield;a.run(2);a.stab();
   assert.equal(core.state,'finished');assert.equal(core.reason,'score-limit');assert.equal(core.score.p1,last+1);

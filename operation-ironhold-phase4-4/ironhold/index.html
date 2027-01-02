@@ -234,18 +234,20 @@
     font-variant-numeric:tabular-nums;}
   #duel .us{color:var(--amber);} #duel .them{color:#ff7a70;} #duel small{font-size:9px;color:rgba(235,241,246,.9);}
   #duel b.up{animation:scoreup .5s ease-out;}
-  /* gun game: each player's gun and kills on it, and the ladder at the side */
+  /* gun game: each player's gun, and the ladder at the side */
   #climb{display:none;grid-template-columns:1fr 1fr;gap:26px;margin-top:6px;font-size:10px;font-weight:700;letter-spacing:.12em;
     white-space:nowrap;text-shadow:0 1px 5px #000;}
   #climb.on{display:grid;} #climb .us{color:var(--amber);text-align:right;} #climb .them{color:#ff7a70;text-align:left;}
+  #climb span{align-self:start;padding:3px 7px;line-height:1.5;background:rgba(6,9,12,.5);} #climb .us{justify-self:end;} #climb .them{justify-self:start;} #climb span:empty{visibility:hidden;}
   .slot.done{color:rgba(223,230,236,.6);border-right-color:rgba(255,179,64,.45);}
   #gunMsg{position:absolute;left:50%;top:27%;transform:translateX(-50%);text-align:center;opacity:0;white-space:nowrap;color:var(--amber);
     font-size:22px;font-weight:800;letter-spacing:.18em;text-shadow:0 2px 9px #000,0 0 3px #000;}
   #gunMsg small{display:block;margin-top:4px;font-size:11px;letter-spacing:.2em;color:#fff;}
   #gunMsg.lost{color:#ff8a80;} #gunMsg.show{animation:killmsg 2.6s ease-out;}
-  #gunTimes{display:none;margin-top:18px;border-collapse:collapse;font-size:12px;letter-spacing:.08em;color:#dfe6ec;}
-  #gunTimes.on{display:table;} #gunTimes :is(th,td){padding:5px 16px;text-align:center;font-weight:600;}
-  #gunTimes th{font-size:10px;color:rgba(223,230,236,.7);}
+  #gunTimes{display:none;margin-top:16px;max-width:820px;flex-wrap:wrap;justify-content:center;gap:8px 20px;font-size:10px;font-weight:600;
+    letter-spacing:.08em;color:rgba(223,230,236,.75);text-align:center;}
+  #gunTimes.on{display:flex;} #gunTimes b{display:block;font-size:13px;color:#fff;font-variant-numeric:tabular-nums;}
+  @media (max-height:640px){#gunTimes.on{display:none;}}
   @keyframes scoreup{from{transform:scale(1.55);background:rgba(255,179,64,.55)}to{transform:none}}
   #killMsg{position:absolute;left:50%;top:62%;transform:translateX(-50%);text-align:center;opacity:0;white-space:nowrap;
     font-size:20px;font-weight:800;letter-spacing:.2em;text-shadow:0 2px 9px #000,0 0 3px #000;}
@@ -743,7 +745,7 @@
     <div class="stat"><div class="v" id="sAcc">0<span>%</span></div><div class="k">ACCURACY</div></div>
     <div class="stat"><div class="v" id="sTime">0:00</div><div class="k">TIME SURVIVED</div></div>
   </div>
-  <table id="gunTimes" aria-label="Time spent on each gun"></table>
+  <div id="gunTimes" role="group" aria-label="Time you spent on each gun"></div>
   <table id="standings" aria-label="Kills and deaths of each player"></table>
   <button class="btn" id="restartBtn">REDEPLOY</button>
   <a class="btn" href="/" id="nextMission" hidden>NEXT MISSION</a>
@@ -6873,61 +6875,64 @@ function showDuelScore(us, them){
     if (up){ void el.offsetWidth; el.classList.add('up'); }
   }
 }
-/* Gun game. Everything shown comes from the two scores: a player's gun, how far up
-   the ladder they are, and how long each gun took them. */
+/* Gun game. Everything shown comes from the scores: a player's gun, how far up the
+   ladder they are, and how long each gun took. */
 const gunGame = {
-  seen:{us:0,them:0}, times:{us:[],them:[]}, since:{us:0,them:0}, overtime:false,
+  seen:0, foes:{}, times:[], since:0, overtime:false, rungs:null, shown:'',
   reset(){
-    this.seen={us:0,them:0}; this.since={us:0,them:0}; this.overtime=false;
-    const n=IronholdDuo.RULES.gungame.ladder.length+1;   // the knife comes after the guns
-    this.times={us:Array(n).fill(0),them:Array(n).fill(0)};
-    $('duelGoal').textContent='FIRST TO '+IronholdDuo.RULES.gungame.winKills;
-    $('knifeSlot').hidden=false; $('climb').classList.add('on'); $('gunMsg').className='';
-    this.draw();
+    const {ladder,winKills}=IronholdDuo.RULES.gungame;
+    this.seen=0; this.foes={}; this.since=0; this.overtime=false; this.shown='';
+    this.times=Array(ladder.length+1).fill(0);           // the knife comes after the guns
+    $('duelGoal').textContent='FIRST TO '+winKills;
+    if(!this.rungs){                                     // in the place of the four keys, which do nothing here
+      for(const el of UI.slots)el.hidden=true;
+      this.rungs=ladder.map((_,i)=>{
+        const el=document.createElement('div'),n=document.createElement('b'),name=document.createElement('span');
+        el.className='slot'; name.textContent=this.gunName(i); el.append(n,name); $('slots').insertBefore(el,$('knifeSlot')); return el;
+      });
+      this.rungs.push($('knifeSlot'));
+    }
+    $('climb').classList.add('on'); $('gunMsg').className='';
+    this.draw([]);
   },
   step(kills){const r=IronholdDuo.RULES.gungame;return Math.min(r.ladder.length,Math.floor(kills/r.killsPerGun));},
-  gunName:i=>WEAPONS[IronholdDuo.RULES.gungame.ladder[i]]?.name||'KNIFE',
-  pips(kills){
-    const r=IronholdDuo.RULES.gungame,i=this.step(kills),all=i<r.ladder.length?r.killsPerGun:1,on=Math.min(all,kills-i*r.killsPerGun);
-    return '●'.repeat(on)+'○'.repeat(all-on);
-  },
-  draw(){
-    const {us,them}=this.seen,mine=this.step(us),ladder=IronholdDuo.RULES.gungame.ladder;
-    $('climbUs').textContent=this.gunName(mine)+' '+this.pips(us);
-    $('climbThem').textContent=this.pips(them)+' '+this.gunName(this.step(them));
-    [...ladder.map(gun=>UI.slots[gun]),$('knifeSlot')].forEach((el,i)=>{
-      el.parentNode.appendChild(el);   // in climbing order
-      el.classList.toggle('done',i<mine);
-      el.firstElementChild.textContent=i<mine?'✓':i===mine?this.pips(us):'';
+  gunName:i=>GUNS[IronholdDuo.RULES.gungame.ladder[i]]?.name||'KNIFE',
+  /** foes: everyone else, the best first, as {name, kills}. */
+  draw(foes){
+    const mine=this.step(this.seen),last=this.rungs.length-1;
+    $('climbUs').textContent=this.gunName(mine);
+    $('climbThem').replaceChildren(...foes.slice(0,3).map(f=>Object.assign(document.createElement('div'),
+      {textContent:(foes.length>1?f.name+' · '+f.kills+' · ':'')+this.gunName(this.step(f.kills))})));
+    this.rungs.forEach((el,i)=>{                         // the one before, this one, the next three and the knife
+      el.hidden=i!==last&&(i<mine-1||i>mine+3);
+      el.classList.toggle('done',i<mine); el.classList.toggle('act',i===mine);
+      el.firstElementChild.textContent=i<mine?'✓':i+1;
     });
   },
-  update(us,them,overtime=false){
-    const now=G.elapsed,{winKills}=IronholdDuo.RULES.gungame,was={...this.seen};
+  update(us,foes,overtime=false){
+    const now=G.elapsed,{winKills}=IronholdDuo.RULES.gungame,was=this.seen;
     if(overtime&&!this.overtime){
       this.overtime=true; $('duelGoal').textContent='NEXT KILL WINS'; killMessage('NEXT KILL WINS','SCORES LEVEL',false,'gunMsg');
     }
-    if(us===was.us&&them===was.them)return;
-    for(const [side,n] of [['us',us],['them',them]]){
-      if(n===was[side])continue;
-      this.times[side][this.step(was[side])]+=now-this.since[side]; this.since[side]=now;
-    }
-    this.seen={us,them}; this.draw();
-    if(Math.max(us,them)>=winKills)return;               // the end screen says the rest
-    const last=IronholdDuo.RULES.gungame.ladder.length-1;  // the last gun; then only the knife is left
-    if(them!==was.them&&them===winKills-1)killMessage('ENEMY NEEDS ONE MORE KILL','KNIFE ONLY',true,'gunMsg');
-    else if(them!==was.them&&this.step(them)===last&&this.step(was.them)<last)killMessage('ENEMY IS ON THE LAST GUN',this.gunName(last),true,'gunMsg');
-    else if(us!==was.us&&us===winKills-1)killMessage('ONE MORE KILL TO WIN','KNIFE ONLY',false,'gunMsg');
-    else if(this.step(us)!==this.step(was.us))killMessage(this.gunName(this.step(us)),`GUN ${this.step(us)+1} OF ${last+1}`,false,'gunMsg');
+    const shown=us+'|'+foes.map(f=>f.name+f.kills).join();
+    if(shown===this.shown)return;
+    this.shown=shown;
+    if(us!==was){this.times[this.step(was)]+=now-this.since; this.since=now; this.seen=us;}
+    this.draw(foes);
+    const close=foes.find(f=>f.kills===winKills-1&&this.foes[f.id]!==f.kills);
+    for(const f of foes)this.foes[f.id]=f.kills;
+    if(us>=winKills||foes.some(f=>f.kills>=winKills))return;   // the end screen says the rest
+    if(close)killMessage(close.name+' NEEDS ONE MORE KILL','KNIFE ONLY',true,'gunMsg');
+    else if(us!==was&&us===winKills-1)killMessage('ONE MORE KILL TO WIN','KNIFE ONLY',false,'gunMsg');
+    else if(this.step(us)!==this.step(was))killMessage(this.gunName(this.step(us)),`GUN ${this.step(us)+1} OF ${this.rungs.length-1}`,false,'gunMsg');
   },
-  /** The table on the end screen. */
+  /** How long each gun took, on the end screen. */
   report(){
-    const clock=s=>s>0?Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0'):'–',table=$('gunTimes');
-    const total=side=>this.times[side].map((t,i)=>t+(i===this.step(this.seen[side])&&this.seen[side]<IronholdDuo.RULES.gungame.winKills?G.elapsed-this.since[side]:0));
-    const row=(head,cells,tag='td')=>{const tr=table.insertRow();for(const c of [head,...cells]){const el=document.createElement(tag);el.textContent=c;tr.appendChild(el);}};
-    table.replaceChildren();
-    row('TIME ON EACH STEP',this.times.us.map((_,i)=>this.gunName(i)),'th');
-    row('YOU',total('us').map(clock));row('ENEMY',total('them').map(clock));
-    table.classList.add('on');
+    const clock=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0'),at=this.step(this.seen),won=this.seen>=IronholdDuo.RULES.gungame.winKills;
+    $('gunTimes').replaceChildren(...this.times.slice(0,at+1).map((t,i)=>{
+      const el=document.createElement('div'),time=document.createElement('b');
+      time.textContent=clock(i===at&&!won?t+G.elapsed-this.since:t); el.append(time,this.gunName(i)); return el;}));
+    $('gunTimes').classList.add('on');
   }
 };
 function pushComms(who, text){
@@ -10513,7 +10518,7 @@ function endGame(win){
     if (to){ n.textContent = 'NEXT: '+to.name.toUpperCase(); n.onclick = () => { try{ localStorage.setItem('ironhold-mode', to.id); }catch{} }; } }
   const draw = !!localMP?.isDraw(), gg = !!localMP?.gunGame, group = localMP?.group;
   if (group) showStandings(localMP.standings());
-  if (gg){ const s = localMP.scores(); gunGame.update(s.us, s.them); gunGame.report(); }
+  if (gg){ gunGame.update(localMP.scores().us, localMP.foes()); gunGame.report(); }
   es.classList.remove('win','lose','draw');
   es.classList.add(draw?'draw':win?'win':'lose');
   $('endTitle').textContent = result ? result.title : localMP?.mode==='pvp' ? (draw?'DRAW':gg||group?(win?'VICTORY':'DEFEAT'):win?'DUEL WON':'DUEL ENDED') :
@@ -10582,10 +10587,10 @@ const localMP = (() => {
   const body={radius:P_RADIUS,standHeight:STAND_H};
   const motorEnv=window.IronholdMapCollision.motorEnv(mapCollision,body);
   /* Who is playing. With two, p1 is the host. With three or four, the best connected
-     of them is, and `order` is who takes over from whom. With three or four there are two teams, or everyone
+     of them is, and `order` is who takes over from whom. With more there are two teams, or everyone
      is an enemy. Two players are always p1 and p2, on opposite sides in a duel. */
-  const count=survivalOn?solo?1:/^[234]$/.test(q.get('players'))?+q.get('players'):2:mode==='pvp'&&/^[34]$/.test(q.get('players'))?+q.get('players'):2,many=count>(survivalOn?1:2);
-  const ids=['p1','p2','p3','p4'].slice(0,count),me=many&&ids.includes(q.get('you'))?q.get('you'):isHost?'p1':'p2';
+  const count=survivalOn?solo?1:/^[234]$/.test(q.get('players'))?+q.get('players'):2:mode==='pvp'&&/^[3-8]$/.test(q.get('players'))?+q.get('players'):2,many=count>(survivalOn?1:2);
+  const ids=Array.from({length:count},(_,i)=>'p'+(i+1)),me=many&&ids.includes(q.get('you'))?q.get('you'):isHost?'p1':'p2';
   /* Places nobody took, played by programs on the host's PC. Always the last ones, and
      everyone else when playing alone. Only people connect to each other, or can host. */
   const bots=many?ids.filter(id=>id!=='p1'&&id!==me&&(solo||(q.get('bots')||'').includes(id.slice(1)))):[],people=ids.filter(id=>!bots.includes(id));
@@ -10605,7 +10610,7 @@ const localMP = (() => {
   let gunsReady=false,borrowed=false; // borrowed: a gun from the ground is among this player's
   function noteGuns(world){
     if(!world||world.state==='lobby'){gunsReady=false;return;}
-    if(!gunsReady){gunsReady=true;if(!gunGameOn){const g=world.players[me].guns||window.IronholdArsenal.DEFAULT;g.forEach(needSoldierGun);warmSkins(g,world.players[me].skins||[]);} // for when they lie on the ground
+    if(!gunsReady){gunsReady=true;if(gunGameOn)ruleSet.ladder.forEach(needSoldierGun);else{const g=world.players[me].guns||window.IronholdArsenal.DEFAULT;g.forEach(needSoldierGun);warmSkins(g,world.players[me].skins||[]);} // for when they lie on the ground
       for(const o of others){const p=world.players[o.id];
       for(const n of p.guns||window.IronholdArsenal.DEFAULT)needSoldierGun(n);
       if(p.skins)warmSkins(p.guns||window.IronholdArsenal.DEFAULT,p.skins);
@@ -10613,8 +10618,14 @@ const localMP = (() => {
     const mine=world.players[me].guns||window.IronholdArsenal.DEFAULT;
     const fits=world.players[me].kit||[0,0,0,0];
     const own=!!world.players[me].own,looks=own||borrowed?world.players[me].skins||[0,0,0,0]:undefined;
-    if(!gunGameOn&&WEAPONS.some((w,i)=>w.number!==mine[i]||w.kit!==fits[i]||looks&&w.skin!==looks[i])){chooseGuns(mine,fits,looks);if(world.players[me].alive&&own)drawTaken=true;}
-    borrowed=own;
+    if(WEAPONS.some((w,i)=>w.number!==mine[i]||w.kit!==fits[i]||looks&&w.skin!==looks[i])){
+      const p=world.players[me],key=player.weapon,held=WEAPONS[key];chooseGuns(mine,fits,looks);
+      // In gun game the next gun may go on the key that is in use. On another key syncLocal() sees the change.
+      if(p.alive&&(own||gunGameOn&&p.weapon===key&&WEAPONS[key]!==held))drawTaken=true;
+    }
+    borrowed=own||gunGameOn;
+    if(gunGameOn){const {ladder}=ruleSet,next=ladder.slice(gunGame.step(world.players[me].kills)+1).find(n=>!mine.includes(n));
+      if(next!==undefined)keepReady(next,(looks||[])[window.IronholdArsenal.slotOf(next)]||0);}
   }
   let drawTaken=false;                     // a gun was just taken, and comes up into view
   /** After a match, the guns are the chosen ones again. */
@@ -10974,7 +10985,7 @@ const localMP = (() => {
      a match and for problems. */
   function showMatch(state,us,them,overtime){
     if(mode==='pvp')showDuelScore(us,them);
-    if(gunGameOn)gunGame.update(us,them,!!overtime);
+    if(gunGameOn)gunGame.update(us,foesNow(),!!overtime);
     if(state===lastModeState)return;
     lastModeState=state;if(state==='playing')status.style.display='none';else showStatus(state.toUpperCase());
   }
@@ -11045,7 +11056,8 @@ const localMP = (() => {
     }
     previousLifeId=p.lifeId;
     if(drawTaken){
-      drawTaken=false;drawGun(p.weapon);
+      const firing=player.triggerHeld;drawTaken=false;drawGun(p.weapon);
+      if(gunGameOn){player.switching+=.22;player.triggerHeld=firing;}   // as long as the host gives it, and the burst goes on
     }
     if((lifeChanged||(!player.switching&&player.switchTo<0))&&player.weapon!==p.weapon&&WEAPONS[p.weapon]){
       if((gunGameOn||p.only!==undefined)&&!lifeChanged&&p.alive)switchWeapon(p.weapon,true); // put the old gun away and draw the new one
@@ -11254,11 +11266,13 @@ const localMP = (() => {
     p.yaw=player.yaw;p.pitch=player.pitch;
     localView.correct(p);
   }
+  const whole=new window.IronholdNetSnapshot.Whole(); // what was in earlier snapshots about everyone: see net-snapshot.js
   function applySnapshot(s){
     if(!s||s.mode!==mode||typeof s.matchId!=='string'||!ids.every(id=>s.players?.[id])||!Array.isArray(s.ai)||
         !Number.isSafeInteger(s.tick))return;
     if(s.matchRevision!==matchRevision||s.matchId!==matchId)return;
         if(s.tick<=lastSnapshotTick)return;
+    if(count>window.IronholdNetSnapshot.FULL_UP_TO&&!(s=whole.add(s)))return;
     lastSnapshotTick=s.tick;matchId=s.matchId;
     if(prediction)hostTickOffset=s.tick-prediction.tick;
     const arrival=performance.now();
@@ -11500,7 +11514,7 @@ const localMP = (() => {
   }
   if(solo){
     lobby.classList.add('solo');lobby.querySelector('strong').textContent=own?own.name.toUpperCase():(gunGameOn?'GUN GAME':many?teams?'2V2':'FREE-FOR-ALL':'1V1')+' PRACTICE';
-    if(!many&&!survivalOn)document.querySelector('.slug.br').textContent=gunGameOn?'GUN GAME AGAINST A BOT · 05:00 ON THE CLOCK':'1V1 AGAINST A BOT · 03:00 ON THE CLOCK';
+    if(!many&&!survivalOn)document.querySelector('.slug.br').textContent='1V1 AGAINST A BOT · 03:00 ON THE CLOCK';
     if(!many&&!survivalOn)document.querySelector('#startScreen .hint').textContent='FIRST TO 10 KILLS WINS';
     if(!many)$('duel').querySelector('.them:last-child').textContent='BOT';
   }
@@ -11561,6 +11575,8 @@ const localMP = (() => {
     if(own){const w=world(),at=id=>Modes.points({rules,ids,teams,score:s,play:w?.play},id);return {us:at(me),them:foes.length?Math.max(...foes.map(at)):0};}
     return {us:mode==='coop'?s[me]||0:sum(ids.filter(isFriend)),them:teams?sum(foes):Math.max(...foes.map(id=>s[id]||0))};
   }
+  /** The others in gun game, the best first. */
+  const foesNow=()=>standings().filter(p=>!p.friend);
   /** Time ran out with the scores level. A dropped connection is not a draw. */
   function isDraw(){
     const {us,them}=scores(),reason=isHost?hostCore.reason:snap?.reason;
@@ -11587,8 +11603,11 @@ const localMP = (() => {
     if(stealthOn)UI.hud.classList.add('mission');
     document.querySelector('#startScreen .hint').textContent=stealthOn?stealth.goal():survival.goal(count);
   }
-  if(gunGameOn)document.querySelector('#startScreen .hint').textContent='TWO KILLS WITH EACH GUN, THEN ONE WITH THE KNIFE, WINS';
-  return {get role(){return role;},life:()=>lifeNow,tellRest,fell:()=>world()?.players?.[me]?.alive===false,get hostId(){return hostId;},mode,solo,own,hud:()=>modeUI?.shown,using:()=>usingNow()||wantsUse(),gunGame:gunGameOn,winKills,scores,isDraw,group:many?(survivalOn?'survival':teams?'teams':'ffa'):null,standings,get isHost(){return isHost;},get isClient(){return isClient;},others,laserUsers,step,reset,showLobby,requestReload,requestThrow,requestTake,returnGuns,drops:()=>(isHost?hostCore:snap)?.drops||[],myState:()=>(prediction||hostCore)?.players[me],onClientFired:fire,
+  if(gunGameOn){
+    document.querySelector('#startScreen .hint').textContent=`A KILL WITH EACH OF ${ruleSet.ladder.length} GUNS, THEN ONE WITH THE KNIFE, WINS`;
+    document.querySelector('.slug.br').textContent=`GUN GAME · 0${ruleSet.matchTicks/3600}:00 ON THE CLOCK`;
+  }
+  return {get role(){return role;},life:()=>lifeNow,tellRest,fell:()=>world()?.players?.[me]?.alive===false,get hostId(){return hostId;},mode,solo,own,hud:()=>modeUI?.shown,using:()=>usingNow()||wantsUse(),gunGame:gunGameOn,winKills,scores,foes:foesNow,isDraw,group:many?(survivalOn?'survival':teams?'teams':'ffa'):null,standings,get isHost(){return isHost;},get isClient(){return isClient;},others,laserUsers,step,reset,showLobby,requestReload,requestThrow,requestTake,returnGuns,drops:()=>(isHost?hostCore:snap)?.drops||[],myState:()=>(prediction||hostCore)?.players[me],onClientFired:fire,
     onLocalFired:fire,requestStab,markHit,shown:()=>shown,requestJump,targetForEnemy,presentation,drawMarks,recordFrame:ms=>frameMs.add(ms),recordScript:ms=>scriptMs.add(ms),
     isPlaying,viewPos:()=>localView.sample(fixedClock.alpha),
     remoteState:()=>(isHost?hostCore:snap)?.players[others[0]?.id],nameOf,me,core:()=>hostCore,

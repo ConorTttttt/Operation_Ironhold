@@ -27,8 +27,12 @@ let timeline=async()=>{},shown=[];
   timeline=async both=>{for(const [i,p] of both.entries())console.error(`timeline ${mode} ${['host','client'][i]}: `+await Promise.race([sleep(15000).then(()=>'page not answering'),p.evaluate(()=>__line.join(' | '))]).catch(e=>e.message));};
   const h=await open('host',H),c=await open('client',C),both=shown=[h,c];
   await sleep(500);await h.check('#'+mode);await h.click('#hostGo');
-  await h.waitForFunction(()=>!document.getElementById('waiting').hidden&&document.getElementById('show').textContent,null,{timeout:25000});
-  await c.fill('#code',(await h.textContent('#show')).toLowerCase());await c.click('#join button');
+  // Gun game has a lobby, where two can also start without bots.
+  const lobby=mode==='gungame',show=lobby?'groupShow':'show';
+  await h.waitForFunction(([box,id])=>!document.getElementById(box).hidden&&document.getElementById(id).textContent,[lobby?'lobby':'waiting',show],{timeout:25000});
+  if(lobby)await h.selectOption('#fill','');
+  await c.fill('#code',(await h.textContent('#'+show)).toLowerCase());await c.click('#join button');
+  if(lobby){await h.waitForFunction(()=>document.getElementById('lobbyList').children.length===2&&!document.getElementById('go').disabled,null,{timeout:25000});await h.click('#go');}
   for(const p of both)await p.waitForURL(/index\.html\?/,{timeout:25000,waitUntil:'commit'}).catch(async()=>{throw Error('did not pair: '+(await p.innerText('main',{timeout:5000})).slice(0,400));});
   // Without a graphics card, setting up the first picture alone can take a minute.
   for(const p of both)await p.waitForFunction(()=>document.readyState==='complete'&&typeof localMP!=='undefined'&&typeof startGame==='function',null,{timeout:120000,polling:200});

@@ -61,7 +61,7 @@ function openBrowser(url){
 /* ---- the app ------------------------------------------------------------- */
 async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairing.PORT}){
   const maps=require(path.join(game,'multiplayer/maps.js')),missions=require(path.join(game,'multiplayer/missions.js'));
-  const {Modes}=pairing,offered=Modes.LIST.filter(m=>!m.hidden).map(({id,name,group,sides,note,bots,map})=>({id,name,group,sides,note,bots:bots!==false,map,alone:Modes.alone(id)}));
+  const {Modes}=pairing,offered=Modes.LIST.filter(m=>!m.hidden).map(m=>({id:m.id,name:m.name,group:m.group,sides:m.sides,note:m.note,bots:m.bots!==false,map:m.map,most:Modes.mostOf(m),alone:Modes.alone(m.id)}));
   const page=fs.readFileSync(path.join(__dirname,'page.html'),'utf8')
     .replace('__MODES__',JSON.stringify(offered))
     .replace('__MAPS__',JSON.stringify(maps.LIST.map(({id,name,note,about,views})=>({id,name,note,about,views}))));
@@ -74,7 +74,7 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
   let state={phase:'idle'},current=null,port=0;
 
   // These follow the page's port, so two copies on one PC never pick the same one.
-  // In a match of three or four everyone uses one port per other player, ten apart, and one to measure with.
+  // In a match of more than two everyone uses one port per other player, ten apart, and one more to measure with.
   const udpPort=(place=0)=>freePort(47443+place*10+port-8123,true);
   function configFor({role,session,mine,peer,local='127.0.0.1',key,either=false}){
     const file=path.join(temp,`config-${crypto.randomBytes(4).toString('hex')}.json`);
@@ -95,14 +95,14 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
     if(!/^[0-9a-f]{64}$/.test(id))throw Error('The network driver gave an unexpected answer.');
     return {key,mine:{endpointId:id,udpPort}};
   }
-  /** What the page needs to know about a match of three or four. */
+  /** What the page needs to know about a match of more than two. */
   function describe(q,group){
     q.set('players',group.players.length);q.set('you',group.you);q.set('order',group.order.join());
     if(group.teams)q.set('teams',group.players.map(id=>group.teams[id]).join(''));
     if(group.bots.length)q.set('bots',group.bots.map(id=>id.slice(1)).join(''));
     if(group.skill)q.set('bot',group.skill); // also for the places of people who leave
   }
-  /** `group` is {players, bots, skill, teams, order, you, links} in a match of three or four: one
+  /** `group` is {players, bots, skill, teams, order, you, links} in a match of more than two: one
    *  link per other person, instead of a single peer. The first in `order` hosts. */
   async function connect(run,role,session,me,peer,group=null){
     const links=group?.links;
@@ -162,24 +162,26 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
     if(!run.cancelled)await connect(run,'host',session,me,peer);
   });
   /** One per player this PC may be connected to. */
-  const identities=async(first=null)=>{const ports=[];for(let i=first?1:0;i<3;i++)ports.push(await udpPort(i));
+  const identities=async(count,first=null)=>{const ports=[];for(let i=first?1:0;i<count;i++)ports.push(await udpPort(i));
     return [...(first?[first]:[]),...await Promise.all(ports.map(identity))];};
   /** Starts measuring the connections to the others in the lobby. Returns the port it uses. */
-  async function measure(run,me,key){
-    const port=await udpPort(3),prober=createProber({me:me.mine.endpointId,key,port});
+  async function measure(run,me,key,count){
+    const port=await udpPort(count),prober=createProber({me:me.mine.endpointId,key,port});
     run.prober?.close();run.prober=prober;if(run.cancelled)prober.close();
     return await prober.listening?port:undefined;
   }
-  const startGroup=(run,session,go,places)=>connect(run,go.order[0]===go.you?'host':'client',session,null,null,
+  const startGroup=(run,session,go,places)=>go.players.length===2&&session.mode==='pvp'?startPair(run,go.links[0],places):connect(run,go.order[0]===go.you?'host':'client',session,null,null,
     {...go,links:go.links.map(l=>({...l,key:places.find(p=>p.mine.endpointId===l.mine.endpointId).key}))});
-  /** Three or four players: everyone waits in the lobby until the host starts. */
+  /** Two who met in the lobby and have no bots play like any other two. */
+  const startPair=(run,l,places)=>connect(run,l.role,l.session,{key:places.find(p=>p.mine.endpointId===l.mine.endpointId).key,mine:l.mine},{...l.peer,local:l.local});
+  /** More than two players: everyone waits in the lobby until the host starts. */
   const hostGroup=(game,bots,map,level)=>begin(async run=>{
     state={phase:'starting'};
     const ips=await addresses();
-    const places=await identities(),secret=pairing.newSecret(),playing=pairing.lobbyMode(game),mode=playing.sides==='squad'?'coop':'pvp',session={room:roomOn(playing.map||map,playing.file==='mission'?missions.word(level):''),mode,rules:playing.rules};
+    const playing=pairing.lobbyMode(game),others=Modes.mostOf(playing)-1,places=await identities(others),secret=pairing.newSecret(),mode=playing.sides==='squad'?'coop':'pvp',session={room:roomOn(playing.map||map,playing.file==='mission'?missions.word(level):''),mode,rules:playing.rules};
     if(run.cancelled)return;
     const codes=ips.map(a=>({name:a.name,code:pairing.makeCode(a.ip,secret)}));
-    const probe=await measure(run,places[0],pairing.stretch(secret));
+    const probe=await measure(run,places[0],pairing.stretch(secret),others);
     if(run.cancelled)return;
     const show=({peers,...view})=>{if(run.cancelled)return;state={phase:'lobby',role:'host',you:'p1',codes,...view};
       run.prober.setPeers(peers.filter(p=>p.ip));};
@@ -206,7 +208,7 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
     let places=null,lobbyKey=null,others=[];
     const peer=await pairing.joinPairing({code,build,mine:me.mine,port:pairPort,signal:run.abort.signal,
       onLobby:({peers,...l},key)=>{if(run.cancelled)return;state={phase:'lobby',role:'client',...l};lobbyKey=key;others=peers;run.prober?.setPeers(peers);},
-      details:async()=>{places=await identities(me);const probe=await measure(run,me,lobbyKey);run.prober.setPeers(others);return {places:places.map(p=>p.mine),...(probe&&{probe})};},
+      details:async most=>{places=await identities(most-1,me);const probe=await measure(run,me,lobbyKey,most-1);run.prober.setPeers(others);return {places:places.map(p=>p.mine),...(probe&&{probe})};},
       results:()=>run.prober?.results()||{}});
     run.prober?.close();
     if(run.cancelled)return;
@@ -245,6 +247,7 @@ async function createApp({game,driver,build,data,three,log=()=>{},pairPort=pairi
         else if(pathname==='/api/lobby'&&pairing.lobbyMode(v.game)&&[null,undefined,'easy','regular','hard'].includes(v.bots))hostGroup(v.game,v.bots||null,v.map,v.level);
         else if(pathname==='/api/bots')current?.lobby?.setBots(v.bots||null);
         else if(pathname==='/api/partner')current?.lobby?.setPartner(v.id);
+        else if(pathname==='/api/team')current?.lobby?.setTeam(v.id,v.side);
         else if(pathname==='/api/start')current?.go?.();
         else if(pathname==='/api/join')join(v.code);
         else if(pathname==='/api/stop')stop();

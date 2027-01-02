@@ -1,7 +1,7 @@
 'use strict';
 /* Plays a whole match of three or four through the real pages: lobby, network
  * drivers, shooting, one player who loses contact and comes back, and the end screen.
- *   IRONHOLD_MOQ_DRIVER=<driver> node group-match.cjs <chrome or edge> [teams|ffa] [pictures folder]
+ *   IRONHOLD_MOQ_DRIVER=<driver> node group-match.cjs <chrome or edge> [teams|ffa|gungame] [pictures folder]
  * Needs playwright-core. Set IRONHOLD_THREE to a copy of three.min.js without internet access.
  */
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
@@ -34,10 +34,11 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms)),check=(ok,what)=>{if(!ok)throw 
     await all(()=>{
       requestLock=()=>{};document.getElementById('mpReady').click();setInterval(()=>{if(!G.over){G.running=true;G.paused=false;}},50);
       // Walk about, and shoot at whoever is in plain view.
-      const ray=new THREE.Raycaster();let n=0,seen=null;window.__saw=new Set();
+      const ray=new THREE.Raycaster();let n=0,seen=null;window.__saw=new Set();window.__guns=[];
       setInterval(()=>{n++;const c=camera.position;seen=null;let best=1e9;
         for(const o of localMP.others)if(!o.friend&&o.avatar.visible){const t=o.avatar.position.clone();t.y+=1.1;const d=t.sub(c),l=d.length();ray.set(c,d.divideScalar(l));ray.far=l-.3;
           if(l<best&&!ray.intersectObjects(worldSolid,false).length){best=l;seen=o;__saw.add(o.id);}}
+        if(localMP.gunGame&&localMP.isPlaying()){const g=player.blade?'knife':WEAPONS[player.weapon].id;if(__guns.at(-1)!==g)__guns.push(g);}
         keys.KeyW=true;keys.KeyD=!!seen&&n%8<4;keys.KeyA=!!seen&&n%8>=4;if(!seen&&(Math.hypot(player.vel.x,player.vel.z)<1||n%25===0))player.yaw+=1.3+Math.random()*2;},100);
       setInterval(()=>{const w=WEAPONS[player.weapon];if(!w.mag)startReload();
         if(seen?.avatar.visible){const e=camera.position,p=seen.avatar.position,dx=p.x-e.x,dy=p.y+1.1-e.y,dz=p.z-e.z;player.yaw=Math.atan2(-dx,-dz);player.pitch=Math.atan2(dy,Math.hypot(dx,dz));player.triggerHeld=w.mag>0;player.triggerReleased=true;}
@@ -56,8 +57,13 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms)),check=(ok,what)=>{if(!ok)throw 
     await quiet.evaluate(()=>{WebSocket.prototype.send=__send;});
     await h.waitForFunction(()=>UI.feed.innerText.includes('IS BACK'),null,{timeout:8000,polling:50}).catch(()=>{throw Error('the player did not come back');});
     const after=await look();check(after[0].tick>during[0].tick,'the match stopped');
-    await until('the end',()=>G.over,240000);await sleep(500);const end=await look();
+    await until("the end",()=>G.over,game==="gungame"?400000:240000);await sleep(500);const end=await look();
     for(const [i,p] of pages.entries())if(i<2||i===count-1)await shot(p,'end'+(i+1));
+    if(game==='gungame'){ // everyone held the guns of the ladder in turn, and had one more for each kill
+      const held=await all(()=>({guns:__guns,kills:localMP.standings().find(p=>p.name==='YOU').kills,ladder:[...IronholdDuo.RULES.gungame.ladder.map(n=>GUNS[n].id),'knife']}));
+      for(const [i,{guns,kills,ladder}] of held.entries())check(guns.every((g,n)=>ladder.indexOf(g)>=n&&(!n||ladder.indexOf(g)>ladder.indexOf(guns[n-1])))&&ladder.indexOf(guns.at(-1))>=kills-1,`player ${i+1} held ${guns} with ${kills} kills`);
+      console.log('guns held: '+held.map(h=>h.guns.join(' ')).join(' | '));
+    }
     // Everyone must agree on the result.
     const plain=e=>JSON.stringify(e.table.map((r,_,a)=>[r.id,r.kills,r.deaths]).sort());
     check(end.every(e=>plain(e)===plain(end[0])),'different results: '+end.map(plain).join(' '));

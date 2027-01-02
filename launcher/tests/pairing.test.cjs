@@ -57,14 +57,14 @@ test('a joiner rejects a host that does not know the code',async()=>{
 });
 
 /* Three or four players. */
-const PORTS=[47443,47453,47463],places=PORTS.map((udpPort,i)=>({endpointId:ID('def'[i]),udpPort}));
-const own=c=>[0,1,2].map(i=>({endpointId:(c+i).repeat(32),udpPort:47443+i*10}));
+const PORTS=[47443,47453,47463],FOUR_PLACES=PORTS.map((udpPort,i)=>({endpointId:ID('def'[i]),udpPort}));
+const places=FOUR_PLACES,own=(c,n=3)=>Array.from({length:n},(_,i)=>({endpointId:(c+i).repeat(32),udpPort:47443+i*10}));
 const until=async(f,what)=>{for(let i=0;i<600;i++){if(f())return;await new Promise(r=>setTimeout(r,10));}throw Error('never happened: '+what);};
-async function lobby(game,bots=null){
+async function lobby(game,bots=null,places=FOUR_PLACES){
   const secret=p.newSecret(),seen=[];
   const h=p.hostLobby({secret,build:'b1',room:'match-1',expires:2000000000,game,bots,mine:places,probe:47473,changed:v=>seen.push(v),port:0,bind:'127.0.0.1'});
   const port=await h.listening,code=p.makeCode('127.0.0.1',secret);
-  const join=(c,quiet)=>{const stop=new AbortController(),j={views:[],stop:()=>stop.abort(),places:own(c)};j.mine=j.places[0];
+  const join=(c,quiet)=>{const stop=new AbortController(),j={views:[],stop:()=>stop.abort(),places:own(c,places.length)};j.mine=j.places[0];
     j.done=p.joinPairing({code,build:'b1',mine:j.mine,port,signal:stop.signal,onLobby:v=>j.views.push(v),results:()=>j.results||{},
       details:async()=>quiet?{}:{places:j.places,probe:47473}});j.done.catch(()=>{});
     j.in=until(()=>j.views.length,'joining').then(()=>j);return j.in;};
@@ -134,4 +134,36 @@ test('bots take the empty places until people come, and need no link of their ow
 test('with bots the host can start alone, and without them cannot',async()=>{
   const l=await lobby('ffa');assert.equal(l.h.start(),null);l.h.setBots('regular');
   const go=l.h.start();assert.deepEqual([go.bots,go.links,go.teams],[['p2','p3','p4'],[],null]);
+});
+test('gun game starts with two people and no bots, hosted by whoever made the lobby',async()=>{
+  const l=await lobby('gungame'),a=await l.join('1');await until(()=>l.last().set,'everyone known');
+  assert.deepEqual([l.last().least,l.last().order,l.last().measured],[2,['p1','p2'],false]);
+  const go=l.h.start(),got=await a.done;
+  assert.deepEqual([go.players,go.bots,got.players,got.order],[['p1','p2'],[],['p1','p2'],['p1','p2']]);
+  assert.deepEqual([go.links[0].role,got.links[0].role,got.links[0].session.rules],['host','client','gungame']);assert.deepEqual(go.links[0].session,got.links[0].session);
+  const three=await lobby('ffa');await three.join('1');await until(()=>three.last().players.length===2,'joining');assert.equal(three.h.start(),null,'the others still need three');three.h.close();
+});
+
+/* Eight players. */
+const SEVEN=own('a',7);
+test('eight players join with one code in two teams of four, and every pair gets a link',async()=>{
+  const l=await lobby('charge',null,SEVEN),js=[];for(const c of ['1','2','3','4','5','6','7'])js.push(await l.join(c));
+  await until(()=>js.every(j=>j.views.at(-1).players.length===8&&j.views.at(-1).set),'everyone sees everyone');
+  const sides=t=>Object.values(t).join('');assert.equal(sides(l.last().teams),'00110101');
+  // Into a full team: the last to join it makes room.
+  l.h.setTeam('p3',0);assert.equal(sides(l.last().teams),'00010111');l.h.setTeam('p1',1);l.h.setTeam('p9',1);assert.equal(sides(l.last().teams),'00010111');
+  const go=l.h.start(),got=await Promise.all(js.map(j=>j.done)),all=[{you:'p1',...go},...got],sessions=new Set();
+  for(const a of all){assert.equal(a.links.length,7);assert.deepEqual(a.teams,go.teams);
+    for(const x of a.links){const back=all.find(b=>b.you===x.id).links.find(y=>y.id===a.you);sessions.add(x.session.id);assert.deepEqual(x.peer,{ip:'127.0.0.1',...back.mine});}}
+  assert.equal(sessions.size,28);
+});
+test('bots fill both teams up to four, and the host chooses who plays with whom',async()=>{
+  const l=await lobby('charge','easy',SEVEN),a=await l.join('1');await until(()=>l.last().set,'everyone known');
+  const sides=()=>Object.values(l.last().teams).join('');
+  assert.deepEqual([l.last().most,l.last().bots.length,sides()],[8,6,'00001111'],'two people start together');
+  l.h.setTeam('p2',1);assert.equal(sides(),'01000111');l.h.setTeam('p2',0);assert.equal(sides(),'00001111');
+  await l.join('2');await until(()=>l.last().players.length===3,'the third');assert.equal(sides(),'00100111');
+  l.h.setTeam('p3',0);l.h.setBots(null);assert.equal(sides(),'001','somebody has to be on the other side');assert.equal(l.h.start(),null,'four are needed without bots');
+  l.h.setBots('hard');await until(()=>l.last().set,'ready');const go=l.h.start(),got=await a.done;
+  assert.deepEqual([got.players.length,got.bots.length,got.links.length,got.teams],[8,5,2,go.teams]);
 });

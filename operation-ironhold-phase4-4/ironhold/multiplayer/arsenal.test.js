@@ -74,9 +74,9 @@ test('the MP5, Uzi and AR-10 kill in the shots and the time they should, near an
   assert.ok(far.ar10.shots===3&&far.mp5.shots>=10&&far.uzi.shots>far.mp5.shots,JSON.stringify(far));
 });
 test('gun game keeps its own guns whatever anyone chose',()=>{
-  const {p1,p2,m}=match('gungame');
+  const {p1,p2}=match('gungame');
   for(const p of [p1,p2]){assert.equal(p.guns,undefined);assert.equal(p.mag,30);}
-  assert.deepEqual(m.core.rules.ladder.map(i=>gunOf(p1,i).id),['rifle','shotgun','pistol','sniper']);
+  assert.equal(gunOf(p1).id,'rifle');
 });
 test('the network carries the choice, and refuses a made-up one',()=>{
   const head={room:'r',mode:'pvp'},{m,sent}=match();

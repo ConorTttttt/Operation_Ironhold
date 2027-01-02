@@ -7,7 +7,7 @@
  * A real native driver must authenticate the remote QUIC peer and session;
  * its ready confirmation MUST only be emitted after admission verification.
  *
- * With three or four players everyone gives `links`: one driver process per other
+ * With three to eight players everyone gives `links`: one driver process per other
  * person, each pinned to that player alone. Bots in the other places need none. Then every text frame to and from
  * the page starts with that player's id, as in `p3{"type":...}`. The id says
  * which link a message came over, so a player can't pass for another. Any of them
@@ -19,9 +19,9 @@ const fs=require('node:fs'),crypto=require('node:crypto'),http=require('node:htt
 const {parse,MAX_MESSAGE}=require('../game-wire.cjs');
 const {seal,unseal,makeSeen,isFresh,authorizeMatch,group}=require('./contract.cjs');
 const {ReliableEvents,validateReceipt}=require('./delivery.cjs');
-const {snapshotFits}=require('./snapshot-budget.cjs');
+const {fitSnapshot}=require('./snapshot-budget.cjs');
 const ID=/^[A-Za-z0-9_-]{1,48}$/;
-const PLAYER=/^p[1-4]$/;
+const PLAYER=/^p[1-8]$/;
 const localAddress=a=>a==='127.0.0.1'||a==='::1'||a==='::ffff:127.0.0.1';
 function wsFrame(s){const raw=Buffer.from(s);if(raw.length>MAX_MESSAGE+2048)throw Error('oversize');
  let h;if(raw.length<126)h=Buffer.from([0x81,raw.length]);
@@ -46,7 +46,7 @@ function createSidecar({host='127.0.0.1',port=9564,role,room,mode,token,driver,d
  if(!['holochain','manual-pinned-lan'].includes(admissionType))throw Error('unsupported admission type');
  if(admissionType==='manual-pinned-lan'&&(moqDialect!=='moq-ietf-draft16'||env.IRONHOLD_ALLOW_MANUAL_LAN!=='1'))
   throw Error('manual pinned LAN requires explicit opt-in and draft16');
- if(links&&(!Array.isArray(links)||links.length<1||links.length>3||new Set(links.map(l=>l?.id)).size!==links.length||
+ if(links&&(!Array.isArray(links)||links.length<1||links.length>7||new Set(links.map(l=>l?.id)).size!==links.length||
   links.some(l=>!PLAYER.test(l?.id)||!['host','client'].includes(l.role))))
   throw Error('invalid list of other players');
  const either=!!links;
@@ -84,13 +84,13 @@ function createSidecar({host='127.0.0.1',port=9564,role,room,mode,token,driver,d
     if(!authorizeMatch(seen,msg.matchId,msg.matchRevision)){rejected++;return;}
     if(old!==seen.activeMatch){prevInput=-1;prevInputMatch=seen.activeMatch;}
   }
-  const packet=seal(msg,msg.role,room,mode);
+  let packet=msg.type==='snapshot'?null:seal(msg,msg.role,room,mode);
   // Never send a compressed Latest object that is likely to exceed the pinned
   // mesh's 1024-byte cap. Without this guard, a large world state can cause
   // the strict native driver to exit. Dropping a snapshot is safer; track it.
   if(msg.type==='snapshot'){
-    try{if(!snapshotFits({...packet,session_id:session})){oversizeSnapshots++;rejected++;return;}}
-    catch{oversizeSnapshots++;rejected++;return;}
+    try{packet=fitSnapshot(msg,m=>({...seal(m,m.role,room,mode),session_id:session}));}catch{}
+    if(!packet){oversizeSnapshots++;rejected++;return;}
   }
   const critical=group(msg.type)==='event';
   const queued=critical?events?.queue(packet):sendDriver({...packet,session_id:session});
