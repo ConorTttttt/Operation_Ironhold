@@ -1,0 +1,28 @@
+'use strict';
+const {test}=require('node:test'),a=require('node:assert/strict');
+const {QUICK_MS,Runs,Standing}=require('./callouts.js');
+test('kills in quick succession are called out, and slow ones are not',()=>{
+  const r=new Runs();a.equal(r.kill('p1','p2',0),null);
+  a.equal(r.kill('p1','p3',QUICK_MS).title,'DOUBLE KILL');
+  const c=r.kill('p1','p2',QUICK_MS+1);a.equal(c.title,'TRIPLE KILL');a.equal(c.detail,'3 KILLS IN A ROW');
+  a.equal(r.kill('p1','p2',QUICK_MS*3),null);
+});
+test('a run ends with a death, whoever caused it',()=>{
+  const r=new Runs(),slow=(n,t)=>r.kill('p1','p2',(n+t)*10000);
+  slow(1,0);slow(2,0);a.equal(slow(3,0).title,'3 KILLS IN A ROW');slow(4,0);a.equal(slow(5,0).run,5);
+  r.kill('p2','p1',60000);a.equal(slow(1,10),null);slow(2,10);a.equal(slow(3,10).run,3);
+  r.died('p1');a.equal(slow(1,20),null);a.equal(slow(2,20),null);
+  a.equal(r.kill('p1','p1',400000),null);a.equal(r.by.p1,undefined);
+});
+test('soldiers of the computer take more',()=>{
+  const r=new Runs(),out=[];for(let i=1;i<=20;i++)out.push(r.kill('p1','ai-1',i*10000,true)?.run||0);
+  a.deepEqual(out.flatMap((n,i)=>n?[i+1]:[]),[10,20]);
+});
+test('the last one standing is called once a round, only when others have fallen',()=>{
+  const s=new Standing();a.equal(s.update(1,['p1','p2'],['p3','p4']),null);
+  a.deepEqual(s.update(1,['p1'],['p3','p4']),{last:'p1'});a.equal(s.update(1,['p1'],['p3','p4']),null);
+  a.deepEqual(s.update(1,['p1'],['p4']),{foe:'p4'});
+  a.equal(s.update(2,['p1','p2'],['p3','p4']),null);a.equal(s.update(2,['p1'],[]),null,'the round is won');
+  const one=new Standing();one.update(0,['p1']);a.equal(one.update(0,['p1']),null,'alone from the start');
+  const wave=new Standing();wave.update(0,['p1','p2']);a.ok(wave.update(0,['p2']));wave.update(0,['p1','p2']);a.deepEqual(wave.update(0,['p1']),{last:'p1'},'and again after a wave');
+});
