@@ -201,10 +201,8 @@
     /* the sheets' edge on top of the brick */
     for (const [x,z,w,d] of [[X0+.03,0,.1,56],[X1-.03,0,.1,56],[0,Z0+.03,44,.1],[0,Z1-.03,44,.1]]) block(M.dark,x,2.36,z,w,.1,d,0,1);
 
-    const glass=std('glass',{color:0xb9cdd2,transparent:true,opacity:.16,roughness:.2,side:THREE.DoubleSide});
-    const pane=(w,h,d,x,y,z)=>{ const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),glass); m.position.set(x,y,z); scene.add(m); worldSolid.push(m); };
-    for (const [a,b] of WEST) pane(.03,1.4,b-a,X0-.25,5.6,(a+b)/2);
-    for (const [a,b] of SOUTH) pane(b-a,1.4,.03,(a+b)/2,5.4,Z1+.25);
+    for (const [a,b] of WEST) kit.breaks.panes.push({along:'z',at:X0-.25,hole:[a,b,4.9,6.3],cols:3});
+    for (const [a,b] of SOUTH) kit.breaks.panes.push({along:'x',at:Z1+.25,hole:[a,b,4.7,6.1],cols:2});
 
     /* roof, with its glass */
     {
@@ -217,7 +215,7 @@
         }
       }
       for (const [a,b,c,d] of SKYLIGHTS){
-        pane(b-a,.03,d-c,(a+b)/2,ROOF+.15,(c+d)/2);
+        kit.breaks.panes.push({along:'y',at:ROOF+.15,hole:[a,b,c,d],cols:2});
         for (let z=c;z<=d+.01;z+=(d-c)/Math.round((d-c)/1.6)) block(M.dark,(a+b)/2,ROOF+.02,z,b-a,.12,.07);
         for (const x of [a,(a+b)/2,b]) block(M.dark,x,ROOF+.02,(c+d)/2,.07,.14,d-c);
       }
@@ -361,7 +359,7 @@
       [18.9,DECK,-9.4,.06],[17.5,DECK,-9.3,-.05],[18.2,DECK,9.9,.04],[10.2,0,-15.1,.07],[10.2,0,-16.5,-.03]]);
     const drums=(list)=>kit.instancedByColor(new THREE.CylinderGeometry(.36,.36,.95,24,1),MAT.barrel,list.map(([x,y,z],i)=>{
       addCollider(x,y,z,.74,.95,.74); if (!y) mapRects.push({x,z,w:.72,d:.72,c:'#4a4a48'});
-      return {x,y:y+.475,z,rotY:i*1.7,color:[0xb8402c,0x6f7d64,0x7d8288,0x8a6a3c][i%4]}; }));
+      return {x,y:y+.475,z,rotY:i*1.7,color:[0xb8402c,0x6f7d64,0x7d8288,0x8a6a3c][i===10?0:i%4]}; }));
     drums([[1.2,0,-27.3],[2,0,-27.2],[1.6,0,-26.5],[1.5,.95,-27],[17.6,0,-27.3],[18.4,0,-27.2],[18,0,-26.5],[-20.9,0,14.6],[-20.2,0,14.3],[8,0,-13.1],[8.7,0,-13.3]]);
 
     /* ---- sorting floor ---- */

@@ -128,6 +128,7 @@ function build(kit){
     const b = (w,h,d,u,y) => along==='z' ? bit(d,h,w, at,y,u, mat) : bit(w,h,d, u,y,at, mat);
     b(.10,hi-lo,t,f+.03,lo); b(.10,hi-lo,t,e-.03,lo); b(e-f+.2,.12,t,(f+e)/2,hi-.03); if (lo>.3) b(e-f+.3,.10,t+.14,(f+e)/2,lo-.08);
     for (let i=1;i<=bars;i++) b(.05,hi-lo,.06,f+(e-f)*i/(bars+1),lo);
+    if (mat!==M.iron || bars===5) kit.breaks.panes.push({along, at, hole:[f,e,lo,hi], cols:(bars+1)>>1});      // not the ship's rail ports
   }
   /** Something to walk up, along 'x' or 'z' from a (at height y0) to b (at y1); c0..c1 is its width. look: 'steps', 'ramp' or none. */
   function climb(along, a, b, c0, c1, y0, y1, mat, {foot=0, rails=[], kind='steps', railMat=M.yellow}={}){

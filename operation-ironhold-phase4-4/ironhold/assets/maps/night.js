@@ -180,9 +180,10 @@ function build(kit){
     const mirror = window.IronholdMirror, MIRROR = !!mirror.GLSL;
     if (MIRROR){ mirror.water(zones); ground.defines.OWN_MIRROR = ''; }
     const SHINE = LAMPS.filter(l => !['pendant','tube','signal'].includes(l.kind));      // those out in the open
+    const shineLight = SHINE.map(l => V3(...l.color).multiplyScalar(l.strength)); SHINE.forEach((l,i) => kit.breaks.shines.push({lamp:LAMPS.indexOf(l), light:shineLight[i]}));
     ground.onBeforeCompile = sh => {
       Object.assign(sh.uniforms, MIRROR ? mirror.uniforms : {}, {rainTime:window.IronholdWar.shown.time, tZones:{value:zones}, tStone:{value:gravel}, tLines:{value:paint},
-        lampAt:{value:SHINE.map(l => V3(...l.at))}, lampLight:{value:SHINE.map(l => V3(...l.color).multiplyScalar(l.strength))}});
+        lampAt:{value:SHINE.map(l => V3(...l.at))}, lampLight:{value:shineLight}});
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = position;');
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>
@@ -393,7 +394,7 @@ function build(kit){
     bit(cw,1.15,cd, x,P,CZ, M.blue); bit(cw+.16,.12,cd+.3, x,P+ch,CZ, M.tar);
     for (const sx of [-1,1]) for (const sz of [-1,1]) bit(.16,ch-1.15,.16, x+sx*(cw/2-.08),P+1.15,CZ+sz*(cd/2-.08), M.blue);
     bit(cw,.26,cd, x,P+ch-.26,CZ, M.blue); bit(.12,ch-1.15,.08, x,P+1.15,CZ+cd/2-.04, M.blue); bit(.12,ch-1.15,.08, x,P+1.15,CZ-cd/2+.04, M.blue);
-    for (const s of [-1,1]){ look(new THREE.PlaneGeometry(cd-.3,ch-1.4), M.glass, x+s*(cw/2-.03),P+1.75,CZ, 0,PI/2,0, false); look(new THREE.PlaneGeometry(cw-.3,ch-1.4), M.glass, x,P+1.75,CZ+s*(cd/2-.03), 0,0,0, false); }
+    for (const s of [-1,1]){ kit.breaks.panes.push({along:'z', at:x+s*(cw/2-.03), hole:[CZ-cd/2+.15,CZ+cd/2-.15,P+1.14,P+2.36], cols:1}, {along:'x', at:CZ+s*(cd/2-.03), hole:[x-cw/2+.15,x+cw/2-.15,P+1.14,P+2.36], cols:2}); }
     bit(1.2,.9,.5, x,P+.55,CZ+.7, M.iron); bit(.5,.06,.4, x+.1,P+1.46,CZ+.7, lit.dim);
     /* walkway rails */
     for (const s of [-1,1]){ for (let k=0;k<5;k++) bit(.035,.95,.035, x+s*1.34,P,hz-HL/2+.6+k*(HL-.5)/4, M.white); bit(.035,.035,HL-.4, x+s*1.34,P+.93,hz+.35, M.white); ladder(x+s*1.38, CZ-.2, .3, P+.1, true, M.white);
@@ -522,7 +523,8 @@ function build(kit){
       const m=(f+e)/2, l=e-f; const b=(w,h,d,u,y,mat)=> along==='z' ? bit(d,h,w, at,y,u, mat) : bit(w,h,d, u,y,at, mat);
       b(l,.10,.46,m,lo-.06,MAT.concrete); b(l+.2,.21,.42,m,hi-.01,MAT.concrete);
       for (let i=0;i<=3;i++) b(.05,hi-lo,.06,f+l*i/3,lo,M.cream); for (const h of [lo,(lo+hi)/2,hi-.05]) b(l,.05,.06,m,h,M.cream);
-      look(new THREE.PlaneGeometry(l,hi-lo), light||M.glass, along==='z'?at:m,(lo+hi)/2,along==='z'?m:at, 0,along==='z'?PI/2:0,0, false);
+      if (light) look(new THREE.PlaneGeometry(l,hi-lo), light, along==='z'?at:m,(lo+hi)/2,along==='z'?m:at, 0,along==='z'?PI/2:0,0, false);
+      else kit.breaks.panes.push({along, at, hole:[f,e,lo,hi], cols:3});
       along==='z' ? addCollider(at,lo,m,.1,hi-lo,l) : addCollider(m,lo,at,l,hi-lo,.1);
     };
     const W0=P+2.1, W1=P+3.7;
@@ -567,7 +569,7 @@ function build(kit){
     const side = (along,at,a,b,holes) => { let p=a; for (const [f,e,lo,hi] of holes){ part(along,at,p,f,0,H); if (lo) part(along,at,f,e,0,lo); part(along,at,f,e,hi,H); p=e; } part(along,at,p,b,0,H); };
     side('z',X0,Z0,Z1,[[9.2,12.8,0,3.4]]); side('z',X1,Z0,Z1,[[5,10.5,2.3,4.4],[14.5,20,2.3,4.4]]);
     side('x',Z0,X0,X1,[[14.4,15.9,0,2.4],[17.7,22.3,0,4.6]]); side('x',Z1,X0,X1,[[17.7,22.3,0,4.6],[24.2,25.7,0,2.4]]);
-    for (const [f,e] of [[5,10.5],[14.5,20]]){ for (let i=0;i<=6;i++) bit(.07,2.1,.05, X1,2.3,f+(e-f)*i/6, M.cream); for (const y of [2.3,3.3,4.35]) bit(.07,.05,e-f, X1,y,(f+e)/2, M.cream); look(new THREE.PlaneGeometry(e-f,2.1), M.glass, X1,3.35,(f+e)/2, 0,PI/2,0, false); addCollider(X1,2.3,(f+e)/2,.1,2.1,e-f); }
+    for (const [f,e] of [[5,10.5],[14.5,20]]){ for (let i=0;i<=6;i++) bit(.07,2.1,.05, X1,2.3,f+(e-f)*i/6, M.cream); for (const y of [2.3,3.3,4.35]) bit(.07,.05,e-f, X1,y,(f+e)/2, M.cream); kit.breaks.panes.push({along:'z', at:X1, hole:[f,e,2.3,4.4], cols:3}); addCollider(X1,2.3,(f+e)/2,.1,2.1,e-f); }
     wayThrough('z',X0,[9.2,12.8,0,3.4],T); for (const g of [[14.4,15.9,0,2.4],[17.7,22.3,0,4.6]]) wayThrough('x',Z0,g,T); for (const g of [[17.7,22.3,0,4.6],[24.2,25.7,0,2.4]]) wayThrough('x',Z1,g,T);
     /* frames every 4.6 m, and the roof: two bays of sawtooth glass are too dear, so one broad slope each way */
     for (let i=0;i<5;i++){ const z=Z0+.25+i*(Z1-Z0-.5)/4; for (const x of [X0+.3,X1-.3]){ bit(.22,H,.16, x,0,z, M.iron); } for (const s of [-1,1]) look(new THREE.BoxGeometry(7.2,.24,.14), M.iron, cx+s*3.5,H+.55,z, 0,0,-s*.17); bit(X1-X0,.14,.12, cx,H-.1,z, M.iron); for (const k of [-3.5,0,3.5]) bit(.07,k?.55:1.1,.07, cx+k,H-.05,z, M.iron); }
@@ -702,7 +704,7 @@ function build(kit){
       const [angle, len, much] = how, g = new THREE.CylinderGeometry(.14, .14+len*Math.tan(angle*PI/180), len, 28, 1, true), n = g.attributes.position.count;
       g.translate(0,-len/2,0); g.applyMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(V3(0,-1,0), V3(...(l.dir||[0,-1,0])).normalize()))); g.translate(...l.at);
       g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({length:n}, () => l.color.map(c => c*much)).flat(), 3));
-      beams.push(g);
+      g.userData.lamp = LAMPS.indexOf(l); beams.push(g);
     }
     /* max: at a beam's very edge a smoothed picture reads vFar a little past 1, and a power of less than 0 is no number */
     const m = new THREE.Mesh(mergeGeoms(beams), new THREE.ShaderMaterial({transparent:true, depthWrite:false, blending:THREE.AdditiveBlending, side:THREE.DoubleSide, uniforms:smoke.uniforms(),
@@ -712,6 +714,7 @@ function build(kit){
         void main(){ float soft = abs(dot(normalize(vFace), normalize(vAt)));
           gl_FragColor = vec4(vTint*soft*soft*pow(max(1.0-vFar, 0.0), 1.6)*smoothstep(0.5, 4.0, -vAt.z)*smokeThrough(vAt), 1.0); }`}));
     m.renderOrder = 4; m.matrixAutoUpdate = false; scene.add(m);
+    let from = 0; for (const g of beams){ const count = (g.index||g.attributes.position).count; kit.breaks.beams.push({mesh:m, lamp:g.userData.lamp, from, count}); from += count; }
   }
 
   /* ---- put it together ---- */

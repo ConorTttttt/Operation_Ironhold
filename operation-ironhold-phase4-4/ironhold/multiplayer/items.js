@@ -61,11 +61,11 @@
 
   /* ---- the blast ---- */
   const strength=d=>d>=BLAST.reach?0:BLAST.damage*(d<=BLAST.full?1:1-(d-BLAST.full)/(BLAST.reach-BLAST.full));
-  /** Damage to a body standing at `p` and `height` tall. `clear(from,to)` is whether nothing solid is
+  /** at.power: against a frag's, for a barrel that goes up. Damage to a body standing at `p` and `height` tall. `clear(from,to)` is whether nothing solid is
    *  between. Four heights are checked, so half a body behind a crate takes half the damage. */
   function blastDamage(at,p,height,clear){
     const from={x:at.x,y:at.y+BLAST.raise,z:at.z},near=clamp(from.y,p.y,p.y+height);
-    const s=strength(Math.hypot(p.x-from.x,near-from.y,p.z-from.z));let seen=0;
+    const s=strength(Math.hypot(p.x-from.x,near-from.y,p.z-from.z))*(at.power||1);let seen=0;
     if(s)for(const part of [.12,.38,.65,.92])if(clear(from,{x:p.x,y:p.y+height*part,z:p.z}))seen++;
     return s*seen/4;
   }
@@ -90,10 +90,16 @@
       const item={id:this.nextId++,kind,by,off:false,at:tick+(kind===FRAG?BLAST.fuse:CLOUD.fuse),born:tick,rest:false,
         x:eye.x+to.x*k,y:eye.y+to.y*k,z:eye.z+to.z*k,
         vx:dir.x*THROW.speed+p.vx*THROW.carry,vy:dir.y*THROW.speed+THROW.lift+Math.max(0,p.vy)*THROW.carry,vz:dir.z*THROW.speed+p.vz*THROW.carry};
+      return this.add(item);
+    }
+    add(item){
       this.items.push(item);
-      while(this.items.length>MAX_ITEMS)this.items.shift();
+      // What is over goes first: a row of barrels may not take a live grenade out of the air.
+      while(this.items.length>MAX_ITEMS){const n=this.items.findIndex(i=>i.off&&i.kind===FRAG&&i!==item);this.items.splice(Math.max(0,n),1);}
       return item;
     }
+    /** A barrel that goes up is shown, heard and told of like a frag that has just gone off. onBlast isn't called for it. */
+    burst({x,y,z},by,tick,power){return this.add({id:this.nextId++,kind:FRAG,by,off:true,at:tick,born:tick,rest:true,x,y,z,power});}
     step(tick){
       for(const i of this.items){
         if(i.off)continue;

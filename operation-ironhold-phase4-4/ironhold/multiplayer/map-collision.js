@@ -3,13 +3,14 @@
  * of the five functions below. map-collision.test.js fails if the two differ.
  */
 (function(root,factory){
-  const api=factory();
+  const api=factory(typeof module==='object'&&module.exports?require('./breakables.js'):root.IronholdBreakables);
   if(typeof module==='object'&&module.exports)module.exports=api;
   if(typeof window!=='undefined')window.IronholdMapCollision=api;
-})(typeof globalThis!=='undefined'?globalThis:this,function(){
+})(typeof globalThis!=='undefined'?globalThis:this,function(Breakables){
 'use strict';
-/** Plain data for every mesh that shots, footing or headroom are checked against. */
-function describe({THREE,colliders,worldSolid,groundMesh,ceilMesh,half=30,sites=null}){
+/** Plain data for every mesh that shots, footing or headroom are checked against.
+ *  breakables: {things,parts}, see breakables.js. Call it while nothing is broken. */
+function describe({THREE,colliders,worldSolid,groundMesh,ceilMesh,half=30,sites=null,breakables=null}){
   const lists=[worldSolid,groundMesh,ceilMesh],index=new Map(),meshes=[];
   for(const m of lists.flat())if(!index.has(m)){
     index.set(m,meshes.length);m.updateMatrixWorld(true);
@@ -20,7 +21,8 @@ function describe({THREE,colliders,worldSolid,groundMesh,ceilMesh,half=30,sites=
       instances:m.isInstancedMesh?{count:m.count,matrix:new Float32Array(m.instanceMatrix.array)}:null});
   }
   const [solid,ground,ceiling]=lists.map(l=>l.map(m=>index.get(m)));
-  return {colliders:colliders.map(c=>({...c})),meshes,solid,ground,ceiling,half,sites};
+  return {colliders:colliders.map(c=>({...c})),meshes,solid,ground,ceiling,half,sites,
+    breakables:breakables&&{things:breakables.things.map(t=>({...t})),parts:breakables.parts.map(list=>list.map(({box,mesh,at})=>({box:colliders.indexOf(box),mesh:index.get(mesh),at})))}};
 }
 function fromData(THREE,data){
   const meshes=data.meshes.map(d=>{
@@ -32,11 +34,12 @@ function fromData(THREE,data){
     m.matrixAutoUpdate=false;m.matrixWorld.fromArray(d.matrix);return m;
   });
   const pick=list=>list.map(i=>meshes[i]);
-  return create({THREE,half:data.half,sites:data.sites,colliders:data.colliders,worldSolid:pick(data.solid),
+  const b=data.breakables,breakables=b?{things:b.things,parts:b.parts.map(list=>list.map(({box,mesh,at})=>({box:data.colliders[box],mesh:meshes[mesh],at})))}:null;
+  return create({THREE,half:data.half,sites:data.sites,breakables,colliders:data.colliders,worldSolid:pick(data.solid),
     groundMesh:pick(data.ground),ceilMesh:pick(data.ceiling)});
 }
 /** half: how far the map reaches from its middle, each way; sites: its chargeSites (see maps.js). */
-function create({THREE,colliders,worldSolid,groundMesh,ceilMesh,half=30,sites=null}){
+function create({THREE,colliders,worldSolid,groundMesh,ceilMesh,half=30,sites=null,breakables=null}){
   const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
   const DOWN=new THREE.Vector3(0,-1,0),UPV=new THREE.Vector3(0,1,0),_tmpV=new THREE.Vector3();
   const _downRay=new THREE.Raycaster(new THREE.Vector3(),DOWN,0,90);
@@ -134,7 +137,8 @@ function create({THREE,colliders,worldSolid,groundMesh,ceilMesh,half=30,sites=nu
     n.transformDirection(hit.object.matrixWorld);
     return {distance:hit.distance,normal:{x:n.x,y:n.y,z:n.z}};
   }
-  return {blocked,moveSlide,groundAt,ceilingAt,worldRayDistance,surfaceAt,half,sites};
+  return {blocked,moveSlide,groundAt,ceilingAt,worldRayDistance,surfaceAt,half,sites,
+    breakables:breakables&&{things:breakables.things,setGone:breakables.setGone||Breakables.remover(breakables.parts)}};
 }
 /** What the shared player movement needs to know about the map. */
 function motorEnv({blocked,moveSlide,groundAt,ceilingAt,half},{radius,standHeight}){
