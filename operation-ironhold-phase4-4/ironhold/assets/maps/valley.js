@@ -167,10 +167,11 @@ function build(kit){
   const sign = (lines, w, h, x, y, z, ry, {color='rgba(232,230,220,.92)', back=null, wear=60}={}) => signs.push({lines,w,h,x,y,z,ry,color,back,wear});
 
   /* ---- a gate: two leaves that swing, or one that lifts, or is blown in ---- */
-  function gate(id, along, at, a, b, h, mat, {kind='swing', y=0, quick=false, thick=.16}={}){
+  function gate(id, along, at, a, b, h, mat, {kind='swing', y=0, quick=false, thick=.16, fill=null}={}){
     const w = b-a, mid = (a+b)/2, P = u => along==='x' ? [u, at] : [at, u], size = (l,t) => along==='x' ? [l,t] : [t,l];
     const [cx,cz] = P(mid), [sw,sd] = size(w, thick), G = [];
     const collider = {minX:cx-sw/2, maxX:cx+sw/2, minY:y, maxY:y+h, minZ:cz-sd/2, maxZ:cz+sd/2};
+    if (fill) Object.assign(collider, {minZ:fill[0], maxZ:fill[1], maxY:y+fill[2]});        // solid all the way through, so that nobody climbs over it
     const solid = new THREE.Mesh(new THREE.BoxGeometry(sw,h,sd), mat); solid.position.set(cx,y+h/2,cz); solid.visible = false; solid.updateMatrixWorld(); scene.add(solid);
     const put = (g, l, hh, t, u, v, m=mat) => { const [lw,ld] = size(l,t), o = new THREE.Mesh(block(lw,hh,ld,m), m); along==='x' ? o.position.set(u,v,0) : o.position.set(0,v,u); o.receiveShadow = true; o.userData.area = true; g.add(o); return o; };
     if (kind==='bars'){
@@ -316,9 +317,9 @@ function build(kit){
      ========================================================================= */
   { /* the farmhouse, half of its roof gone. Stairs along its west wall */
     const x0=-24, x1=-15, z0=35.2, z1=42.6, T=.34, H=UP+2.5;
-    cut('x',z1,x0-.17,x1+.17,0,H,T,M.brick,[[-18.4,-16.8,0,2.3]]); cut('x',z0,x0-.17,x1+.17,0,H,T,M.brick,[[-21.4,-19.4,UP+.85,UP+2.1],[-18.2,-16.2,UP+.85,UP+2.1]]);
-    cut('z',x1,z0+.17,z1-.17,0,H,T,M.brick,[[36.6,38,0,2.3],[39.6,41.2,UP+.85,UP+2.1]]); cut('z',x0,z0+.17,z1-.17,0,H,T,M.brick,[]);
-    trim('x',z1,[-18.4,-16.8,0,2.3],M.wood); trim('z',x1,[36.6,38,0,2.3],M.wood); for (const h of [[-21.4,-19.4,UP+.85,UP+2.1],[-18.2,-16.2,UP+.85,UP+2.1]]) trim('x',z0,h,M.wood,{bars:0}); trim('z',x1,[39.6,41.2,UP+.85,UP+2.1],M.wood);
+    cut('x',z1,x0-.17,x1+.17,0,H,T,M.brick,[[-18.4,-16.8,0,2.3]]); cut('x',z0,x0-.17,x1+.17,0,H,T,M.brick,[[-21.4,-19.4,UP+.8,UP+2.35],[-18.2,-16.2,UP+.8,UP+2.35]]);
+    cut('z',x1,z0+.17,z1-.17,0,H,T,M.brick,[[36.6,38,0,2.3],[39.6,41.2,UP+.8,UP+2.35]]); cut('z',x0,z0+.17,z1-.17,0,H,T,M.brick,[]);
+    trim('x',z1,[-18.4,-16.8,0,2.3],M.wood); trim('z',x1,[36.6,38,0,2.3],M.wood); for (const h of [[-21.4,-19.4,UP+.8,UP+2.35],[-18.2,-16.2,UP+.8,UP+2.35]]) trim('x',z0,h,M.wood,{bars:0}); trim('z',x1,[39.6,41.2,UP+.8,UP+2.35],M.wood);
     climb('z',40.9,36.5,-23.7,-22.4,0,UP,M.wood,{rails:[1]}); floor(7.2,.2,7.1,-18.75,UP-.2,38.9,M.wood); floor(1.5,.2,1.2,-23.05,UP-.2,35.95,M.wood); railing('z',-22.3,37,42.4,UP,M.wood,.95);
     look(block(4.9,.14,7.9,M.dark),M.dark,-22,H+.95,39,0,0,.42); hull(4.6,.3,7.4,-22,H+1.2,39,M.dark,{collide:false}); for (let i=0;i<5;i++) bar(.06,[-19.6,H+1.9,36+i*1.5],[-15+rand(-1.6,.2),H+.1+rand(0,.5),36+i*1.5],M.dark);
     wall(1.6,.8,.8,-16.6,0,41.4-2.6,M.wood,{map:LOW}); crate(-16,UP,41.6,.1); pallet(-21,0,36.6,1,M.card); stones('z',-13.4,36,40); stones('x',46.6,-13,-7);
@@ -355,7 +356,7 @@ function build(kit){
     ring(Z1-mid-.45,-6,(Z1+mid+.45)/2,0); ring(5.1,-3,mid,PI/2); ring(mid-Z0-.45,0,(mid+Z0-.45)/2,0); for (const x of [-6,0]){ const s=new THREE.BoxGeometry(1.24,1.16,1.24); s.scale(-1,1,1); { const i=s.index; } look(s.toNonIndexed(),Object.assign(M.pit||(M.pit=std('concrete',0x5c5850,.95,0,{map:TEX.cast})),{}),x,PIPE.y-.01,mid,0,0,0,false); }
     gate('grate','x',Z1-.5,-6-R,-6+R,1.05,M.rust,{kind:'bars'}); wayThrough('x',Z0+.1,[-.55,.55,0,.95],.2,{top:false});
     /* the main gate */
-    for (const z of [Z1-.3,Z0+.3]) gate('main'+(z>mid?'S':'N'),'x',z,14.6,19.4,3.5,M.iron); for (const x of [14.45,19.55]) bit(.3,3.7,10,x,0,mid,MAT.concrete); noWay('x',Z1+.05,[14.6,19.4,0,3.5],.1,[.9,1.7]); sign(['RESTRICTED AREA','NO ENTRY'],3.4,1,17,4.25,Z1+.14,0,{back:'#7a1f16',wear:30});
+    for (const z of [Z1-.3,Z0+.3]) gate('main'+(z>mid?'S':'N'),'x',z,14.6,19.4,3.5,M.iron,{fill:z>mid ? [mid,Z1-.2,3.6] : [Z0+.2,mid,3.6]}); for (const x of [14.45,19.55]) bit(.3,3.7,10,x,0,mid,MAT.concrete); noWay('x',Z1+.05,[14.6,19.4,0,3.5],.1,[.9,1.7]); sign(['RESTRICTED AREA','NO ENTRY'],3.4,1,17,4.25,Z1+.14,0,{back:'#7a1f16',wear:30});
     bags('x',13,15,2.6); bags('x',21.6,15,2.6); barrier(17,16.4,1); pine(-13.6,15,6); boulder(-9.4,14.6,1);
   }
 

@@ -4416,7 +4416,7 @@ const drawNear = () => { for (const [m, a, b] of mapSlices) m.visible = camera.p
 /* Gates a mission opens: {id, collider, solid, leaves}. leaves(k) puts what is seen of it in place, from 0, shut, to 1.
    What is worked out once about the ways through a map has to be worked out with all of them open. */
 const gates = {
-  list:[], add(g){ g.open = false; g.k = 0; g.leaves(0); this.list.push(g); },
+  list:[], add(g){ g.open = false; g.k = 0; g.leaves(0); this.list.push(g); this.put(g, true); },
   put(g, shut){ for (const [all, one] of [[colliders, g.collider], [worldSolid, g.solid]]){ const i = all.indexOf(one); if (shut && i<0) all.push(one); else if (!shut && i>=0) all.splice(i, 1); } },
   set(id, open){ const g = this.list.find(g => g.id===id); if (g && g.open!==open){ g.open = open; this.put(g, !open); } },
   without(work){ for (const g of this.list) this.put(g, false); try { return work(); } finally { for (const g of this.list) this.put(g, !g.open); } },
