@@ -42,6 +42,13 @@ const GUARD=[-.10,-.10,-.34];
 /* Seconds to change guns, and how much of that is left when the new one is taken. */
 const SWAP=.52,TAKEN=.30;
 
+/* How much of a blow each part of him takes, by where it lands: d head, s shoulders, e elbows, w hands,
+   h hips, k knees, a feet. WHOLE is for one that throws him. */
+const STRUCK={chest:{d:.9,s:1.15,e:.8,w:.6,h:.45,k:0,a:0},belly:{d:.1,s:.35,e:.5,w:.6,h:1.35,k:.2,a:0},
+  arms:{d:.5,s:.8,e:1.1,w:.8,h:.35,k:0,a:0},legs:{d:-.2,s:-.1,e:0,w:0,h:.6,k:2.1,a:2.3},back:{d:1,s:1.1,e:.7,w:.5,h:.7,k:0,a:0},
+  head:{d:2,s:.8,e:.5,w:.4,h:.3,k:0,a:0}};
+const WHOLE={d:.95,s:1.08,e:.9,w:.8,h:.95,k:.85,a:.75},FALL_STEP=1/120;
+
 const CHAIN=['pelvis','spine_01','spine_02','spine_03','neck_01','head'];
 const LIMBS=['clavicle','upperarm','lowerarm','lowerarm_twist','hand','thigh','calf','foot','ball'];
 const FINGERS=['index','middle','ring','pinky'];
@@ -445,8 +452,8 @@ class Soldier{
   }
 
   /* ---- falling -------------------------------------------------------- */
-  /** push: which way the shot was going, in the world. */
-  die(push=null,head=false){
+  /** blow: what struck him down, from IronholdFalls.blow(). Without one his legs just give way. */
+  die(blow=null){
     if(this.dead)return;this.dead=true;
     if(this.wanted&&this.wanted!==this.weapon){this.equip(this.wanted);this.wanted.object.position.copy(this.gunAt);}this.holdKnife(false);this.weapon?.parts?.show(false);
     const p={},w=this.wp,cp=n=>w[n].clone(),mid=this.model.headCentre.clone().applyQuaternion(tq[0].copy(this.wq.head).multiply(this.rest.bones.head.qi)).add(w.head);
@@ -465,34 +472,56 @@ class Soldier{
     link('kl','kr',.16,.6,true);link('al','ar',.14,.6,true);link('el','hl',.17,.5,true);link('er','hr',.17,.5,true);
     /* into model space, like everything else here */
     const c=Math.cos(this.yaw),s=Math.sin(this.yaw),into=(x,z)=>[c*x-s*z,s*x+c*z];
-    const [vx,vz]=into(this.vel.x,this.vel.z);let px=0,pz=.6;
-    if(push){const n=Math.hypot(push.x,push.z)||1;[px,pz]=into(push.x/n,push.z/n);}
-    const dt=1/120,kick={sl:1.15,sr:1.15,hd:head?2.2:1.15,hl:.45,hr:.45,el:.8,er:.8,wl:.6,wr:.6,kl:0,kr:0,al:0,ar:0},spin=(Math.random()-.5)*1.1;
-    for(const n in p){const o=p[n],v=kick[n],t=(n==='sl'?1:n==='sr'?-1:0)*spin,foot=n[0]==='a'?.15:n[0]==='k'?.6:1;
-      o.was.x-=(vx*foot+px*v+(-pz)*0+px*t)*dt;o.was.z-=(vz*foot+pz*v+pz*t)*dt;o.was.y-=(foot<1?0:Math.max(this.vy,0)*.8)*dt;
-      if(n[0]==='k')o.was.z+=(n==='kl'?1.5:1.1)*dt; /* the knees give first */
+    const [vx,vz]=into(this.vel.x,this.vel.z),dt=FALL_STEP,carry=blow?.drop?.4:1; // one whose legs go at once doesn't run on
+    for(const n in p){const o=p[n],foot=n[0]==='a'?.15:n[0]==='k'?.6:1;
+      o.was.x-=vx*foot*carry*dt;o.was.z-=vz*foot*carry*dt;o.was.y-=(foot<1?0:Math.max(this.vy,0)*.8)*dt;
     }
-    this.rag={p,j,t:0,acc:0,still:0,floorAt:0,floor:0};
-    if(this.weapon){const o=this.weapon.object;this.drop={v:new V(vx*.6+px*.5+(Math.random()-.5),1.1,vz*.6+pz*.5-.4),w:new V((Math.random()-.5)*5,(Math.random()-.5)*5,(Math.random()-.5)*6),rest:false};o.position.copy(this.gunAt);o.quaternion.copy(this.gunQ);}
+    this.rag={p,j,t:0,acc:0,still:0,floorAt:0,floor:0,limp:.35,up:Math.max(this.vy,0),struck:false};
+    if(this.weapon){const o=this.weapon.object;this.drop={v:new V(vx*.6+(Math.random()-.5),1.1,vz*.6-.4),w:new V((Math.random()-.5)*5,(Math.random()-.5)*5,(Math.random()-.5)*6),rest:false};o.position.copy(this.gunAt);o.quaternion.copy(this.gunQ);}
+    if(blow)this.strike(blow);
+    else{p.kl.was.z+=1.5*dt;p.kr.was.z+=1.1*dt;} /* the knees give first */
+  }
+  /** The blow itself, which may be known just after he began to fall. Only the first one counts. */
+  strike({x,z,speed,lift=0,part='chest',drop=false}){
+    const g=this.rag;if(!g||g.struck)return;g.struck=true;g.still=0;
+    g.up+=lift;
+    const c=Math.cos(this.yaw),s=Math.sin(this.yaw),px=c*x-s*z,pz=s*x+c*z,{p}=g,dt=FALL_STEP;
+    const give=(n,vx,vy,vz)=>{const w=p[n].was;w.x-=vx*dt;w.y-=vy*dt;w.z-=vz*dt;};
+    if(drop){ // straight down: the knees fold and nothing holds him up
+      g.limp=.04;give('hd',px*speed*1.6,-.6,pz*speed*1.6);const tip=Math.random()*.7-.35;
+      for(const n of ['sl','sr'])give(n,px*speed*.75-pz*tip,-1.6,pz*speed*.75+px*tip);
+      for(const n of ['hl','hr'])give(n,-px*.35,-2.2,-pz*.35);
+      give('kl',-.25,0,-2.6);give('kr',.25,0,-2.1);
+      if(this.drop)this.drop.v.y=.2;
+      return;
+    }
+    /* A light hit turns the part it lands on. A heavy one takes the whole body with it. */
+    const whole=clamp((speed-1.2)/2.6,0,1),at=STRUCK[part]||STRUCK.chest,turn=(Math.random()<.5?-1:1)*lerp(.55,.28,whole)*(part==='arms'?1.7:1);
+    for(const n in p){const o=n[0]==='h'&&n!=='hd'?'h':n==='hd'?'d':n[0],k=lerp(at[o],WHOLE[o],whole),t=(n==='sl'||n==='el'?1:n==='sr'||n==='er'?-1:0)*turn;
+      give(n,px*speed*(k+t),lift*(o==='k'||o==='a'?.8:1),pz*speed*(k+t));}
+    if(lift<1&&part!=='legs'){give('kl',0,0,-1.5);give('kr',0,0,-1.1);}
+    if(this.drop){const v=this.drop.v;v.x+=px*speed*.55;v.z+=pz*speed*.55;v.y+=lift*.5;this.drop.w.multiplyScalar(1+whole);}
   }
   updateRagdoll(dt){
     const g=this.rag;if(!g)return;
     if(g.still>.5){return;}
     g.acc=Math.min(g.acc+dt,.1);
-    while(g.acc>=1/120){g.acc-=1/120;this.fall(1/120);}
+    while(g.acc>=FALL_STEP){g.acc-=FALL_STEP;this.fall(FALL_STEP);}
     this.poseRagdoll();this.dropWeapon(dt);
   }
   fall(h){
     const g=this.rag,{p,j}=g;g.t+=h;
     if(this.ground&&(g.floorAt-=h)<=0){g.floorAt=.1;const m=tmp[0].copy(p.hl.at).add(p.sr.at).multiplyScalar(.5);this.toWorld(m);
       const y=this.ground(m.x,m.z,this.pos.y+m.y+.3);if(y!==null&&y!==undefined)g.floor=clamp(y-this.pos.y,-20,1);}
-    let fastest=0;const drag=g.t>1.6?.965:.9965,limp=clamp(g.t/.35,0,1);
-    for(const n in p){const o=p[n],vx=(o.at.x-o.was.x)*drag,vy=(o.at.y-o.was.y)*drag,vz=(o.at.z-o.was.z)*drag;
+    /* The joints push back when he lands folded up, and would throw him to his feet again. Nothing rises faster than he was thrown. */
+    const rise=Math.max(.35,g.up+.5-9.81*g.t)*h;let fastest=0;const drag=g.t>1.6?.965:.9965,limp=clamp(g.t/g.limp,0,1);
+    for(const n in p){const o=p[n],vx=(o.at.x-o.was.x)*drag,vy=Math.min((o.at.y-o.was.y)*drag,rise),vz=(o.at.z-o.was.z)*drag;
       o.was.copy(o.at);o.at.x+=vx;o.at.y+=vy-9.81*h*h*(n[0]==='h'||n[0]==='s'?lerp(.75,1,limp):1);o.at.z+=vz;fastest=Math.max(fastest,Math.abs(vx)+Math.abs(vy)+Math.abs(vz));}
     const d=tmp[1],f=tmp[2],r=tmp[3],u=tmp[4];
     for(let i=0;i<7;i++){
       for(const {a,b,l,k,min,late} of j){if(late&&g.t<.45)continue;d.subVectors(b.at,a.at);const n=d.length()||1e-4;if(min&&n>=l)continue;
-        const e=(n-l)/n*k/(a.m+b.m);a.at.addScaledVector(d,e*a.m);b.at.addScaledVector(d,-e*b.m);}
+        const e=(n-l)/n*k/(a.m+b.m);a.at.addScaledVector(d,e*a.m);b.at.addScaledVector(d,-e*b.m);
+        if(late){a.was.addScaledVector(d,e*a.m);b.was.addScaledVector(d,-e*b.m);}} // he unfolds, but doesn't spring
       /* knees fold forwards and elbows back */
       r.subVectors(p.hr.at,p.hl.at);u.copy(p.sl.at).add(p.sr.at).sub(p.hl.at).sub(p.hr.at);f.crossVectors(u,r).normalize(); // forwards
       for(const s of 'lr'){this.hinge(p['h'+s],p['k'+s],p['a'+s],f,-.015,1);this.hinge(p['s'+s],p['e'+s],p['w'+s],f,-.015,-1);}
@@ -537,7 +566,9 @@ class Soldier{
   }
   dropWeapon(dt){
     const d=this.drop;if(!d||!this.weapon||d.rest)return;const o=this.weapon.object,flat=.045+this.rag.floor;
-    d.v.y-=9.81*dt;o.position.addScaledVector(d.v,dt);
+    d.v.y-=9.81*dt;const was=tmp[2].copy(o.position);o.position.addScaledVector(d.v,dt);
+    if(this.blocked){const v=this.toWorld(tmp[1].copy(o.position)),y=this.pos.y+o.position.y;
+      if(this.blocked(v.x,v.z,y-.03,y+.03,.1)){o.position.x=was.x;o.position.z=was.z;d.v.x*=-.2;d.v.z*=-.2;}}
     const a=d.w.length();if(a>1e-3)o.quaternion.premultiply(tq[0].setFromAxisAngle(tmp[0].copy(d.w).multiplyScalar(1/a),a*dt));
     if(o.position.y<flat){o.position.y=flat;d.v.y*=-.25;d.v.x*=.6;d.v.z*=.6;
       /* it settles on its side */
