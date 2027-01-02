@@ -7413,6 +7413,7 @@ function showKeys(){
   const text = {
     move: pad ? 'LEFT STICK' : names(['forward','left','back','right'],' '),
     look: pad ? 'RIGHT STICK' : 'MOUSE', pause: pad ? padLabel('Pad'+window.IronholdPad.START) : 'ESC',
+    loadout: keyNameOf('loadout') || (pad ? padLabel('Pad'+window.IronholdPad.START) : 'ESC'),   // or through the pause menu
     guns: pad && guns.every(id => /^Pad1[2-5]$/.test(padBinds.slots(id)[0])) ? 'D-PAD' : names(guns,' ').replace(/^1 2 3 4$/,'1–4')+wheel
   };
   for (const el of document.querySelectorAll('[data-key-name]')){
