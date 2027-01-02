@@ -24,6 +24,10 @@ Someone who leaves a match, or is out of contact for six seconds, is replaced by
 
 **Leave match**, on the pause screen (Esc), the guns screen and the lobby, goes back to the first page, where you can host or join again. The others are told at once. With two players that ends the match. With more, the others play on, under a new host if the host left.
 
+## Who is ready
+
+The lobby on the first page lists every place: who has joined, who is still connecting, and which are bots or empty. Once the match opens, the ready-up screen lists everyone by team as ready, not ready, not here yet, lost connection or left, and says who it is waiting for. The host tells the others with `ready` and `here` in each snapshot, until the match starts (`roll()` in `multiplayer/host-match.js`). Bots are always ready. If someone leaves that screen and no bot takes over, the rest no longer wait for them. `tests/ready.cjs` checks it through the real pages.
+
 ## How it works
 
 - `main.cjs` unpacks the game, launcher and network driver to the player's app data folder and starts `app.cjs`.

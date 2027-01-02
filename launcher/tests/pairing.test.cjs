@@ -99,7 +99,7 @@ test('when a player leaves, those behind move up and the place is free again',as
 test('the best connected player is put first, and nobody can start before everyone is known',async()=>{
   const l=await lobby('ffa'),a=await l.join('1'),slow=await l.join('2',true);
   await until(()=>l.last().players.length===3,'three players');await new Promise(r=>setTimeout(r,50));
-  assert.equal(l.last().set,false);assert.equal(l.h.start(),null);slow.stop();
+  assert.equal(l.last().set,false);assert.deepEqual(l.last().joined,['p1','p2'],'the slow one is still connecting');assert.equal(l.h.start(),null);slow.stop();
   const b=await l.join('3');await until(()=>l.last().set,'everyone known');
   a.results={[places[0].endpointId]:2,[b.mine.endpointId]:3};b.results={[places[0].endpointId]:40};
   await until(()=>l.last().measured&&b.views.at(-1).order[0]==='p2','measuring');

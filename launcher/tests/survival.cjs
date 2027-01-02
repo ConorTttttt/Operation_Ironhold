@@ -25,7 +25,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms)),check=(ok,what)=>{if(!ok)throw 
     const code=await h.textContent('#groupShow');
     for(const p of js){await p.fill('#code',code);await p.click('#join button');await p.waitForFunction(()=>!lobby.hidden);}
     check(await h.evaluate(()=>fills.hidden),'bots are offered');
-    await h.waitForFunction(n=>lobbyList.children.length===n&&!go.disabled,count);await h.click('#go');
+    await h.waitForFunction(n=>lobbyList.querySelectorAll('.in').length===n&&!go.disabled,count);await h.click('#go');
     for(const p of pages)await p.waitForURL(/index\.html\?/,{timeout:25000,waitUntil:'commit'});
     await until('loading',()=>document.readyState==='complete'&&typeof localMP!=='undefined'&&typeof startGame==='function');
     await all(()=>{const r=renderer.render.bind(renderer);window.__draw=true;renderer.render=(...a)=>__draw&&r(...a);setTimeout(()=>__draw=false,300);requestLock=()=>{};startGame();});

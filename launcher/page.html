@@ -27,6 +27,9 @@ fieldset{border:0;margin:0;padding:0;min-width:0}legend{padding:0;margin-bottom:
 #idle section+section{border-top:1px solid var(--line);margin-top:16px;padding-top:13px}
 #modes{display:flex;flex-wrap:wrap;gap:9px 12px;margin-bottom:12px}.picks{display:flex;flex-wrap:wrap;gap:7px}.pick{position:relative}.pick span{display:block;padding:6px 10px;border:1px solid var(--edge);border-radius:5px;font-weight:600;font-size:14.5px}
 .pick input:checked+span{background:var(--amber);border-color:var(--amber);color:#14171a}#modeNote{min-height:4.35em;margin-bottom:10px}#ways button{flex:1;font-size:17px;padding:12px;white-space:nowrap}#aloneNote{margin:8px 0 0;font-size:14px}
+/* who is in the lobby: a mark and a word as well as a colour */
+#lobbyList li{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;padding:4px 10px;min-height:34px;margin-top:4px;border:0;border-left:4px solid var(--edge);border-radius:3px;background:#1a2127}#lobbyList li.in{border-color:#5fe08a}#lobbyList li.coming{border-color:var(--amber)}#lobbyList li.open{background:none;border-left-style:dashed;color:var(--soft)}
+#lobbyList em{margin-left:auto;font-style:normal;font-weight:600;font-size:14.5px;color:var(--soft)}#lobbyList .in em{color:#7df0a3}#lobbyList .coming em{color:var(--amber)}#lobbyList button.move{margin:0}
 #join{display:flex;gap:10px}#code{flex:1;min-width:0;font:18px ui-monospace,Consolas,monospace;text-transform:uppercase}
 #groupShow,#show{font:700 clamp(22px,2.1vw,32px) ui-monospace,Consolas,monospace;color:var(--amber);margin:4px 0 10px;white-space:nowrap;user-select:all}#error{color:#ff9d8a}
 @media(max-width:900px){main{display:block;height:auto}#place{min-height:min(620px,88vh)}#place.plan #mapAbout{display:none}#place.plan #views{max-width:none}#view img.plan{object-position:center top;padding:64px 0 262px}#panel{border-left:0;border-top:1px solid var(--line);overflow:visible}#groupShow,#show{font-size:clamp(20px,6.4vw,32px)}}
@@ -161,10 +164,12 @@ function drawGroup(s){
   $('lobbyTitle').textContent=(modeOf(s.game)?.name||'Match')+`: ${n} of ${s.most} players`;
   const named=id=>s.bots.includes(id)?'Bot'+(s.bots.length>1?' '+(s.bots.indexOf(id)+1):''):number(id);
   $('lobbyList').replaceChildren(...all.map((id,i)=>{const li=document.createElement('li');
-    li.textContent=named(id)+(id===s.you?' (you)':'')+(id==='p1'&&!host?' (started the lobby)':'')+(s.measured&&id===s.order[0]?', best connection':'')+(s.bots.includes(id)?`, until someone joins`:'')
+    li.textContent=named(id)+(id===s.you?' (you)':'')+(id==='p1'&&!host?' (started the lobby)':'')+(s.measured&&id===s.order[0]?', best connection':'')
       +(full&&id!==s.you?s.teams[id]===s.teams[s.you]?', your teammate':', opponent':'');
     if(big&&host&&rest.includes(id)){const b=document.createElement('button'),side=s.teams[id];b.type='button';b.className='plain move';b.textContent='Switch team';b.setAttribute('aria-label',`Move ${number(id)} to the other team`);b.onclick=()=>call('team',{id,side:1-side});li.append(' ',b);}
-    return li;}));
+    const bot=s.bots.includes(id),here=s.joined.includes(id),state=document.createElement('em');li.className=bot?'':here?'in':'coming';
+    state.textContent=bot?'Bot, until someone joins':here?'\u2713 Joined':'Connecting\u2026';li.append(state);return li;}),
+    ...Array.from({length:s.most-all.length},()=>{const li=document.createElement('li');li.className='open';li.textContent=(s.least>n?'Waiting for a player':'Empty place');return li;}));
   $('fills').hidden=!host||modeOf(s.game)?.bots===false;$('fillFor').textContent=n<s.most?'Empty places, and anyone who leaves':'If someone leaves';$('fill').value=s.skill||'';
   $('mates').hidden=!(host&&full&&!big&&rest.length);$('mate').replaceChildren(...rest.map(id=>new Option(number(id),id)),...(s.bots.length?[new Option('A bot','bot')]:[]));
   if(full)$('mate').value=rest.find(id=>s.teams[id]===s.teams[s.you])||'bot';

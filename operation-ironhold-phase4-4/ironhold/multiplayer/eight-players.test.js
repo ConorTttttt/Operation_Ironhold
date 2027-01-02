@@ -89,3 +89,36 @@ test('only Plant the charge takes more than four',()=>{
   for(const m of Modes.LIST)assert.equal(Modes.mostOf(m),m.id==='charge'?8:m.sides==='pair'?2:4,m.id);
   assert.ok(Modes.LIST.every(m=>Modes.mostOf(m)<=Modes.LIMIT));
 });
+
+/* The lobby: who is ready, and who the match waits for. */
+function gathering(n,o={}){
+  const ids=IDS.slice(0,n),m=new HostMatch({mode:'pvp',rules:'duel',ids,env:{...flat,zones,spawnPoints},weapons:WEAPONS,worldRayDistance:()=>Infinity,send(){},...o});
+  m.reset({matchId:ID,matchRevision:1});const say=(id,type,now=0)=>m.receive({type,...(type==='ready'&&{matchId:ID,revision:1})},now,id);
+  return {m,say,run:(k=3)=>{for(let i=0;i<k;i++)m.tick(cmd());}};
+}
+test('everyone is told who is ready and who is there, in the lobby only, and it survives packing',()=>{
+  for(const n of [2,3,8]){
+    const {m,say,run}=gathering(n);
+    assert.deepEqual(m.roll(),{ready:[],here:['p1']});
+    say('p2','hello');m.setReady();run();
+    const s=m.snapshot('p2');assert.deepEqual([s.ready,s.here],[['p1'],['p1','p2']]);
+    const msg=wire(s),p=wrap(msg);assert.equal(typeof pack(msg).b,'string');assert.deepStrictEqual(unseal(json(p),'host',msg.room,'pvp'),msg);assert.ok(snapshotFits(p));
+    m.service(6000,20);assert.deepEqual(m.roll().here,['p1'],'silent for six seconds');
+    for(const id of m.clients)say(id,'ready',6000);assert.equal(m.core.state,'countdown');assert.deepEqual(m.snapshot('p2').ready,IDS.slice(0,n));
+    run(125);assert.equal(m.core.state,'playing');assert.equal('ready' in m.snapshot('p2'),false);assert.equal('here' in m.snapshot('p2'),false);
+  }
+});
+test('bots are always ready',()=>{
+  const {m,say}=gathering(8,{rules:'charge',teams,bots:['p4','p5','p6','p7','p8']});
+  for(const id of m.bots)m.receive({type:'ready',matchId:ID,revision:1},0,id,true);
+  say('p2','ready');assert.deepEqual(m.roll(),{ready:['p2','p4','p5','p6','p7','p8'],here:['p1','p2','p4','p5','p6','p7','p8']});
+});
+test('nobody waits in the lobby for someone who left, unless nobody else is there',()=>{
+  const {m,say,run}=gathering(3);say('p2','hello');say('p3','hello');m.setReady();
+  m.leave('p3');assert.deepEqual(m.roll(),{ready:['p1'],here:['p1','p2']});assert.equal(m.core.state,'lobby');
+  say('p2','ready');run(125);assert.equal(m.core.state,'playing');
+  for(let t=20;t<400;t+=20){say('p2','ping',t);m.service(t,20);}assert.deepEqual([...m.core.away],['p3']);
+  m.reset({matchId:ID,matchRevision:2});m.setReady();say('p2','ready');assert.equal(m.core.state,'countdown','nor in a rematch');
+  const g=gathering(3);g.m.setReady();g.m.leave('p2');g.m.leave('p3');assert.equal(g.m.core.state,'lobby');
+  const two=gathering(2);two.m.setReady();two.m.leave('p2');assert.equal(two.m.core.state,'lobby');
+});

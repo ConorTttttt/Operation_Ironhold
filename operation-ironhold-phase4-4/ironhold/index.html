@@ -516,11 +516,21 @@
     align-items:center;justify-content:center;flex-direction:column;text-align:center;color:#e8f2fa;
     font:14px/1.7 ui-monospace,monospace;letter-spacing:.10em}
   #mpLobby.on{display:flex} #mpLobby strong{font-size:30px;letter-spacing:.18em}
-  #mpReady{margin-top:26px;padding:13px 34px;border:1px solid #72dfff;background:#0b3445;
-    color:#eafaff;cursor:pointer;font:700 17px ui-monospace,monospace}
-  #mpLobby.solo #mpReady,#mpLobby.solo>:last-child{display:none}
+  #mpReady{margin-top:22px;padding:13px 34px;border:1px solid #ffcb62;background:#ffcb62;
+    color:#14171a;cursor:pointer;font:700 17px ui-monospace,monospace}
+  #mpLobby.solo :is(#mpReady,#mpRoster),#mpLobby.solo>:last-child{display:none}
+  /* who is ready: a mark and a word as well as a colour */
+  #mpRoster{display:flex;flex-wrap:wrap;justify-content:center;gap:10px 22px;margin-top:6px;max-width:94vw;letter-spacing:.05em}
+  #mpRoster:empty{display:none} #mpRoster h3{margin:0 0 5px;font-size:13px;letter-spacing:.14em;color:#b9c8d4;text-align:left}
+  #mpRoster ul{list-style:none;margin:0;padding:0;width:min(400px,92vw)}
+  #mpRoster li{display:flex;align-items:center;gap:11px;padding:5px 13px;margin-bottom:5px;font-size:15px;
+    border-left:4px solid #64737f;background:rgba(120,145,165,.13);color:#aebbc6}
+  #mpRoster li b{width:1.1em;font-size:17px;line-height:1.4} #mpRoster li i{margin-left:auto;font-style:normal;font-weight:700}
+  #mpRoster li.ready{border-color:#5fe08a;background:rgba(60,190,105,.2);color:#eafff1} #mpRoster li.ready :is(b,i){color:#7df0a3}
+  #mpRoster li.waiting{border-color:#ffcb62;background:rgba(255,190,70,.14);color:#fff3da} #mpRoster li.waiting :is(b,i){color:#ffcb62}
+  @media(max-height:560px){#mpRoster li{padding:1px 11px;margin-bottom:3px} #mpLobby strong{font-size:22px} #mpLobbyText{margin:6px} #mpReady{margin-top:10px;padding:9px 30px} #mpLobby a.btn{margin:10px 0 6px}}
   #mpLobby a.btn{margin:22px 0 18px;padding:10px 28px} #mpLobby.solo a.btn{display:none}
-  #mpReady:disabled{opacity:.5;cursor:default} #mpLobbyText{max-width:600px;margin:14px}
+  #mpReady:disabled{opacity:.5;cursor:default} #mpReady.done{opacity:1;background:none;border-color:#5fe08a;color:#7df0a3} #mpLobbyText{max-width:760px;margin:14px;font-size:18px;font-weight:700}
   #mpLife{display:none;position:absolute;top:21%;left:50%;transform:translateX(-50%);z-index:24;
     background:rgba(4,8,15,.88);border:1px solid #fc7456;color:#fff;padding:22px 35px;
     text-align:center;font:700 17px/1.6 ui-monospace,monospace;pointer-events:none}
@@ -783,7 +793,7 @@
   <a class="btn" href="/" data-menu hidden>MAIN MENU</a>
 </div>
 
-<div id="mpLobby"><strong>MULTIPLAYER STAGING</strong><div id="mpLobbyText">Waiting for both players to connect.</div>
+<div id="mpLobby"><strong>MULTIPLAYER STAGING</strong><div id="mpLobbyText" role="status">Waiting for both players to connect.</div><div id="mpRoster"></div>
     <button type="button" id="mpReady">READY UP</button><a class="btn" href="/" data-menu hidden>MAIN MENU</a><div>Both players must ready up to start the countdown.</div></div>
 <div id="mpShield"></div><div id="mpLife" role="status" aria-live="polite"></div><pre id="mpPerf" aria-label="Multiplayer diagnostics" aria-live="off"></pre>
 <div id="boot">LOADING ORDNANCE…</div>
@@ -11658,9 +11668,9 @@ const localMP = (() => {
     if(inWorker){
       startWorkerHost(true);
       if(live)link={waiting:true,leftMs:1000};
-      if(G.started&&!G.over)workerLink.post('reset',{matchId,matchRevision,resume:taken});
+      if(G.started&&!G.over){for(const id of quit)workerLink.post('gone',{id});workerLink.post('reset',{matchId,matchRevision,resume:taken});}
     }else{
-      attachChannel(openChannel(true));startPageHost();prediction=null;council=newCouncil();for(const id of people)match.heard(id,performance.now());
+      attachChannel(openChannel(true));startPageHost();prediction=null;council=newCouncil();for(const id of people)match.heard(id,performance.now());for(const id of quit)match.leave(id);
       if(G.started&&!G.over){match.reset({matchId,matchRevision,resume:taken});hostCore=match.core;if(survivalOn&&live)survival.adopt(snap,hostCore);}
       taken=null;
     }
@@ -11689,7 +11699,7 @@ const localMP = (() => {
   if(many)setInterval(councilTick,window.IronholdHandover.HANDOVER.everyMs);
   function reset(){
     ready=true;halted=false;localReady=false;reloadRequest=false;ended=false;enteredMatch=false;fireSeq=0;lastSnapshotTick=-1;previousLifeId=-1;
-    snap=null;endScore=null;lastSnapshotArrival=0;lastLifeNotice='';lastInputAck=-1;unackedInputs=[];facedLife=-1;
+    met.clear();snap=null;endScore=null;lastSnapshotArrival=0;lastLifeNotice='';lastInputAck=-1;unackedInputs=[];facedLife=-1;
     readyAcked=false;readyRevision=0;hostTickOffset=0;jumpPressCounter=0;reloadPressCounter=0;throwPressCounter=0;knifePressCounter=0;
     if(isClient)link.clear();outbox.clear();localView.clear();others.forEach(o=>o.clear());remoteTimeline.restart();gone=[];kept=[];left.clear();replaced.clear();shown=null;markedHits.clear();countedHits.clear();hurtBy.clear();lastModeState='lobby';
     if(mode==='pvp'){duelShown.us=duelShown.them=-1;showDuelScore(0,0);}G.time=ruleSet.matchTicks/60;if(gunGameOn)gunGame.reset();$('killMsg').className='';for(const id of ids){delete toldLife[id];delete deadSince[id];delete shotBy[id];}aiTimelines.forEach(t=>t.clear());
@@ -11710,6 +11720,44 @@ const localMP = (() => {
   }
   const lobby=document.getElementById('mpLobby'),lobbyText=document.getElementById('mpLobbyText');
   const readyButton=document.getElementById('mpReady');
+  const roster=document.getElementById('mpRoster');
+  /* Who the match is waiting for, as the host knows it. Until the host is heard, only this player is known. */
+  const lobbyName=id=>many?'PLAYER '+id.slice(1):mode==='pvp'?'YOUR OPPONENT':'YOUR TEAMMATE';
+  const met=new Set();                     // who has been here, so that silence later means a lost connection
+  /** [what to call it, its look, its mark] for each player in the lobby. */
+  const LOBBY={ready:['READY','ready','✓'],waiting:['NOT READY','waiting','○'],away:['NOT HERE YET','','…'],
+    lost:['LOST CONNECTION','','!'],left:['LEFT','','×'],unknown:['CONNECTING…','','…']};
+  function lobbyStates(){
+    const roll=isHost?match?match.roll():hostCore?.roll:snap?.ready&&snap.here?snap:null;
+    return Object.fromEntries(ids.map(id=>{
+      if(id===me)return [id,localReady?'ready':'waiting'];
+      if(bots.includes(id)||kept.includes(id))return [id,'ready'];
+      if(quit.has(id))return [id,'left'];
+      if(!roll)return [id,'unknown'];
+      if(!roll.here.includes(id))return [id,met.has(id)?'lost':'away'];
+      met.add(id);return [id,roll.ready.includes(id)?'ready':'waiting'];
+    }));
+  }
+  function drawRoster(states){
+    const key=JSON.stringify([states,kept]);if(roster.dataset.key===key)return;roster.dataset.key=key;
+    const row=id=>{
+      const [word,look,mark]=LOBBY[states[id]],li=document.createElement('li'),sign=document.createElement('b'),name=document.createElement('span'),state=document.createElement('i');
+      const bot=bots.includes(id);li.className=look;li.dataset.id=id;sign.textContent=mark;sign.setAttribute('aria-hidden','true');state.textContent=word;
+      name.textContent=id===me?many?lobbyName(id)+' (YOU)':'YOU':bot?nameOf(id):lobbyName(id)+(kept.includes(id)?' (BOT)':'');
+      li.append(sign,name,state);return li;
+    };
+    const list=(title,who)=>{const box=document.createElement('section'),ul=document.createElement('ul');
+      if(title){const h=document.createElement('h3');h.textContent=title;box.append(h);}
+      ul.append(...who.map(row));box.append(ul);return box;};
+    roster.replaceChildren(...(teams?[list('YOUR TEAM',ids.filter(isFriend)),list('ENEMY TEAM',ids.filter(id=>!isFriend(id)))]:[list('',ids)]));
+  }
+  /** "WAITING FOR PLAYER 2 AND PLAYER 4 — 2 OF 4 READY" */
+  function waitingFor(states){
+    const real=people.filter(id=>!['left'].includes(states[id])&&!kept.includes(id)),late=real.filter(id=>states[id]!=='ready').sort((a,b)=>(b===me)-(a===me));
+    if(!late.length)return 'EVERYONE IS READY';
+    const names=late.map(id=>id===me?'YOU':lobbyName(id)),said=names.length>3?names[0]==='YOU'?['YOU',names.length-1+' OTHERS']:[names.length+' PLAYERS']:names;
+    return 'WAITING FOR '+(said.length>1?said.slice(0,-1).join(', ')+' AND ':'')+said.at(-1)+` — ${real.length-late.length} OF ${real.length} READY`;
+  }
   const isPlaying=()=>!link.waiting&&(isHost?hostCore?.state==='playing':clientMatchReady);
   function updateLobby(state,countdown=0){
     if(!G.started||G.over)return;
@@ -11728,8 +11776,8 @@ const localMP = (() => {
       G.running=true;
       if(!enteredMatch){
         G.paused=true;
-        lobby.classList.add('on');
-        readyButton.disabled=false;readyButton.textContent='ENTER MATCH';
+        lobby.classList.add('on');roster.replaceChildren();roster.dataset.key='';
+        readyButton.classList.remove('done');readyButton.disabled=false;readyButton.textContent='ENTER MATCH';
         lobbyText.textContent='MATCH STARTED — CLICK TO DEPLOY';
       }else{lobby.classList.remove('on');}
       return;
@@ -11739,9 +11787,11 @@ const localMP = (() => {
     lobby.classList.add('on');
     if(solo){lobbyText.textContent=countdown?'STARTING IN '+Math.ceil(countdown/60)+'…':'GETTING THE YARD READY…';return;}
     readyButton.disabled=localReady||deserted();
-    readyButton.textContent=localReady?'READY ✓':'READY UP';
-    lobbyText.textContent=deserted()?(many?'EVERYONE ELSE':'THE OTHER PLAYER')+' LEFT. GO BACK TO THE MENU TO PLAY AGAIN.':state==='countdown'?'MATCH BEGINS IN '+Math.ceil(countdown/60)+'…':
-      localReady?'READY — WAITING FOR OTHER PLAYER'+(many&&bots.length<count-2?'S':''):waitText+' TO READY UP';
+    readyButton.textContent=localReady?'YOU ARE READY ✓':'READY UP';readyButton.classList.toggle('done',localReady&&!deserted());
+    const states=lobbyStates();drawRoster(states);
+    const text=deserted()?(many?'EVERYONE ELSE':'THE OTHER PLAYER')+' LEFT. GO BACK TO THE MENU TO PLAY AGAIN.':state==='countdown'?'MATCH BEGINS IN '+Math.ceil(countdown/60)+'…':
+      waitingFor(states);
+    if(lobbyText.textContent!==text)lobbyText.textContent=text; // read out only when it changes
   }
   readyButton.addEventListener('click',e=>{
     e.stopPropagation();if(!ready)return;

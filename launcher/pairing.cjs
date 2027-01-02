@@ -148,7 +148,7 @@ function hostLobby({secret,build,room,expires,game,mine,bots:skill=null,probe=nu
   // Who to measure. Everyone knows the host's address already, from the code.
   const peers=()=>[{key:mine[0].endpointId,ip:null,port:probe},...members.map(m=>({key:m.peer.endpointId,ip:m.peer.ip,port:m.probe}))].filter(p=>p.port);
   const set=()=>members.length+1>=least()&&members.every(m=>m.places);
-  const view=()=>({game,map,order:ranked().order,measured:!!ranked().average,set:set(),peers:peers(),most:mine.length+1,least:least(),players:people(),bots:botIds(),skill,teams:teams()});
+  const view=()=>({game,map,order:ranked().order,measured:!!ranked().average,set:set(),peers:peers(),most:mine.length+1,least:least(),players:people(),joined:['p1',...members.filter(m=>m.places).map(idOf)],bots:botIds(),skill,teams:teams()});
   const update=()=>{for(const m of members)m.say({lobby:{...view(),you:idOf(m)}});changed(view());};
   const pair=hostPairing({secret,build,port,bind,admit(s,peer,sign){
     if(over||members.length>=mine.length||members.some(m=>m.peer.endpointId===peer.endpointId)){s.end(JSON.stringify({error:'full'})+'\n');return;}
@@ -222,7 +222,7 @@ function joinPairing({code,build,mine,port=PORT,timeout=8000,signal,onLobby=()=>
       if(m.n!==count+1||!same(m.mac,mac(key,'lobby',m.n,body,...nonces))||!body){bad();return;}
       count=m.n;
       if(body.lobby){const l=body.lobby,all=[].concat(l.players,l.bots);
-        if(!lobbyMode(l.game)||!goodPlayers(l.players,2)||!l.players.includes(l.you)||l.you==='p1'||!goodPlayers(all,2,Modes.mostOf(lobbyMode(l.game)))||l.most!==Modes.mostOf(lobbyMode(l.game))||!goodBots(l,all)||!goodTeams(l.teams,all)||!goodOrder(l.order,l.players)||!goodPeers(l.peers)){bad();return;}
+        if(!lobbyMode(l.game)||!goodPlayers(l.players,2)||!l.players.includes(l.you)||l.you==='p1'||!goodPlayers(all,2,Modes.mostOf(lobbyMode(l.game)))||l.most!==Modes.mostOf(lobbyMode(l.game))||!goodBots(l,all)||!goodTeams(l.teams,all)||!goodOrder(l.order,l.players)||!goodPeers(l.peers)||!Array.isArray(l.joined)||!l.joined.every(id=>l.players.includes(id))){bad();return;}
         if(!beat){let n=0;s.setTimeout(QUIET_MS);
           const here=body=>{if(s.writable)send(s,{n:++n,body,mac:mac(key,'here',n,body,...nonces)});};
           beat=setInterval(()=>here({results:results()}),BEAT_MS);here({});

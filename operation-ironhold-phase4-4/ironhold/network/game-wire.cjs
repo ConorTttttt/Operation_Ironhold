@@ -36,8 +36,8 @@ function goodGroup(s){
  const ids=playerIds(s.players);
  if(!ids||!ids.every(id=>isObj(s.players[id])&&goodGuns(s.players[id])&&goodTraits(s.players[id])))return false;
  if(s.teams!==undefined&&!(isObj(s.teams)&&Object.keys(s.teams).length===ids.length&&ids.every(id=>s.teams[id]===0||s.teams[id]===1)))return false;
- // Who is off the field, and whose place a bot is keeping.
- for(const list of [s.away,s.standIns])if(list!==undefined&&!(Array.isArray(list)&&list.length<=ids.length&&list.every(id=>ids.includes(id))))return false;
+ // Who is off the field, whose place a bot is keeping, and in the lobby who is ready and who is in touch.
+ for(const list of [s.away,s.standIns,s.ready,s.here])if(list!==undefined&&!(Array.isArray(list)&&list.length<=ids.length&&list.every(id=>ids.includes(id))))return false;
  return ids.length===2||isObj(s.score)&&ids.every(id=>goodInt(s.score[id]))&&(s.shots===undefined||Array.isArray(s.shots)&&s.shots.every(x=>isObj(x)&&ids.includes(x.by)));
 }
 // Other players' shots, for this player's screen. See multiplayer/remote-shots.js.

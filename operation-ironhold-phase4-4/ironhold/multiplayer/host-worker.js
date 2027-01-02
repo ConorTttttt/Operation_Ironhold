@@ -63,7 +63,7 @@ function publish(){
   const c=match.core;
   post('tick',{at:tickAt,stepMs,link:{waiting:match.link.waiting,leftMs:match.link.leftMs},dropped,connected:match.connected,rtt:match.rtt,shotSeq:match.localShotSeq,
     matchId:match.matchId,core:{tick:c.tick,state:c.state,reason:c.reason,countdownTicks:c.countdownTicks,
-      matchTicks:c.matchTicks,overtime:c.overtime,play:c.play,score:c.score,away:c.ids.filter(id=>c.away.has(id)),standIns:[...match.stood],players:c.players,items:match.items.list(),drops:c.drops,ackSeq:c.lastConsumedSeq[match.host]}});
+      matchTicks:c.matchTicks,overtime:c.overtime,play:c.play,score:c.score,away:c.ids.filter(id=>c.away.has(id)),standIns:[...match.stood],roll:match.roll(),players:c.players,items:match.items.list(),drops:c.drops,ackSeq:c.lastConsumedSeq[match.host]}});
 }
 function loop(){
   if(!running||paused)return;
@@ -84,6 +84,7 @@ self.onmessage=({data:m})=>{
   else if(m.type==='shot')match.fire(m);
   else if(m.type==='ready')match.setReady(m.guns,m.kit,m.gear,m.skins);
   else if(m.type==='leave')sayLeave?.();
+  else if(m.type==='gone')match.leave(m.id); // left while someone else was the host
   else if(m.type==='pause'){ // only when playing alone
     clearTimeout(timer);paused=m.paused;
     if(!paused){channel.nudge();tickAt=servedAt=now();loop();}

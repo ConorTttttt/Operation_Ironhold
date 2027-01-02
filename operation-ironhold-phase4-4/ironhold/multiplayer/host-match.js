@@ -52,13 +52,14 @@
    * someone who left before a match.                                                   */
   const RESUME_MS=1500; // how long a new host waits for the others to turn to them
   const STAND_IN_MS=6000; // silent for this long, a bot takes over
+  const HERE_MS=5000; // silent for this long in the lobby, the others see that someone isn't there
   const LOOK_TICKS=20; // a change of guns goes to everyone in every snapshot for this long
   const AWAY_MS=3000,MAX_SHOTS=8; // the newest shots in one snapshot, so it fits a packet
   class HostMatch{
     constructor({mode,rules='duel',env,weapons,worldRayDistance,surfaceAt=()=>null,send,hooks={},bufferHost=false,ids=['p1','p2'],host='p1',teams=null,bots=[],standIn=null,rivals=[]}){
       // rivals: bots that bring other guns than the host player, who practises alone.
       Object.assign(this,{rivals,standIn,stood:new Set(),bots,bufferHost,mode,rules,env,weapons,worldRayDistance,surfaceAt,send,hooks,ids,host,teams});
-      this.clients=ids.filter(id=>id!==host);this.peers=Object.fromEntries(this.clients.map(id=>[id,newPeer()]));
+      this.quit=new Set();this.clockAt=0;this.clients=ids.filter(id=>id!==host);this.peers=Object.fromEntries(this.clients.map(id=>[id,newPeer()]));
       // In Survival the others also play on, even with two players or alone.
       const waves=!!Duo.RULES[rules]?.waves;
       this.many=this.clients.length>1||waves;this.playOn=waves||this.many&&mode==='pvp';if(waves)this.standIn=null;if(!this.playOn)this.standIn=null;
@@ -102,6 +103,18 @@
       if(resume)this.resume(resume);
       // prompt any already-started client to advertise readiness again
       if(announce)for(const id of this.clients)this.send('ack',this.ackFor(id),id);
+      this.excuse();
+    }
+    /** Nobody waits in the lobby for someone who chose to leave, as long as there are others to play with. */
+    excuse(){
+      if(this.core.state!=='lobby'||!this.playOn||this.standIn||this.clients.every(id=>this.bots.includes(id)||this.quit.has(id)))return;
+      for(const id of this.quit)this.core.setReady(id);
+    }
+    /** For the lobby: who is ready, and who is in touch. Someone may not have opened the match yet. */
+    roll(){
+      const program=id=>id===this.host||this.bots.includes(id)||this.stood.has(id)||this.rivals.includes(id);
+      return {ready:this.ids.filter(id=>this.core.ready[id]&&!this.quit.has(id)||this.stood.has(id)),
+        here:this.ids.filter(id=>program(id)||this.peers[id].connected&&this.clockAt-this.peers[id].heardAt<HERE_MS)};
     }
     resume({snapshot,was,shotSeq=0}){
       const {core}=this;core.restore(snapshot);this.items.restore(snapshot.items);
@@ -129,7 +142,7 @@
     /** This player chose to leave, so nobody waits for them. With two that ends the match. */
     leave(id=this.clients[0]){
       const {core}=this,peer=this.peers[id];if(!peer||this.bots.includes(id))return;
-      peer.connected=false;peer.lastReceived=peer.heardAt=-Infinity;
+      peer.connected=false;peer.lastReceived=peer.heardAt=-Infinity;this.quit.add(id);this.excuse();
       if(!this.playOn){if(['countdown','playing'].includes(core.state))core.finish('peer-left');}
       else if(core.state==='playing'&&!this.stood.has(id)){peer.link.state='lost';core.setAway(id);}
     }
@@ -172,7 +185,7 @@
       this.heard(from,now);
       if(this.stood.has(from)&&(m.type==='hello'||m.type==='ready'||m.type==='ping'||peer.connected&&m.matchId===this.matchId))this.giveBack(from);
       if(m.type==='hello'||m.type==='ready'){
-        peer.connected=true;peer.lastReceived=now;
+        peer.connected=true;peer.lastReceived=now;if(this.quit.delete(from)&&core.state==='lobby')core.setReady(from,false);
         if(m.guns)core.setGuns(from,m.guns,m.kit);if(m.skins)core.setSkins(from,m.skins);
         core.setGear(from,m.gear||0);
         const ack=this.ackFor(from);
@@ -210,7 +223,7 @@
     /** Pings and dropouts, called often. Returns 'lost', 'resumed' or ''. While
      *  link.waiting, call this but not tick(): the match is frozen. */
     service(now,elapsedMs){
-      const {core}=this,wasWaiting=this.link.waiting;let lost=false;
+      const {core}=this,wasWaiting=this.link.waiting;let lost=false;this.clockAt=now;
       const field=this.playOn&&core.state==='playing'?this.clients.filter(id=>!core.away.has(id)&&!this.bots.includes(id)&&!this.stood.has(id)):[];
       if(this.resuming){
         this.resuming.leftMs-=Math.min(elapsedMs,250);
@@ -224,6 +237,7 @@
         const peer=this.peers[id],{link}=peer;
         if(this.resuming&&link.state!=='lost'){if(peer.connected&&now-peer.lastPing>Link.LINK.pingMs){peer.lastPing=now;this.send('ping',{nonce:++peer.pingSeq},id);}continue;}
         const change=link.update({active:!this.ended&&core.state==='playing',quietMs:now-peer.lastReceived,frameMs:elapsedMs});
+        if(this.playOn&&core.state==='playing'&&this.quit.has(id)&&!this.stood.has(id))link.state='lost'; // left before the match began
         if(this.playOn){if(core.state==='playing'&&!this.cutOff&&!this.stood.has(id))core.setAway(id,link.state==='lost'||link.waiting&&link.waitedMs>=AWAY_MS);}
         else if(change==='lost')lost=true;
         // A joining player sends nothing else during the countdown.
@@ -401,7 +415,7 @@
       if(this.ids.length>NetSnapshot.FULL_UP_TO)world.players=NetSnapshot.brief(world,this.fullFor(to)).players;
       return NetSnapshot.compact({...world,ackSeq:core.lastConsumedSeq[to],matchRevision:this.matchRevision,
         time:core.matchTicks/60,kills:0,ai:[],matchId:this.matchId,over:core.state==='finished',
-        win:this.mode==='pvp'&&core.leaders().includes(this.host),...(shots.length?{shots}:{}),...(this.stood.size?{standIns:this.ids.filter(id=>this.stood.has(id))}:{}),...(this.stood.has(to)?{ackSeq:-1}:{}),...(items.length?{items}:{}),...this.hooks.world?.(core)},{exactPlayer:to});
+        win:this.mode==='pvp'&&core.leaders().includes(this.host),...(shots.length?{shots}:{}),...(this.stood.size?{standIns:this.ids.filter(id=>this.stood.has(id))}:{}),...(this.stood.has(to)?{ackSeq:-1}:{}),...(items.length?{items}:{}),...(['lobby','countdown'].includes(core.state)?this.roll():{}),...this.hooks.world?.(core)},{exactPlayer:to});
     }
   }
   return Object.freeze({HostMatch,playerActor});
