@@ -55,6 +55,12 @@ test('it stabs someone within reach once its gun is empty, and with only a knife
   const far=practice({skill:'hard'});far.core.players.p2.blade=true;far.run(400);
   assert.ok(!far.sent.some(x=>x.type==='shot'));assert.ok(far.core.players.p2.kills>0);
 });
+test('it never stabs before it has had time to react, as one stab kills',()=>{
+  for(const skill of Object.keys(SKILLS))for(let seed=1;seed<=6;seed++){
+    const p=practice({skill,seed,me:{x:0,z:12},bot:{x:0,z:13.5}});p.core.players.p2.blade=true;
+    p.run(Math.floor(SKILLS[skill].react*60)-2);assert.ok(!p.core.players.p2.knifeAt,skill);
+  }
+});
 test('it never shoots before it has had time to react',()=>{
   for(const skill of Object.keys(SKILLS)){
     const p=practice({skill});p.run(Math.floor(SKILLS[skill].react*60)-2);

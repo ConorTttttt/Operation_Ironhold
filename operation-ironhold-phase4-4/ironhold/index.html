@@ -5594,13 +5594,13 @@ const WEAPONS = [
     adsFov:38, adsSpread:0.42, adsTime:0.20, noise:36,
     casing:'rifle', build:buildRifle },
   { id:'shotgun', name:'KS-12 PUMP', blurb:'One shot kills up close, then pump', sound:'shotgun',
-    magSize:8, reserve:48, maxReserve:48, damage:20, headMult:1.7,
+    magSize:8, reserve:48, maxReserve:48, damage:25, headMult:1.7,
     rpm:999, auto:false, semiToggle:false, pellets:9, pumpTime:0.62,
     spreadBase:0.070, spreadMax:0.101, spreadShot:0.006, spreadRecover:0.12,
     moveSpread:0.012, airSpread:0.022, crouchMult:0.80,
     recoilKick:0.115, recoilRot:0.165, camPitch:0.040, camYaw:0.009, fovKick:2.6,
     reloadTime:2.75, drawTime:0.72, shakeAmt:0.68, range:60,
-    falloffStart:7, falloffRange:16, falloffMin:0.20,
+    falloffStart:10, falloffRange:20, falloffMin:0.20,
     adsFov:60, adsSpread:0.72, adsTime:0.20, noise:40,
     casing:'shell', build:buildShotgun },
   { id:'pistol', name:'P-9 SIDEARM', blurb:'Quick to draw, a bit of everything', sound:'pistol',
@@ -8096,10 +8096,10 @@ function killEnemy(e, head, dir, by, gun){
 }
 
 /** The knife reaches a soldier, in the mission and for the host of a co-op match or Survival.
-    back: it came from behind. dir: the way it went. by: the player who did it, when there are several.
+    dir: the way it went. by: the player who did it, when there are several.
     Returns true if it killed him. */
-function stabEnemy(e, back, dir, by){
-  return damageEnemy(e, Melee.damageOf({back}), false, new THREE.Vector3(dir.x,0,dir.z), null, by, 'knife');
+function stabEnemy(e, dir, by){
+  return damageEnemy(e, Melee.KNIFE.damage, false, new THREE.Vector3(dir.x,0,dir.z), null, by, 'knife');
 }
 /** A soldier as Melee.strike() wants him. */
 const stabBody = e => ({id:'ai-'+e.idx, x:e.obj.position.x, y:e.obj.position.y, z:e.obj.position.z, yaw:e.yaw, height:STAND_H});
@@ -9536,7 +9536,7 @@ const items = (() => {
     const hit = Melee.strike(me, enemies.filter(e => !e.dead).map(stabBody), clearLine); if (!hit) return;
     const e = enemies.find(e => 'ai-'+e.idx===hit.target), at = e.obj.position;
     fxStab(at, STAND_H); player.shake = Math.min(1.4, player.shake+.35);
-    const killed = stabEnemy(e, hit.back, {x:at.x-me.x, z:at.z-me.z});
+    const killed = stabEnemy(e, {x:at.x-me.x, z:at.z-me.z});
     SFX.hitBeep(false); showHitmark(killed);
   }
   function stepMission(dt){
@@ -11125,7 +11125,7 @@ const localMP = (() => {
       const e=enemies.find(e=>e.idx===Number(id.slice(3)));
       if(!e||e.dead)return false;
       if(gun==='knife'){
-        stabEnemy(e,pellet.back,aim,by);if(by!==me)fxStab(e.obj.position,STAND_H);
+        stabEnemy(e,aim,by);if(by!==me)fxStab(e.obj.position,STAND_H);
         return {killed:e.dead};
       }
       damageEnemy(e,pellet.damage,pellet.part==='head',new THREE.Vector3(aim.x,aim.y,aim.z),

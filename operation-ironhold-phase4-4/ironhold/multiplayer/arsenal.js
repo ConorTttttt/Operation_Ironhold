@@ -35,10 +35,10 @@
     {id:'ds12',slot:1,name:'DS-12 DRUM',blurb:'No pump and 12 shells, but two shots to kill',
       sound:'ds12',volume:.98,handling:'rifle',handlingRate:.80,
       /* headMult keeps nine pellets to the head just short of a kill, so it always takes two shots */
-      magSize:12,reserve:48,maxReserve:48,damage:12,headMult:1.35,rpm:170,auto:false,semiToggle:false,pellets:9,
+      magSize:12,reserve:48,maxReserve:48,damage:14,headMult:1.15,rpm:170,auto:false,semiToggle:false,pellets:9,
       spreadBase:.078,spreadMax:.128,spreadShot:.012,spreadRecover:.10,moveSpread:.012,airSpread:.022,crouchMult:.80,
       recoilKick:.085,recoilRot:.120,camPitch:.030,camYaw:.010,fovKick:1.8,
-      reloadTime:2.90,drawTime:.78,shakeAmt:.50,range:60,falloffStart:7,falloffRange:16,falloffMin:.20,
+      reloadTime:2.90,drawTime:.78,shakeAmt:.50,range:60,falloffStart:10,falloffRange:20,falloffMin:.20,
       adsFov:60,adsSpread:.75,adsTime:.24,noise:40,casing:'shell',flash:1.5,
       model:{...LONG,file:'ds12_shotgun',grips:'ds12',far:.50}},
     {id:'h50',slot:2,name:'H-50 HAMMER',blurb:'Three hits to kill, 7 rounds, big kick',
